@@ -7,6 +7,7 @@ mod drawer;
 mod fracture;
 mod grading;
 mod inspector;
+mod logic;
 mod record;
 mod sampler;
 mod shaders;
@@ -217,6 +218,7 @@ pub struct Editor {
     sequencer: Sequencer,
     sequence_preview: Option<(Scene, Camera)>,
     logic_index: usize,
+    wiring: logic::Wiring,
     material_slot: String,
     script: ScriptPad,
     shader_pad: shaders::Panel,
@@ -313,6 +315,7 @@ impl Editor {
             sequencer: Default::default(),
             sequence_preview: None,
             logic_index: 0,
+            wiring: Default::default(),
             material_slot: String::new(),
             script: Default::default(),
             shader_pad: Default::default(),
@@ -475,6 +478,9 @@ impl Editor {
         }
         self.grab = false;
         self.paused = false;
+        if let Some(game) = self.game.as_mut() {
+            self.wiring.capture(game);
+        }
         self.game = None;
         self.raw_look = Vec2::ZERO;
         if let Some(a) = &mut self.audio {

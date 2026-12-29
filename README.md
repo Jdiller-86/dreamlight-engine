@@ -29,6 +29,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Compare settings.** Render a fixed view across nine combinations of lighting, grading or material controls. Select one to apply both values in a single undoable edit.
 - **Break a prop.** Cut a static mesh into seeded cells. Inspect the fit, change the material on exposed faces and step through a physical impact in isolation.
 - **Give the scene behavior.** Add collision, lights, emitters, spatial audio, animated glTF models, navigation agents and event rules. Extend individual entities with Rhai scripts. Play operates on a separate simulation copy.
+- **Trace game logic.** Drag wires between events and actions. Inspect the conditions that blocked a connection or open a recorded run and follow a fired action back to its rule.
 - **Record a take.** Press **F8**, walk the scene and press **Esc**. Edit the camera path and timed foot contacts or replay the recorded controls through physics and game logic. Render PNG frames with WAV audio or encode MP4 using FFmpeg.
 - **Find the cost.** Press **F2** for the profiler. Inspect pass timing and per-object geometry costs by detail level and shadow cascade. Sort through the largest material arrays, compress them in the background and compare them with the source images. Build a player folder containing the scene and its reachable assets.
 

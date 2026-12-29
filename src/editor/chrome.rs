@@ -362,7 +362,9 @@ impl Editor {
             let max = (h * 0.53).max(156.);
             Panel::bottom("Workspace")
                 .resizable(true)
-                .default_size(if self.drawer == Drawer::Fracture {
+                .default_size(if self.drawer == Drawer::Logic {
+                    (h * 0.408).clamp(235., 410.)
+                } else if self.drawer == Drawer::Fracture {
                     (h * 0.30).clamp(224., 265.)
                 } else if self.drawer == Drawer::Shaders {
                     (h * 0.386).min(410.)

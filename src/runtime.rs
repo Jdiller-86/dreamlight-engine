@@ -1,5 +1,6 @@
 //! Play an isolated copy of a document. Gameplay, scripts and physics share a fixed tick.
 mod take;
+pub mod trace;
 mod tracks;
 use crate::{
     audio::Cue,
@@ -18,6 +19,7 @@ use std::{
     path::Path,
     sync::Arc,
 };
+use trace::{Outcome, Trace};
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -62,12 +64,15 @@ pub struct Burst {
 }
 #[derive(Clone)]
 struct Pending {
+    condition: Option<f32>,
+    index: Option<usize>,
     due: f32,
     source: Id,
     action: Rule,
 }
 #[derive(Default)]
 struct Logic {
+    trace: Trace,
     inside: HashSet<(Id, usize)>,
     used: HashSet<(Id, usize)>,
     queue: VecDeque<Pending>,
@@ -424,6 +429,15 @@ impl Game {
             }
         }
     }
+    pub fn logic_trace(&self) -> &Trace {
+        &self.trigger_logic.trace
+    }
+    pub fn take_logic_trace(&mut self) -> Trace {
+        std::mem::take(&mut self.trigger_logic.trace)
+    }
+    pub fn variables(&self) -> &HashMap<String, f32> {
+        &self.trigger_logic.vars
+    }
     pub fn signal(&mut self, name: &str) {
         let poses = self.scene.poses();
         for e in &self.scene.entities {
@@ -467,7 +481,18 @@ impl Game {
     fn drain_actions(&mut self) {
         let mut processed = 0;
         while let Some(i) = self.trigger_logic.queue.iter().position(|a| a.due <= self.time) {
-            let Pending { source, action: r, .. } = self.trigger_logic.queue.remove(i).unwrap();
+            let Pending { source, condition, index, action: r, .. } =
+                self.trigger_logic.queue.remove(i).unwrap();
+            if let Some(i) = index {
+                self.trigger_logic.trace.add(
+                    self.time,
+                    source,
+                    i,
+                    &r,
+                    if processed >= 256 { Outcome::CycleLimit } else { Outcome::Fired },
+                    condition,
+                );
+            }
             if processed >= 256 {
                 self.trigger_logic.queue.clear();
                 self.note("Stopped a cyclic or oversized event chain");
@@ -701,6 +726,8 @@ impl Game {
                 self.physics.impulse(body.id, (to.normalize_or_zero() + Vec3::Y * 0.32) * b.impulse * weight);
                 if body.breakable.is_some() {
                     self.trigger_logic.queue.push_back(Pending {
+                        index: None,
+                        condition: None,
                         source: body.id,
                         due: self.time + 0.06,
                         action: Rule {
@@ -945,20 +972,35 @@ impl Game {
 }
 impl Logic {
     fn eligible(&self, id: Id, i: usize, r: &Rule) -> bool {
-        !(r.once && self.used.contains(&(id, i)))
-            && (r.variable.is_empty() || self.vars.get(&r.variable).copied().unwrap_or(0.) >= r.minimum)
+        self.blocked(id, i, r).is_none()
+    }
+    fn blocked(&self, id: Id, i: usize, r: &Rule) -> Option<Outcome> {
+        if r.once && self.used.contains(&(id, i)) {
+            Some(Outcome::Used)
+        } else if !r.variable.is_empty() && self.vars.get(&r.variable).copied().unwrap_or(0.) < r.minimum {
+            Some(Outcome::Condition)
+        } else if self.queue.len() >= 4096 {
+            Some(Outcome::QueueFull)
+        } else {
+            None
+        }
     }
     fn schedule(&mut self, time: f32, id: Id, i: usize, r: &Rule) {
-        if !self.eligible(id, i, r) {
-            return;
-        }
-        if self.queue.len() >= 4096 {
+        let value = (!r.variable.is_empty()).then(|| self.vars.get(&r.variable).copied().unwrap_or(0.));
+        if let Some(outcome) = self.blocked(id, i, r) {
+            self.trace.add(time, id, i, r, outcome, value);
             return;
         }
         if r.once {
             self.used.insert((id, i));
         }
-        self.queue.push_back(Pending { due: time + r.delay.max(0.), source: id, action: r.clone() });
+        self.queue.push_back(Pending {
+            condition: value,
+            index: Some(i),
+            due: time + r.delay.max(0.),
+            source: id,
+            action: r.clone(),
+        });
     }
 }
 #[cfg(test)]

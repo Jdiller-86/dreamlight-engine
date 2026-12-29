@@ -905,7 +905,18 @@ choices!(Action {
     Spawn,
     Score
 });
+record!(WireLayout {
+    input:Option<Vec2>=None,
+    output:Option<Vec2>=None,
+});
+impl WireLayout {
+    fn automatic(&self) -> bool {
+        self.input.is_none() && self.output.is_none()
+    }
+}
 record!(Rule {
+    #[serde(skip_serializing_if = "WireLayout::automatic")]
+    diagram: WireLayout = WireLayout::default(),
     when: Trigger = Trigger::Interact,
     event: String = String::new(),
     radius: f32 = 3.,
@@ -1391,6 +1402,22 @@ impl Scene {
                                 && (0.0..=1.5).contains(&slot.surface.ground_blend))
                         && (0.0..=10000.).contains(&m.full_detail),
                     "Invalid material blend or detail range on {}",
+                    e.name
+                );
+            }
+            for rule in &e.rules {
+                ensure!(
+                    [rule.diagram.input, rule.diagram.output]
+                        .into_iter()
+                        .flatten()
+                        .all(|p| p.is_finite() && p.abs().max_element() <= 1e7)
+                        && rule.vector.is_finite()
+                        && rule.delay.is_finite()
+                        && rule.minimum.is_finite()
+                        && rule.radius.is_finite()
+                        && rule.interval.is_finite()
+                        && rule.value.is_finite(),
+                    "Invalid logic connection on {}",
                     e.name
                 );
             }

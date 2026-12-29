@@ -92,6 +92,9 @@ enum Command {
         quality: String,
         #[arg(long, default_value = "Assets")]
         panel: String,
+        /// Inspect events saved by the input replay command.
+        #[arg(long, conflicts_with = "play")]
+        logic_report: Option<PathBuf>,
         #[arg(long)]
         play: bool,
         #[arg(long)]
@@ -467,6 +470,7 @@ fn main() -> Result<()> {
             frames,
             quality,
             panel,
+            logic_report,
             play,
             terrain,
             tracks,
@@ -505,6 +509,9 @@ fn main() -> Result<()> {
                 "fracture" => Drawer::Fracture,
                 _ => anyhow::bail!("Unknown tools panel {panel}"),
             };
+            if let Some(report) = logic_report {
+                e.import_logic_trace(&report)?;
+            }
             if panel.eq_ignore_ascii_case("objects") {
                 e.profile_page = dreamlight::editor::ProfilePage::Objects;
             } else if panel.eq_ignore_ascii_case("textures") {

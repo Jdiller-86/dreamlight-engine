@@ -240,6 +240,7 @@ pub fn replay(
         "score":g.score,"won":g.won,"grounded":g.grounded,"impressions":g.scene.impressions.len(),
         "peak_geometry_triangles":peak_triangles,"peak_soil_pages":peak_pages,"page_uploads":uploads,
         "material_bytes":r.stats.textures,"geometry_bytes":r.stats.meshes,"checks_passed":replay.checks,
+        "variables":g.variables(),"logic":g.logic_trace().entries,"omitted_logic_events":g.logic_trace().dropped,
         "checkpoints":checkpoints
     }))
 }

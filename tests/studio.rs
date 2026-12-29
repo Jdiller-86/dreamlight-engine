@@ -471,3 +471,81 @@ fn fracture_preview_receives_input_and_preserves_the_authoring_scene() -> Result
     assert!(game.scene.get(540).unwrap().active);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn wire_actions_edit_and_review_without_mutating_the_scene() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Switch.dream");
+    let mut switch = Entity::new(1, "Switch", Vec3::ZERO);
+    switch.rules = vec![
+        Rule {
+            when: Trigger::Start,
+            action: Action::Message,
+            text: "Power available".into(),
+            ..Default::default()
+        },
+        Rule { action: Action::SetVariable, text: "volts".into(), value: 12., ..Default::default() },
+        Rule { action: Action::Score, once: true, ..Default::default() },
+    ];
+    let scene = Scene { terrain: None, entities: vec![switch], ..Default::default() };
+    scene.save(&path)?;
+    let mut editor = Editor::new(path.clone(), scene.clone(), false);
+    editor.options.quality = Quality::Low;
+    editor.selection = Selection::Object(1);
+    editor.drawer = Drawer::Logic;
+    let mut app = Offscreen::new(editor, [1600, 960])?;
+    app.run(4)?;
+    assert_eq!(app.studio.editor.scene, scene);
+    let drag = |app: &mut Offscreen, from: Pos2, to: Pos2| -> Result<()> {
+        app.tick(vec![Event::PointerMoved(from)], DT)?;
+        app.tick(vec![mouse(from, true)], DT)?;
+        for i in 1..=5 {
+            app.tick(vec![Event::PointerMoved(from.lerp(to, i as f32 / 5.))], DT)?;
+        }
+        app.tick(vec![mouse(to, false)], DT)?;
+        app.run(2)
+    };
+    let a = Pos2::new(381., 735.);
+    drag(&mut app, a, Pos2::new(559., 775.))?;
+    let mut wired = scene.clone();
+    wired.entities[0].rules[1].when = Trigger::Start;
+    assert_eq!(app.studio.editor.scene, wired);
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene, scene);
+    key(&mut app, Key::Y, true)?;
+    assert_eq!(app.studio.editor.scene, wired);
+    drag(&mut app, Pos2::new(288., 735.), Pos2::new(206., 683.))?;
+    let rules = &app.studio.editor.scene.entities[0].rules;
+    assert!(rules[0].diagram.input.is_some());
+    assert_eq!(rules[0].diagram.input, rules[1].diagram.input);
+    assert!(rules[2].diagram.input.is_none());
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene, wired);
+    drag(&mut app, a, Pos2::new(820., 745.))?;
+    assert_eq!(app.studio.editor.scene.entities[0].rules.len(), 4);
+    let new = &app.studio.editor.scene.entities[0].rules[3];
+    assert!(new.diagram.output.is_some() && new.when == Trigger::Start);
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene, wired);
+    key(&mut app, Key::S, true)?;
+    assert_eq!(Scene::load(&path)?, wired);
+    key(&mut app, Key::F5, false)?;
+    app.run(4)?;
+    let g = app.studio.editor.game.as_ref().unwrap();
+    assert_eq!(g.variables()["volts"], 12.);
+    assert_eq!(g.logic_trace().entries.len(), 2);
+    key(&mut app, Key::Escape, false)?;
+    app.run(2)?;
+    assert_eq!(app.studio.editor.scene, wired);
+    app.studio.editor.show_logic_trace();
+    app.run(3)?;
+    click(&mut app, Pos2::new(302., 667.))?;
+    app.run(3)?;
+    click(&mut app, Pos2::new(502., 605.))?;
+    assert_eq!(app.studio.editor.scene.entities[0].rules.len(), 4);
+    assert_eq!(app.studio.editor.scene.entities[0].rules[3].action, Action::SetVariable);
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene, wired);
+    Ok(())
+}

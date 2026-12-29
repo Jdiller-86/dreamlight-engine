@@ -105,6 +105,18 @@ Each PNG has a matching JSON file with the camera, time and values for every til
 
 Open the **Crown survey** hierarchy or search for **Connect lower relay**. Inspect the relay's body and open **Logic**. Follow its interaction rules, target objects and goal action. **F5** enters the simulation. **P** pauses, **F10** advances one tick and **Esc** returns to editing. A launch begins from the player spawn. Move the player start under **Player & camera** to try another location.
 
+### Wire events and review a run
+
+**Logic → Graph** groups identical triggers on the left. Each wire leads to one action. The lower relay's **Interact** event scores a point, hides the blue light and enables the green one. The numbered cards show the order in which rules are checked. Delay can change when a scheduled action runs.
+
+- Drag the blue port to an empty part of the canvas to add another action. Drag between a trigger and an existing action to reconnect it. The action keeps its target, arguments, condition and delay. **New rule** also works on objects with no connections.
+- Click an action to change its trigger or target. Double-click for the complete **Rule** form, including variable thresholds and vector arguments. Use the up and down buttons to change execution order. Both views edit the same scene data.
+- Drag a card to move it, drag the background to pan and scroll to zoom. The fit button brings all the nodes back on screen. **Arrange** clears manual positions. The layout saves with the scene. Ctrl+Z undoes a drag.
+- Play, interact and return with Esc. **Trace** keeps the last 512 decisions and final variable values. Search for a signal or object. **Skipped only** finds failed conditions, once-only skips and circuit limits. A gate shows the value at scheduling time. **Fired** means the engine dispatched the action. Its target can still be inactive.
+- To review a recorded session, choose **Open report** and load the JSON output of the replay command below. Select a row to jump to the connection. Edited or removed connections remain readable with navigation disabled. The report is read-only and loading it leaves the scene untouched.
+
+For an offscreen view of a report, run `dreamlight-cli snapshot --logic-report walk.json -o trace.png`. The graph design draws on the public [Frostbite Schematics presentation](https://media.gdcvault.com/gdc2019/presentations/Gillberg_Jonas_AIForTesting.pdf#page=16). Dreamlight's event graph operates on one source object at a time.
+
 ### Material slots
 
 Select an imported model and open **Material → Slot**. The whole mesh provides defaults. Pick a named glTF material and enable **Override this slot** to give just those faces a texture set, tint, surface properties or a linked `.material` file. A dot marks edited slots. Clear the checkbox to inherit changes from the whole mesh again. Ctrl+Z undoes either action. The asset browser assigns materials to the selected slot. Saving a material exports that slot’s settings.

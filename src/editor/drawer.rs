@@ -170,7 +170,7 @@ impl Editor {
             Drawer::Biomes => self.biome_drawer(ui, r),
             Drawer::Fracture => self.fracture_drawer(ui),
             Drawer::Timeline => self.sequence(ui, r),
-            Drawer::Logic => self.logic(ui),
+            Drawer::Logic => self.connections(ui),
             Drawer::Script => self.script_editor(ui),
             Drawer::Shaders => self.shader_pad.ui(ui, r),
             Drawer::Mixer => self.mixer(ui),
@@ -811,7 +811,7 @@ impl Editor {
             }
         }
     }
-    fn logic(&mut self, ui: &mut Ui) {
+    pub(super) fn rule_form(&mut self, ui: &mut Ui) {
         let id = self.selection.id();
         let options: Vec<_> = self.scene.entities.iter().map(|e| (e.id, e.name.clone())).collect();
         let sequences = self.scene.sequences.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
@@ -847,6 +847,7 @@ impl Editor {
             quiet(ui, "Add a connection to define a behavior.");
             return;
         };
+        let event = (link.when, link.event.clone(), link.interval, link.radius);
         let assets = &self.assets;
         ScrollArea::both().id_salt("rule graph").auto_shrink([false, false]).show(ui, |ui| {
             let width = ((ui.available_width() - 115.) / 3.).max(218.);
@@ -873,8 +874,6 @@ impl Editor {
                     combo(ui, "Event", &mut link.when, Trigger::ALL);
                     if matches!(link.when, Trigger::Signal | Trigger::Key | Trigger::Contact) {
                         text(ui, "Name", &mut link.event);
-                    } else if !link.event.is_empty() {
-                        link.event.clear();
                     }
                     match link.when {
                         Trigger::Timer => value(ui, "Interval", &mut link.interval, 0.016..=86400., 0.1),
@@ -981,6 +980,12 @@ impl Editor {
                 });
             });
         });
+        if event.0 != link.when {
+            link.event.clear();
+        }
+        if event != (link.when, link.event.clone(), link.interval, link.radius) {
+            link.diagram.input = None;
+        }
     }
     fn script_editor(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
