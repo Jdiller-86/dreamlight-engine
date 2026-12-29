@@ -1,0 +1,899 @@
+//! Play an isolated copy of a document. Gameplay, scripts, physics and networking share a fixed tick.
+mod take;
+mod tracks;
+use crate::{
+    audio::Cue,
+    navigation::Steering,
+    physics::{Physics, STEP},
+    render::Resources,
+    scene::*,
+    script::{ScriptInput, Scripts},
+    terrain::{Field, Rng},
+};
+use anyhow::{Result, ensure};
+use glam::{Vec2, Vec3, Vec3Swizzles};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    path::Path,
+    sync::Arc,
+};
+
+#[derive(Clone, Debug, Default)]
+pub struct Input {
+    pub movement: Vec3,
+    pub look: Vec2,
+    pub sprint: bool,
+    pub jump: bool,
+    pub toggle_flight: bool,
+    pub interact: bool,
+    pub fire: bool,
+    pub keys: Vec<String>,
+}
+impl Input {
+    pub fn clear_edges(&mut self) {
+        self.jump = false;
+        self.interact = false;
+        self.toggle_flight = false;
+        self.look = Vec2::ZERO;
+        self.keys.clear();
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Burst {
+    pub position: Vec3,
+    pub emitter: Emitter,
+    pub count: usize,
+}
+#[derive(Clone)]
+struct Pending {
+    due: f32,
+    source: Id,
+    action: Rule,
+}
+#[derive(Default)]
+struct Logic {
+    inside: HashSet<(Id, usize)>,
+    used: HashSet<(Id, usize)>,
+    queue: VecDeque<Pending>,
+    vars: HashMap<String, f32>,
+}
+pub struct Game {
+    pub scene: Scene,
+    pub camera: Camera,
+    pub physics: Physics,
+    pub field: Option<Arc<Field>>,
+    pub steering: Steering,
+    pub time: f32,
+    pub ticks: u64,
+    pub score: u32,
+    pub won: bool,
+    pub message: String,
+    pub interaction: Option<Id>,
+    pub sounds: Vec<Cue>,
+    pub bursts: Vec<Burst>,
+    pub diagnostics: VecDeque<String>,
+    pub next_scene: Option<String>,
+    pub playing_sequence: Option<(usize, f32)>,
+    pub health: HashMap<Id, f32>,
+    pub flying: bool,
+    pub grounded: bool,
+    pub scripts: Scripts,
+    trigger_logic: Logic,
+    debris: HashMap<Id, f32>,
+    until_message: f32,
+    vertical_speed: f32,
+    next_fire: f32,
+    step_distance: f32,
+    gait: tracks::Gait,
+    take: Option<take::WalkTake>,
+    pending_input: Input,
+    accumulator: f32,
+    seed: Rng,
+}
+impl Game {
+    pub fn start(scene: &Scene, root: &Path, resources: Option<&Resources>) -> Result<Self> {
+        scene.validate()?;
+        let field = if let Some(t) = &scene.terrain {
+            let stamps = crate::ecology::anchors(t, scene, &scene.poses());
+            match resources.and_then(|r| r.field.as_ref()).filter(|f| &f.spec == t && f.anchors == stamps) {
+                Some(f) => Some(f.clone()),
+                None => Some(Arc::new(Field::build(t, root, stamps)?)),
+            }
+        } else {
+            None
+        };
+        let physics = Physics::build(scene, field.as_deref(), resources)?;
+        let scripts = Scripts::load(root, scene)?;
+        let health = scene.entities.iter().filter_map(|e| Some((e.id, e.breakable.as_ref()?.health))).collect();
+        let mut s = Self {
+            scene: scene.clone(),
+            camera: scene.spawn.clone(),
+            physics,
+            field,
+            scripts,
+            health,
+            steering: Default::default(),
+            time: 0.,
+            ticks: 0,
+            score: 0,
+            won: false,
+            message: String::new(),
+            interaction: None,
+            sounds: vec![],
+            bursts: vec![],
+            diagnostics: VecDeque::new(),
+            next_scene: None,
+            playing_sequence: scene.sequences.iter().position(|seq| seq.autoplay).map(|i| (i, 0.)),
+            flying: scene.player.fly,
+            grounded: false,
+            trigger_logic: Logic::default(),
+            debris: HashMap::new(),
+            until_message: 0.,
+            vertical_speed: 0.,
+            next_fire: 0.,
+            step_distance: 0.,
+            gait: tracks::Gait::new(scene),
+            take: None,
+            pending_input: Input::default(),
+            accumulator: 0.,
+            seed: Rng(8152),
+        };
+        let poses = scene.poses();
+        for e in &scene.entities {
+            let p = poses[&e.id];
+            if p.active {
+                if let Some(sound) = e.sound.as_ref().filter(|m| m.autoplay) {
+                    s.sounds.push(Cue { id: e.id, position: p.position(), sound: sound.clone() });
+                }
+                s.fire(e.id, Trigger::Start, "");
+            }
+        }
+        s.drain_actions();
+        if let Some(f) = s.field.as_ref().filter(|_| !s.flying) {
+            s.camera.position.y =
+                s.camera.position.y.max(f.height(s.camera.position.xz()) + scene.player.eye_height + 0.02);
+        }
+        s.update_interaction();
+        Ok(s)
+    }
+    pub fn note(&mut self, text: impl Into<String>) {
+        self.diagnostics.push_back(text.into());
+        while self.diagnostics.len() > 80 {
+            self.diagnostics.pop_front();
+        }
+    }
+    pub fn advance(&mut self, dt: f32, input: Input) -> u32 {
+        let pending = &mut self.pending_input;
+        pending.movement = input.movement;
+        pending.look += input.look;
+        pending.sprint = input.sprint;
+        pending.fire |= input.fire;
+        pending.jump |= input.jump;
+        pending.interact |= input.interact;
+        pending.toggle_flight |= input.toggle_flight;
+        pending.keys.extend(input.keys);
+        self.accumulator += dt.clamp(0., 0.2);
+        let mut steps = 0;
+        while self.accumulator + 1e-6 >= STEP && steps < 12 {
+            let mut sample = std::mem::take(&mut self.pending_input);
+            self.tick(&sample);
+            self.sample_walk();
+            sample.clear_edges();
+            sample.fire = input.fire;
+            self.pending_input = sample;
+            self.accumulator -= STEP;
+            steps += 1;
+        }
+        if steps > 0 {
+            self.pending_input.fire = false;
+        }
+        steps
+    }
+    pub fn respawn(&mut self) {
+        self.camera = self.scene.spawn.clone();
+        self.step_distance = 0.;
+        self.vertical_speed = 0.;
+        self.grounded = false;
+        self.playing_sequence = None;
+        if let Some(f) = &self.field {
+            self.camera.position.y = self
+                .camera
+                .position
+                .y
+                .max(f.height(self.camera.position.xz()) + self.scene.player.eye_height + 0.02);
+        }
+    }
+    fn move_player(&mut self, input: &Input) {
+        let cfg = &self.scene.player;
+        if input.toggle_flight && cfg.allow_flight {
+            self.flying = !self.flying;
+            self.vertical_speed = 0.;
+        }
+        self.camera.yaw = (self.camera.yaw + input.look.x).rem_euclid(360.);
+        self.camera.pitch = (self.camera.pitch - input.look.y).clamp(-89., 89.);
+        let previous = self.camera.position;
+        let forward = self.camera.forward();
+        let right = if self.flying { self.camera.right() } else { forward.cross(Vec3::Y).normalize_or_zero() };
+        let mut motion = right * input.movement.x;
+        if self.flying {
+            motion += forward * input.movement.z + Vec3::Y * input.movement.y;
+        } else {
+            motion += Vec3::new(forward.x, 0., forward.z).normalize_or_zero() * input.movement.z;
+        }
+        let speed = cfg.speed * if input.sprint { 1.85 } else { 1. };
+        let mut delta = motion.clamp_length_max(1.) * STEP * speed;
+        if self.flying {
+            self.camera.position += delta;
+        } else {
+            if input.jump && self.grounded {
+                self.vertical_speed = cfg.jump;
+                self.grounded = false;
+            }
+            self.vertical_speed = (self.vertical_speed - cfg.gravity * STEP).max(-46.);
+            delta.y = self.vertical_speed * STEP;
+            let fall_speed = if self.grounded { 0. } else { -self.vertical_speed };
+            let (mut eye, grounded, touched) = self.physics.walk(cfg, previous, delta);
+            self.grounded = grounded && self.vertical_speed <= 0.;
+            if let Some(f) = &self.field
+                && f.contains(eye.xz())
+            {
+                let ground = f.height(eye.xz()) + cfg.eye_height + 0.012;
+                if eye.y < ground {
+                    eye.y = ground;
+                    self.grounded = true;
+                }
+            }
+            if self.grounded || (delta.y > 0. && eye.y - previous.y < delta.y * 0.1) {
+                self.vertical_speed = 0.;
+            }
+            self.camera.position = eye;
+            for id in touched {
+                self.physics.impulse(id, motion * 1.7);
+            }
+            if self.grounded {
+                self.walking_contact(previous, eye, fall_speed);
+            }
+            if self.camera.position.y < -85. {
+                self.respawn();
+            }
+        }
+    }
+    /// Camera-relative depth on the physics surface. A median over a narrow
+    /// cross rejects small occluders. Filter lens extension (dioptres), so
+    /// looking up from one's feet to a long vista doesn't snap through focus.
+    fn autofocus(&mut self) {
+        let speed = self.scene.player.autofocus;
+        if speed <= 0. {
+            return;
+        }
+        let cam = &self.camera;
+        let default = || Lens::from_post(&self.scene.post);
+        let lens = self.scene.spawn.lens.as_ref().cloned().unwrap_or_else(default);
+        if lens.aperture <= 0. {
+            return;
+        }
+        let forward = cam.forward();
+        let side = cam.right() * 0.026;
+        let up = cam.up() * 0.026;
+        let mut depth = [Vec3::ZERO, side, -side, up, -up].map(|v| {
+            self.physics
+                .cast(cam.position, forward + v, lens.focus + 0.1)
+                .map_or(lens.focus, |hit| (hit.point - cam.position).dot(forward).clamp(0.05, lens.focus))
+        });
+        depth.sort_by(f32::total_cmp);
+        let old = cam.lens.as_ref().unwrap_or(&lens).focus;
+        let t = 1. - (-speed * STEP).exp();
+        let focus = 1. / ((1. - t) / old + t / depth[2]);
+        self.camera.lens = Some(Lens { focus: focus.clamp(0.05, lens.focus), ..lens });
+    }
+    fn update_interaction(&mut self) {
+        let poses = self.scene.poses();
+        let origin = self.camera.position;
+        let forward = self.camera.forward();
+        let range = self.scene.player.reach;
+        let hit = self.physics.cast(origin, forward, range);
+        let mut best = 0.;
+        let mut pick = None;
+        for e in &self.scene.entities {
+            let Some(p) = poses.get(&e.id) else { continue };
+            if !p.active || !p.visible {
+                continue;
+            }
+            let enabled =
+                e.rules.iter().enumerate().any(|(index, r)| {
+                    r.when == Trigger::Interact && self.trigger_logic.eligible(e.id, index, r)
+                });
+            if !enabled && e.script.is_empty() {
+                continue;
+            }
+            let center = e.body.as_ref().map_or(p.position(), |b| p.model.transform_point3(b.offset));
+            let v = center - origin;
+            let dist = v.length();
+            if hit.is_some_and(|h| h.id == e.id) {
+                pick = Some(e.id);
+                break;
+            }
+            if dist > range || dist < 0.001 {
+                continue;
+            }
+            let alignment = forward.dot(v / dist);
+            if alignment < 0.84 {
+                continue;
+            }
+            if self.physics.cast(origin, v, dist).is_some_and(|h| h.id != e.id && h.distance < dist - 0.28) {
+                continue;
+            }
+            let value = alignment - 0.078 * dist;
+            if value > best {
+                pick = Some(e.id);
+                best = value;
+            }
+        }
+        self.interaction = pick;
+    }
+    fn fire(&mut self, id: Id, trigger: Trigger, event: &str) {
+        if let Some(e) = self.scene.get(id) {
+            for (index, r) in e.rules.iter().enumerate() {
+                if r.when != trigger || (!r.event.is_empty() && r.event != event) {
+                    continue;
+                }
+                self.trigger_logic.schedule(self.time, id, index, r);
+            }
+        }
+    }
+    pub fn signal(&mut self, name: &str) {
+        let poses = self.scene.poses();
+        for e in &self.scene.entities {
+            if !poses[&e.id].active {
+                continue;
+            }
+            for (i, r) in e.rules.iter().enumerate() {
+                if r.when == Trigger::Signal && r.event == name {
+                    self.trigger_logic.schedule(self.time, e.id, i, r);
+                }
+            }
+        }
+    }
+    fn tick_actions(&mut self, input: &Input) {
+        let poses = self.scene.poses();
+        for e in &self.scene.entities {
+            let Some(p) = poses.get(&e.id).filter(|p| p.active) else { continue };
+            for (i, r) in e.rules.iter().enumerate() {
+                let fire = match r.when {
+                    Trigger::Enter | Trigger::Leave => {
+                        let inside = self.camera.position.distance(p.position()) <= r.radius;
+                        let key = (e.id, i);
+                        let changed = if inside {
+                            self.trigger_logic.inside.insert(key)
+                        } else {
+                            self.trigger_logic.inside.remove(&key)
+                        };
+                        changed && inside == (r.when == Trigger::Enter)
+                    }
+                    Trigger::Timer => self.ticks.is_multiple_of((r.interval / STEP).round().max(1.) as u64),
+                    Trigger::Key => input.keys.iter().any(|k| k.eq_ignore_ascii_case(&r.event)),
+                    _ => false,
+                };
+                if fire {
+                    self.trigger_logic.schedule(self.time, e.id, i, r);
+                }
+            }
+        }
+        self.drain_actions();
+    }
+    fn drain_actions(&mut self) {
+        let mut processed = 0;
+        while let Some(i) = self.trigger_logic.queue.iter().position(|a| a.due <= self.time) {
+            let Pending { source, action: r, .. } = self.trigger_logic.queue.remove(i).unwrap();
+            if processed >= 256 {
+                self.trigger_logic.queue.clear();
+                self.note("Stopped a cyclic or oversized event chain");
+                break;
+            }
+            processed += 1;
+            let id = if r.target == 0 { source } else { r.target };
+            let p = self.scene.poses().get(&id).map_or(Vec3::ZERO, |p| p.position());
+            match r.action {
+                Action::SetVariable => {
+                    self.trigger_logic.vars.insert(r.text, r.value);
+                }
+                Action::AddVariable => *self.trigger_logic.vars.entry(r.text).or_default() += r.value,
+                Action::Signal => self.signal(&r.text),
+                Action::SetSun => self.scene.environment.sun_altitude = r.value.clamp(-90., 90.),
+                Action::SetRain => {
+                    self.scene.environment.rain = r.value.clamp(0., 1.);
+                    self.scene.environment.wetness = self.scene.environment.rain;
+                }
+                Action::LoadScene => self.next_scene = Some(r.text),
+                Action::Respawn => self.respawn(),
+                Action::Message => self.notify(r.text, r.value.max(1.)),
+                Action::Win => {
+                    self.won = true;
+                    self.notify(r.text, 8.);
+                }
+                Action::Sequence => {
+                    if let Some(i) = self.scene.sequences.iter().position(|s| s.name == r.text) {
+                        self.playing_sequence = Some((i, 0.));
+                    }
+                }
+                Action::Impulse => self.physics.impulse(id, r.vector),
+                Action::Damage => self.damage(id, r.value, p),
+                Action::Explode => self.destroy(id, p),
+                Action::Spawn => {
+                    if let Err(err) = self.spawn_copy(id, r.vector) {
+                        self.note(err.to_string());
+                    }
+                }
+                Action::Collect | Action::Score => {
+                    let poses = self.scene.poses();
+                    if poses.get(&id).is_some_and(|p| p.active) {
+                        if r.action == Action::Collect {
+                            self.set_active(id, false);
+                        }
+                        self.score = self.score.saturating_add(r.value.max(1.) as u32);
+                        self.sounds.push(Cue::effect("pulse", p, 0.86));
+                        if r.action == Action::Collect {
+                            self.bursts.push(Burst {
+                                position: p,
+                                emitter: Emitter { color: Vec3::new(0.24, 0.89, 1.), ..Default::default() },
+                                count: 32,
+                            });
+                        }
+                        let goal =
+                            !self.won && self.scene.player.goal > 0 && self.score >= self.scene.player.goal;
+                        if goal {
+                            self.won = true;
+                        }
+                        let poses = self.scene.poses();
+                        for e in &self.scene.entities {
+                            if !poses[&e.id].active {
+                                continue;
+                            }
+                            for (i, rule) in e.rules.iter().enumerate() {
+                                if rule.when == Trigger::Collected || (goal && rule.when == Trigger::Goal) {
+                                    self.trigger_logic.schedule(self.time, e.id, i, rule);
+                                }
+                            }
+                        }
+                        self.notify(r.text, 2.);
+                    }
+                }
+                Action::PlaySound => {
+                    if let Some(sound) = self.scene.get(id).and_then(|e| e.sound.clone()) {
+                        self.sounds.push(Cue { id, position: p, sound });
+                    } else if !r.text.is_empty() {
+                        self.sounds.push(Cue::effect(&r.text, p, r.value));
+                    }
+                }
+                Action::Emit => {
+                    let emitter = self.scene.get(id).and_then(|e| e.emitter.clone()).unwrap_or_default();
+                    self.bursts.push(Burst { position: p, emitter, count: r.value.clamp(1., 4096.) as usize });
+                }
+                Action::Disable | Action::Enable => self.set_active(id, r.action == Action::Enable),
+                _ => {
+                    if let Some(e) = self.scene.get_mut(id) {
+                        match r.action {
+                            Action::Animate => {
+                                let a = e.animation.get_or_insert_default();
+                                a.playing = true;
+                                a.clip = r.value.max(0.) as usize;
+                                a.offset = -self.time * a.speed;
+                            }
+                            Action::Translate => e.transform.position += r.vector,
+                            Action::Rotate => e.transform.rotation += r.vector,
+                            Action::Show => e.visible = true,
+                            Action::Hide => e.visible = false,
+                            Action::Toggle => e.visible = !e.visible,
+                            _ => {}
+                        }
+                        if e.body.is_some() && matches!(r.action, Action::Translate | Action::Rotate) {
+                            self.physics.teleport(id, self.scene.poses()[&id].model);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fn set_active(&mut self, id: Id, yes: bool) {
+        if let Some(e) = self.scene.get_mut(id) {
+            e.active = yes;
+        }
+        let poses = self.scene.poses();
+        for child in self.scene.descendants(id) {
+            if let Some(p) = poses.get(&child) {
+                self.physics.set_enabled(child, p.active);
+            }
+        }
+        if self.interaction.is_some_and(|pick| poses.get(&pick).is_none_or(|p| !p.active)) {
+            self.interaction = None;
+        }
+    }
+    fn notify(&mut self, text: String, duration: f32) {
+        if !text.is_empty() {
+            self.message = text;
+            self.until_message = self.time + duration;
+        }
+    }
+    fn spawn_copy(&mut self, id: Id, delta: Vec3) -> Result<Id> {
+        ensure!(self.scene.entities.len() < MAX_ENTITIES, "Entity budget exhausted");
+        let mut e =
+            self.scene.get(id).cloned().ok_or_else(|| anyhow::anyhow!("Missing spawn template {id}"))?;
+        ensure!(
+            e.scatter.is_none() && e.script.is_empty(),
+            "Spawn templates support single objects without external scripts"
+        );
+        e.id = self.scene.next_id();
+        e.active = true;
+        e.transform.position += delta;
+        let new_id = e.id;
+        let m = self.scene.poses()[&e.parent].model * e.transform.matrix();
+        self.physics.insert(&e, m, true, None)?;
+        if let Some(b) = &e.breakable {
+            self.health.insert(new_id, b.health);
+        }
+        self.scene.entities.push(e);
+        Ok(new_id)
+    }
+    pub fn damage(&mut self, id: Id, amount: f32, point: Vec3) {
+        if !self.scene.get(id).is_some_and(|e| e.active) {
+            return;
+        }
+        self.fire(id, Trigger::Hit, "");
+        if let Some(hp) = self.health.get_mut(&id) {
+            *hp -= amount.max(0.);
+            if *hp <= 0. {
+                self.destroy(id, point);
+            }
+        }
+    }
+    fn destroy(&mut self, id: Id, point: Vec3) {
+        let Some(e) = self.scene.get(id).filter(|e| e.active).cloned() else { return };
+        let b = e.breakable.clone().unwrap_or_default();
+        let poses = self.scene.poses();
+        let matrix = poses[&id].model;
+        let (scale, rotation, _) = matrix.to_scale_rotation_translation();
+        let (extent, offset) = e.body.as_ref().map_or((Vec3::ONE, Vec3::ZERO), |b| (b.extents * 2., b.offset));
+        let center = matrix.transform_point3(offset);
+        self.fire(id, Trigger::Destroyed, "");
+        self.set_active(id, false);
+        self.sounds.push(Cue::effect("rupture", center, 0.94));
+        self.bursts.extend([
+            Burst {
+                position: center,
+                emitter: Emitter {
+                    speed: 4.,
+                    gravity: -8.,
+                    size: 0.055,
+                    spread: 1.75,
+                    life: 0.75,
+                    strength: 6.,
+                    ..Default::default()
+                },
+                count: 74,
+            },
+            Burst {
+                position: center,
+                emitter: Emitter {
+                    effect: Effect::Smoke,
+                    color: Vec3::new(0.27, 0.235, 0.193),
+                    speed: 1.5,
+                    gravity: -0.26,
+                    size: 0.34,
+                    spread: 1.34,
+                    life: 2.9,
+                    strength: 0.49,
+                    ..Default::default()
+                },
+                count: 24,
+            },
+        ]);
+        if b.crater > 0.
+            && let Some(f) = &mut self.field
+        {
+            let stroke = Stroke {
+                tool: Brush::Lower,
+                center: center.xz(),
+                radius: b.crater,
+                amount: b.crater * 0.36,
+                ..Default::default()
+            };
+            Arc::make_mut(f).apply(&stroke);
+            self.scene.terrain.as_mut().unwrap().strokes.push(stroke);
+            self.physics.update_ground(f);
+            self.steering.nav = None;
+        }
+        if b.blast_radius > 0. {
+            for body in &self.scene.entities {
+                if !body.active || body.id == id {
+                    continue;
+                }
+                let to = poses[&body.id].position() - center;
+                let weight = (1. - to.length() / b.blast_radius).clamp(0., 1.);
+                if weight <= 0. {
+                    continue;
+                }
+                self.physics.impulse(body.id, (to.normalize_or_zero() + Vec3::Y * 0.32) * b.impulse * weight);
+                if body.breakable.is_some() {
+                    self.trigger_logic.queue.push_back(Pending {
+                        source: body.id,
+                        due: self.time + 0.06,
+                        action: Rule {
+                            action: Action::Damage,
+                            value: weight * b.health * 1.6,
+                            ..Default::default()
+                        },
+                    });
+                }
+            }
+        }
+        let count = b.fragments.min(64).min(768u32.saturating_sub(self.debris.len() as u32));
+        let divisions = (count as f32).cbrt().ceil().max(1.) as u32;
+        for (next, k) in (self.scene.next_id()..).zip(0..count) {
+            let coord = Vec3::new(
+                (k % divisions) as f32,
+                ((k / divisions) % divisions) as f32,
+                (k / (divisions * divisions)) as f32,
+            );
+            let local = (coord + Vec3::splat(0.5)) / divisions as f32 - Vec3::splat(0.5);
+            let position = matrix.transform_point3(offset + extent * local);
+            let mut part = Entity::new(next, "Fragment", position).with_mesh("cube");
+            part.transform.set_quat(rotation);
+            part.transform.scale =
+                (extent * scale.abs() / divisions as f32 * self.seed.range(0.49, 0.91)).max(Vec3::splat(0.036));
+            if let Some(mesh) = &e.mesh {
+                let frag = part.mesh.as_mut().unwrap();
+                frag.surface = mesh.surface.clone();
+                frag.material = mesh.material.clone();
+            }
+            let speed = ((position - point).normalize_or_zero() + self.seed.sphere() * 0.82 + Vec3::Y * 0.76)
+                * b.impulse;
+            part.body = Some(Body {
+                motion: MotionType::Dynamic,
+                bounce: 0.32,
+                velocity: speed,
+                ccd: true,
+                ..Default::default()
+            });
+            if self.physics.insert(&part, part.transform.matrix(), true, None).is_ok() {
+                self.physics.spin(part.id, self.seed.sphere() * 9.);
+                self.debris.insert(part.id, self.time + b.lifetime.max(0.15));
+                self.scene.entities.push(part);
+            }
+        }
+    }
+    fn tick(&mut self, input: &Input) {
+        self.time += STEP;
+        self.ticks += 1;
+        if self.time >= self.until_message {
+            self.message.clear();
+        }
+        if self.playing_sequence.is_none() {
+            self.move_player(input);
+            self.autofocus();
+        }
+        let env = &mut self.scene.environment;
+        if env.day_minutes > 0. {
+            env.sun_azimuth = (env.sun_azimuth + STEP * 6. / env.day_minutes).rem_euclid(360.);
+            env.sun_altitude = (env.sun_azimuth - 90.).to_radians().sin() * 62.;
+        }
+        self.update_interaction();
+        let activate = if input.interact && self.playing_sequence.is_none() { self.interaction } else { None };
+        if let Some(id) = activate {
+            self.fire(id, Trigger::Interact, "");
+        }
+        let mut hit_id = None;
+        if self.playing_sequence.is_none()
+            && input.fire
+            && self.time >= self.next_fire
+            && self.scene.player.damage > 0.
+        {
+            self.next_fire = self.time + 0.22;
+            let dir = self.camera.forward();
+            if let Some(hit) = self.physics.cast(self.camera.position, dir, 95.) {
+                hit_id = Some(hit.id);
+                if hit.id == 0 && self.scene.soil.footsteps {
+                    self.track(Imprint {
+                        center: hit.point.xz(),
+                        kind: Print::Impact,
+                        length: 0.113,
+                        yaw: self.camera.yaw,
+                        pressure: 1.56,
+                    });
+                }
+                self.physics.impulse(hit.id, dir * 3.2);
+                self.damage(hit.id, self.scene.player.damage, hit.point);
+                self.sounds.push(Cue::effect("impact", hit.point, 0.8));
+                self.bursts.push(Burst {
+                    position: hit.point + hit.normal * 0.035,
+                    emitter: Emitter { gravity: -5., life: 0.36, ..Default::default() },
+                    count: 12,
+                });
+            }
+        }
+        let poses = self.scene.poses();
+        let mut outputs = vec![];
+        for e in &mut self.scene.entities {
+            if !poses[&e.id].active {
+                continue;
+            }
+            if let Some(a) = &e.animation
+                && a.playing
+            {
+                e.transform.rotation += a.spin * STEP * a.speed;
+                let angle = (self.time * a.speed + a.offset) * std::f32::consts::TAU;
+                e.transform.position.y +=
+                    a.bob * (angle.sin() - (angle - STEP * a.speed * std::f32::consts::TAU).sin());
+            }
+            if !e.script.is_empty() {
+                let si = ScriptInput {
+                    dt: STEP,
+                    time: self.time,
+                    player: self.camera.position,
+                    interact: activate == Some(e.id),
+                    hit: hit_id == Some(e.id),
+                    score: self.score,
+                };
+                let out = self.scripts.run(e, &si);
+                outputs.push((e.id, out));
+            }
+        }
+        for (id, output) in outputs {
+            match output {
+                Ok(out) => {
+                    if !out.message.is_empty() {
+                        self.notify(out.message, 2.3);
+                    }
+                    if !out.signal.is_empty() {
+                        self.signal(&out.signal);
+                    }
+                    if out.impulse != Vec3::ZERO {
+                        self.physics.impulse(id, out.impulse);
+                    }
+                }
+                Err(err) => self.note(err.to_string()),
+            }
+        }
+        self.tick_actions(input);
+        self.steering.tick(&mut self.scene, self.field.as_deref(), self.camera.position, STEP);
+        if let Some((i, mut t)) = self.playing_sequence {
+            if let Some(seq) = self.scene.sequences.get(i) {
+                let skip = input.keys.iter().any(|k| k.eq_ignore_ascii_case("Enter"));
+                if skip || t + STEP >= seq.duration {
+                    t = seq.duration;
+                }
+                seq.apply(t, &mut self.camera, &mut self.scene.entities);
+                let marks = if !skip {
+                    self.sounds.extend(seq.cues(&self.scene, t, t + STEP));
+                    seq.contacts_between(t, t + STEP)
+                        .iter()
+                        .flat_map(|c| c.marks.iter().cloned())
+                        .collect::<Vec<_>>()
+                } else {
+                    vec![]
+                };
+                self.playing_sequence = if t < seq.duration {
+                    Some((i, t + STEP))
+                } else if seq.looping && !skip {
+                    Some((i, 0.))
+                } else {
+                    None
+                };
+                for mark in marks {
+                    self.track(mark);
+                }
+                if self.playing_sequence.is_none() {
+                    self.vertical_speed = 0.;
+                    self.grounded = false;
+                    self.camera.lens = self.scene.spawn.lens.clone();
+                }
+            } else {
+                self.playing_sequence = None;
+            }
+        }
+        let pairs = self.physics.step(&mut self.scene);
+        for (a, b) in pairs {
+            let tag = self.scene.get(b).map_or(String::new(), |e| e.tag.clone());
+            self.fire(a, Trigger::Contact, &tag);
+            let tag = self.scene.get(a).map_or(String::new(), |e| e.tag.clone());
+            self.fire(b, Trigger::Contact, &tag);
+        }
+        self.drain_actions();
+        if !self.debris.is_empty() {
+            self.scene.entities.retain(|e| {
+                if self.debris.get(&e.id).is_some_and(|&end| self.time >= end) {
+                    self.physics.remove(e.id);
+                    self.debris.remove(&e.id);
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        self.sounds.truncate(256);
+        self.bursts.truncate(256);
+    }
+}
+impl Logic {
+    fn eligible(&self, id: Id, i: usize, r: &Rule) -> bool {
+        !(r.once && self.used.contains(&(id, i)))
+            && (r.variable.is_empty() || self.vars.get(&r.variable).copied().unwrap_or(0.) >= r.minimum)
+    }
+    fn schedule(&mut self, time: f32, id: Id, i: usize, r: &Rule) {
+        if !self.eligible(id, i, r) {
+            return;
+        }
+        if self.queue.len() >= 4096 {
+            return;
+        }
+        if r.once {
+            self.used.insert((id, i));
+        }
+        self.queue.push_back(Pending { due: time + r.delay.max(0.), source: id, action: r.clone() });
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn setup() -> Scene {
+        let mut s = Scene {
+            terrain: Some(Terrain { resolution: 32, size: 32., ..Default::default() }),
+            ..Default::default()
+        };
+        s.spawn.position = Vec3::new(0., 1.7, 2.5);
+        s.spawn.pitch = 0.;
+        s.player.goal = 1;
+        let mut beacon = Entity::new(1, "Beacon", Vec3::new(0., 1.5, 0.)).with_mesh("cube");
+        beacon.body = Some(Body::default());
+        beacon.rules.push(Rule { when: Trigger::Interact, action: Action::Collect, ..Default::default() });
+        s.entities.push(beacon);
+        s
+    }
+    #[test]
+    fn play_is_isolated_and_input_edges_are_not_lost() {
+        let s = setup();
+        let mut g = Game::start(&s, Path::new("."), None).unwrap();
+        assert_eq!(g.advance(0.005, Input { interact: true, ..Default::default() }), 0);
+        g.advance(0.026, Input::default());
+        assert!(g.won && !g.scene.entities[0].active && s.entities[0].active);
+        assert_eq!(g.score, 1);
+    }
+    #[test]
+    fn destruction_craters_and_removes_debris() {
+        let mut s = setup();
+        s.entities[0].breakable =
+            Some(Breakable { crater: 2., fragments: 8, lifetime: 0.1, ..Default::default() });
+        let mut g = Game::start(&s, Path::new("."), None).unwrap();
+        g.damage(1, 30., Vec3::Y);
+        assert_eq!(g.scene.entities.len(), 9);
+        assert!(g.field.as_ref().unwrap().height(Vec2::ZERO) < -0.5);
+        assert!(s.terrain.unwrap().strokes.is_empty());
+        for _ in 0..10 {
+            g.advance(STEP, Input::default());
+        }
+        assert_eq!(g.scene.entities.len(), 1);
+    }
+    #[test]
+    fn delayed_signal_and_animation() {
+        let mut s = setup();
+        s.entities[0].rules = vec![
+            Rule {
+                when: Trigger::Start,
+                action: Action::Signal,
+                text: "open".into(),
+                delay: 0.05,
+                ..Default::default()
+            },
+            Rule {
+                when: Trigger::Signal,
+                event: "open".into(),
+                action: Action::Translate,
+                vector: Vec3::Y,
+                ..Default::default()
+            },
+        ];
+        let mut g = Game::start(&s, Path::new("."), None).unwrap();
+        assert_eq!(g.scene.entities[0].transform.position.y, 1.5);
+        g.advance(0.1, Input::default());
+        assert_eq!(g.scene.entities[0].transform.position.y, 2.5);
+    }
+}

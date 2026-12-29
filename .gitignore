@@ -1,0 +1,12 @@
+/target/
+/.cache/
+**/.soil/
+/artifacts/
+/dist/
+*.tmp
+*.bak
+**/.dreamlight/
+*.autosave
+__pycache__/
+.DS_Store
+Thumbs.db

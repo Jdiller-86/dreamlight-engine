@@ -1,0 +1,985 @@
+use super::{gpu::Gpu, texture::ImageBank};
+use crate::{
+    assets::{self, Maps, Material, Model},
+    geometry::{self, Bounds, Geometry},
+    scene::*,
+    terrain::{self, Field, Placement},
+};
+mod landscape;
+use anyhow::{Result, ensure};
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec3, Vec4};
+use rayon::prelude::*;
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use wgpu as w;
+
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+#[repr(C)]
+pub struct Instance {
+    model: [[f32; 4]; 4],
+    previous: [[f32; 4]; 4],
+    base: [f32; 4],
+    emission: [f32; 4],
+    surface: [f32; 4],
+    detail: [f32; 4],
+    pub(super) flags: [u32; 4],
+}
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+#[repr(C)]
+pub struct Lamp {
+    position: [f32; 4],
+    color: [f32; 4],
+    direction: [f32; 4],
+}
+#[derive(Clone, Debug, Default)]
+pub struct RenderStats {
+    pub submitted: u32,
+    pub visible: u32,
+    pub lights: u32,
+    pub draws: u32,
+    pub triangles: u64,
+    pub shadow_draws: u32,
+    pub shadow_triangles: u64,
+    pub objects: [u32; 3],
+    pub textures: u64,
+    pub meshes: u64,
+    pub particles: u32,
+    pub cpu_ms: f32,
+    pub size: [u32; 2],
+    pub soil_pages: u32,
+    pub soil_uploads: u32,
+    pub soil_bytes: u64,
+    pub resident: u32,
+    pub culled_cells: u32,
+    pub frame_bytes: u64,
+    pub terrain_triangles: u64,
+}
+pub struct GpuMesh {
+    vertex: w::Buffer,
+    index: w::Buffer,
+    ranges: [Range<u32>; 3],
+    pub bounds: Bounds,
+}
+impl GpuMesh {
+    pub fn upload(gpu: &Gpu, g: &Geometry) -> Self {
+        let vertex = gpu.buffer("Vertices", w::BufferUsages::VERTEX, &g.vertices);
+        let mut indices = g.indices.clone();
+        let mut ranges = [0..indices.len() as u32, 0..0, 0..0];
+        for (n, l) in g.lods.iter().enumerate() {
+            let start = indices.len() as u32;
+            indices.extend_from_slice(l);
+            ranges[n + 1] = if l.is_empty() { ranges[n].clone() } else { start..indices.len() as u32 };
+        }
+        let index = gpu.buffer("Triangles", w::BufferUsages::INDEX, &indices);
+        Self { vertex, index, ranges, bounds: g.bounds() }
+    }
+    pub fn bytes(&self) -> u64 {
+        self.vertex.size() + self.index.size()
+    }
+}
+struct Loaded {
+    model: Model,
+    parts: Vec<(usize, usize)>,
+}
+struct Placed {
+    settings: Scatter,
+    transform: Mat4,
+    points: Vec<Placement>,
+}
+#[derive(Default)]
+struct Patches {
+    parts: Vec<usize>,
+    material: usize,
+    preview: Id,
+    adaptive: landscape::TerrainMesh,
+}
+// Static transforms and their surface parameters are uploaded once. Each pass
+// references the same records through a compact visible-index stream.
+#[derive(Default)]
+struct Residents {
+    data: Arc<Vec<Instance>>,
+    sets: HashMap<Id, Population>,
+    dirty: bool,
+}
+struct Population {
+    mesh: Mesh,
+    parts: Vec<Stand>,
+}
+struct Stand {
+    geo: usize,
+    mat: usize,
+    bounds: Vec<Footprint>,
+    clusters: Vec<Cluster>,
+    first: u32,
+}
+struct Cluster {
+    bounds: Bounds,
+    range: Range<usize>,
+}
+struct Footprint {
+    center: Vec3,
+    half: Vec3,
+    origin: Vec3,
+}
+
+impl Stand {
+    fn draw(&self, list: &mut DrawList, s: &Scatter, mesh: &Mesh) {
+        let max2 = (s.distance * list.range_scale).powi(2);
+        let bias2 = (list.lod_scale * mesh.lod_bias).powi(2);
+        let shadows = mesh.cast_shadows && list.update.iter().any(|&u| u);
+        let full_range2 = list.detail_limit(mesh.full_detail);
+        for cell in &self.clusters {
+            let h = cell.bounds.half();
+            let p = cell.bounds.center();
+            let near = ((list.eye - p).abs() - h).max(Vec3::ZERO).length_squared();
+            if near > max2
+                || !(list.frusta[0].contains(p, h)
+                    || (shadows && (1..4).any(|i| list.update[i - 1] && list.frusta[i].contains(p, h))))
+            {
+                list.stats.culled_cells += 1;
+                continue;
+            }
+            for index in cell.range.clone() {
+                let item = &self.bounds[index];
+                if list.eye.distance_squared(item.origin) > max2 {
+                    continue;
+                }
+                let size = item.half.length_squared() * bias2;
+                list.place(
+                    self.geo,
+                    self.mat,
+                    item.center,
+                    item.half,
+                    size,
+                    self.first + index as u32,
+                    shadows,
+                    full_range2,
+                );
+            }
+        }
+    }
+}
+
+pub struct Resources {
+    pub root: PathBuf,
+    pub shadows_dirty: bool,
+    pub terrain_revision: u64,
+    pub(super) hide_scatter: bool,
+    pub field: Option<Arc<Field>>,
+    patches: Patches,
+    models: HashMap<String, Loaded>,
+    meshes: Vec<GpuMesh>,
+    groups: Vec<w::BindGroup>,
+    textures: HashMap<Vec<Maps>, usize>,
+    overrides: HashMap<String, usize>,
+    surfaces: HashMap<String, Surface>,
+    placements: HashMap<Id, Placed>,
+    residents: Residents,
+    memory: u64,
+    sampler: w::Sampler,
+    layout: w::BindGroupLayout,
+    max_edge: u32,
+}
+impl Resources {
+    pub fn new(gpu: &Gpu, root: &Path, layout: &w::BindGroupLayout, max_edge: u32) -> Self {
+        let sampler = gpu.device.create_sampler(&w::SamplerDescriptor {
+            label: Some("Anisotropic material"),
+            address_mode_u: w::AddressMode::Repeat,
+            address_mode_v: w::AddressMode::Repeat,
+            mag_filter: w::FilterMode::Linear,
+            min_filter: w::FilterMode::Linear,
+            mipmap_filter: w::MipmapFilterMode::Linear,
+            anisotropy_clamp: 8,
+            ..Default::default()
+        });
+        Self {
+            shadows_dirty: true,
+            hide_scatter: false,
+            terrain_revision: 0,
+            root: root.to_owned(),
+            field: None,
+            patches: Default::default(),
+            models: HashMap::new(),
+            meshes: vec![],
+            groups: vec![],
+            textures: HashMap::new(),
+            overrides: HashMap::new(),
+            surfaces: HashMap::new(),
+            placements: HashMap::new(),
+            residents: Default::default(),
+            memory: 0,
+            sampler,
+            layout: layout.clone(),
+            max_edge,
+        }
+    }
+    pub fn model(&self, key: &str) -> Option<&Model> {
+        self.models.get(key).map(|m| &m.model)
+    }
+    pub fn placements(&self, id: Id) -> Option<&[Placement]> {
+        self.placements.get(&id).map(|p| p.points.as_slice())
+    }
+    pub fn bounds(&self, mesh: &Mesh) -> Option<Bounds> {
+        let loaded = self.models.get(&mesh.source)?;
+        let mut b = Bounds::default();
+        let part = if loaded.model.variants { mesh.part.max(0) } else { mesh.part };
+        for (sub, (geo, _)) in loaded.model.parts.iter().zip(&loaded.parts) {
+            if part >= 0 && sub.mesh != part as usize {
+                continue;
+            }
+            let offset = if part >= 0 { Mat4::IDENTITY } else { loaded.model.rest[sub.node] };
+            let t = self.meshes[*geo].bounds.transform(offset);
+            b.add(t.min);
+            b.add(t.max);
+        }
+        b.min.is_finite().then_some(b)
+    }
+    fn material(&mut self, gpu: &Gpu, maps: Vec<Maps>, embedded: &HashMap<String, Vec<u8>>) -> Result<usize> {
+        if let Some(&id) = self.textures.get(&maps) {
+            return Ok(id);
+        }
+        let bank = ImageBank { root: &self.root, embedded, max_edge: self.max_edge };
+        let id = self.groups.len();
+        let (group, memory) = bank.upload(gpu, &self.layout, &self.sampler, &maps)?;
+        self.memory += memory;
+        self.groups.push(group);
+        self.textures.insert(maps, id);
+        Ok(id)
+    }
+    fn sync_terrain(
+        &mut self,
+        gpu: &Gpu,
+        t: &Terrain,
+        anchors: Vec<crate::ecology::Stamp>,
+        preview: Id,
+    ) -> Result<()> {
+        let maps = t.layers.iter().map(|path| Maps::from_path(&self.root, path)).collect::<Result<Vec<_>>>()?;
+        let material = self.material(gpu, maps, &HashMap::new())?;
+        if let Some(current) = &mut self.field
+            && current.anchors == anchors
+            && self.patches.preview == preview
+        {
+            let mut changed = current.spec.clone();
+            changed.tint = t.tint;
+            changed.tile_size = t.tile_size;
+            changed.relief = t.relief;
+            changed.layers = t.layers.clone();
+            let adaptive = changed.detail.geometry == t.detail.geometry;
+            changed.detail = t.detail.clone();
+            if adaptive && &changed == t {
+                Arc::make_mut(current).spec = changed;
+                self.patches.material = material;
+                self.shadows_dirty = true;
+                return Ok(());
+            }
+        }
+        let n = t.resolution as usize;
+        let span = n.min(64);
+        let across = n / span;
+        let mut dirty = vec![true; across * across];
+        let can_append = self.field.as_ref().is_some_and(|f| {
+            let mut original = f.spec.clone();
+            original.strokes = t.strokes.clone();
+            original.biomes = t.biomes.clone();
+            &original == t && t.strokes.starts_with(&f.spec.strokes)
+        });
+        let changed = self.field.as_ref().is_none_or(|f| f.spec != *t || anchors != f.anchors);
+        if !changed {
+            // Only the mask display selection changed.
+        } else if can_append
+            && (!t.biomes.is_empty() || self.field.as_ref().is_some_and(|f| !f.masks.is_empty()))
+        {
+            Arc::make_mut(self.field.as_mut().unwrap()).recompose(t, anchors);
+        } else if can_append {
+            let field = Arc::make_mut(self.field.as_mut().unwrap());
+            dirty.fill(false);
+            for s in &t.strokes[field.spec.strokes.len()..] {
+                field.apply(s);
+                let size = span as f32 * field.step;
+                for (i, d) in dirty.iter_mut().enumerate() {
+                    let p = glam::Vec2::new((i % across) as f32 + 0.5, (i / across) as f32 + 0.5) * size
+                        - glam::Vec2::splat(t.size * 0.5);
+                    *d |= (p - s.center).abs().max_element() <= size * 0.5 + s.radius + field.step * 2.;
+                }
+            }
+        } else {
+            self.field = Some(Arc::new(Field::build(t, &self.root, anchors)?));
+        }
+        if self.patches.preview != preview {
+            dirty.fill(true);
+            self.patches.preview = preview;
+        }
+        let f = self.field.as_ref().unwrap();
+        if t.detail.geometry {
+            self.patches.adaptive.sync(gpu, &mut self.meshes, f, preview);
+        } else {
+            let updated: Vec<_> = dirty
+                .par_iter()
+                .enumerate()
+                .filter(|(_, d)| **d)
+                .map(|(i, _)| {
+                    (i, geometry::terrain_patch(f, (i % across) * span, (i / across) * span, span, preview))
+                })
+                .collect();
+            for (i, g) in updated {
+                let m = GpuMesh::upload(gpu, &g);
+                if i >= self.patches.parts.len() {
+                    self.patches.parts.push(self.meshes.len());
+                    self.meshes.push(m);
+                } else {
+                    self.meshes[self.patches.parts[i]] = m;
+                }
+            }
+        }
+        self.patches.material = material;
+        if changed {
+            self.terrain_revision += 1;
+            self.placements.clear();
+            self.shadows_dirty = true;
+        }
+        Ok(())
+    }
+    fn update_residents(&mut self, scene: &Scene) {
+        // Thumbnail draws use a separate frame buffer and never change this cache.
+        let mut active = 0usize;
+        for e in &scene.entities {
+            let (Some(m), Some(_)) = (&e.mesh, &e.scatter) else { continue };
+            if e.animation.is_some() {
+                continue;
+            }
+            active += 1;
+            if self.residents.sets.get(&e.id).is_none_or(|p| p.mesh != *m) {
+                self.residents.dirty = true;
+            }
+        }
+        if !self.residents.dirty && active == self.residents.sets.len() {
+            return;
+        }
+        let mut sets = HashMap::new();
+        let mut data = Vec::new();
+        for e in &scene.entities {
+            let (Some(m), Some(s)) = (&e.mesh, &e.scatter) else { continue };
+            let Some(placed) = self.placements.get(&e.id) else { continue };
+            let Some(loaded) = self.models.get(&m.source) else { continue };
+            if e.animation.is_some() {
+                continue;
+            }
+            let surf = self.surfaces.get(&m.material).unwrap_or(&m.surface);
+            let mut population = Population { mesh: m.clone(), parts: vec![] };
+            let max = data.len()
+                + placed.points.len().saturating_mul(loaded.parts.len() / s.variants.max(1) as usize + 1);
+            // Reserve room for moving actors, with a dynamic fallback for oversized stands.
+            if max > 460_000 || loaded.model.parts.iter().any(|p| p.skin.is_some()) {
+                sets.insert(e.id, population);
+                continue;
+            }
+            let mut all: Vec<_> = placed.points.iter().enumerate().collect();
+            let cell = (s.distance * 0.23).clamp(2.8, 11.);
+            let key = |p: &Placement| {
+                let q = (p.model.w_axis.truncate() / cell).floor().as_ivec3();
+                (q.x, q.z)
+            };
+            all.sort_by_cached_key(|(_, p)| key(p));
+            for (part, &(geo, mat)) in loaded.model.parts.iter().zip(&loaded.parts) {
+                let mat = self.overrides.get(&surf.maps).copied().unwrap_or(mat);
+                let mut instance = Instance::new(e.id, &part.material, surf, 0);
+                instance.contact(s, placed.transform.w_axis.y);
+                let color = Vec4::from(instance.base);
+                let bounds = self.meshes[geo].bounds;
+                let wind = Vec3::splat(instance.detail[2].min(1.) * 0.16);
+                let mut stand = Stand { geo, mat, first: data.len() as u32, clusters: vec![], bounds: vec![] };
+                let mut prev = None;
+                for &(point_index, point) in &all {
+                    instance.flags[1] = point_index as u32 + 2;
+                    let variant = if s.variants > 1 { point.variant as i32 } else { m.part };
+                    if (variant >= 0 && part.mesh != variant as usize)
+                        || (variant < 0 && loaded.model.variants && part.mesh != 0)
+                    {
+                        continue;
+                    }
+                    let matrix =
+                        if variant < 0 { point.model * loaded.model.rest[part.node] } else { point.model };
+                    instance.model = matrix.to_cols_array_2d();
+                    instance.previous = instance.model;
+                    instance.base = (color * point.tint.extend(1.)).into();
+                    let bound = bounds.transform(matrix);
+                    let center = bound.center();
+                    let half = bound.half() + wind;
+                    let origin = point.model.w_axis.truncate();
+                    let k = key(point);
+                    if prev != Some(k) {
+                        let i = stand.bounds.len();
+                        stand.clusters.push(Cluster { bounds: Bounds::default(), range: i..i });
+                        prev = Some(k);
+                    }
+                    let cluster = stand.clusters.last_mut().unwrap();
+                    cluster.bounds.add(center - half);
+                    cluster.bounds.add(center + half);
+                    cluster.bounds.add(origin);
+                    cluster.range.end += 1;
+                    stand.bounds.push(Footprint { center, half, origin });
+                    data.push(instance);
+                }
+                if !stand.bounds.is_empty() {
+                    population.parts.push(stand);
+                }
+            }
+            sets.insert(e.id, population);
+        }
+        self.residents = Residents { data: Arc::new(data), sets, dirty: false };
+        self.shadows_dirty = true;
+    }
+    pub fn sync(&mut self, gpu: &Gpu, scene: &Scene, poses: &HashMap<Id, Pose>, preview: Id) -> Result<()> {
+        if let Some(t) = scene.terrain.as_ref() {
+            let stamps = crate::ecology::anchors(t, scene, poses);
+            if self.patches.preview != preview
+                || self.field.as_ref().is_none_or(|f| &f.spec != t || f.anchors != stamps)
+            {
+                self.sync_terrain(gpu, t, stamps, preview)?;
+            }
+        } else if self.field.take().is_some() {
+            self.placements.clear();
+            self.shadows_dirty = true;
+        }
+        self.sync_objects(gpu, scene, poses)?;
+        self.update_residents(scene);
+        Ok(())
+    }
+    pub(super) fn sync_objects(&mut self, gpu: &Gpu, scene: &Scene, poses: &HashMap<Id, Pose>) -> Result<()> {
+        let mut new = vec![];
+        for e in &scene.entities {
+            let Some(m) = &e.mesh else { continue };
+            if !self.models.contains_key(&m.source) && !new.contains(&m.source) {
+                new.push(m.source.clone());
+            }
+            if !m.material.is_empty() && !self.surfaces.contains_key(&m.material) {
+                self.surfaces.insert(m.material.clone(), assets::read_surface(&self.root, m)?);
+            }
+            let surf = self.surfaces.get(&m.material).unwrap_or(&m.surface);
+            if !surf.maps.is_empty() && !self.overrides.contains_key(&surf.maps) {
+                let key = surf.maps.clone();
+                let maps = Maps::from_path(&self.root, &key)?;
+                let id = self.material(gpu, vec![maps], &HashMap::new())?;
+                self.overrides.insert(key, id);
+            }
+            if let Some(s) = &e.scatter {
+                let Some(pose) = poses.get(&e.id) else { continue };
+                let transform = pose.model;
+                if self.placements.get(&e.id).is_none_or(|p| p.settings != *s || p.transform != transform) {
+                    self.shadows_dirty = true;
+                    self.residents.dirty = true;
+                    let points = terrain::scatter(s, transform, self.field.as_deref());
+                    self.placements.insert(e.id, Placed { settings: s.clone(), transform, points });
+                }
+            }
+        }
+        let cooked: Vec<_> = new.par_iter().map(|key| assets::load(&self.root, key)).collect::<Result<_>>()?;
+        for (key, model) in new.into_iter().zip(cooked) {
+            let mut parts = vec![];
+            let mut shared = HashMap::new();
+            for sub in &model.parts {
+                let mat = self.material(gpu, vec![sub.material.maps.clone()], &model.embedded)?;
+                let geo = *shared.entry(Arc::as_ptr(&sub.geometry)).or_insert_with(|| {
+                    self.meshes.push(GpuMesh::upload(gpu, &sub.geometry));
+                    self.meshes.len() - 1
+                });
+                parts.push((geo, mat));
+            }
+            self.shadows_dirty = true;
+            self.models.insert(key, Loaded { model, parts });
+        }
+        Ok(())
+    }
+
+    pub(super) fn queue(
+        &self,
+        scene: &Scene,
+        poses: &HashMap<Id, Pose>,
+        list: &mut DrawList,
+        time: f32,
+        history: Option<&super::temporal::History>,
+    ) {
+        list.stats.textures = self.memory;
+        if scene.entities.iter().any(|e| e.scatter.is_some()) {
+            list.resident = self.residents.data.clone();
+            list.stats.resident = list.resident.len() as u32;
+        }
+        list.stats.meshes = self.meshes.iter().map(GpuMesh::bytes).sum();
+        if let (Some(f), Some(_)) = (&self.field, &scene.terrain) {
+            let t = &f.spec;
+            if t.detail.geometry {
+                self.patches.adaptive.queue(list, f, self.patches.material);
+            } else {
+                let count = (t.resolution as usize / 64).max(1).pow(2);
+                for &geo in self.patches.parts.iter().take(count) {
+                    list.add(
+                        geo,
+                        self.patches.material,
+                        self.meshes[geo].bounds,
+                        Instance::land(t),
+                        (1.35, 0.),
+                        true,
+                    );
+                }
+            }
+        }
+        for e in &scene.entities {
+            let Some(&pose) = poses.get(&e.id) else { continue };
+            if !pose.active || !pose.visible || (self.hide_scatter && e.scatter.is_some()) {
+                continue;
+            }
+            if let Some(l) = &e.light {
+                let direction = pose.model.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
+                let cone = if l.kind == LightKind::Point { -2. } else { (0.5 * l.angle.to_radians()).cos() };
+                let intensity = l.intensity
+                    * (1.
+                        + l.flicker
+                            * ((time * 23.4).sin() * 0.5
+                                + (time * 47.).cos() * 0.3
+                                + (time * 81.).sin() * 0.2));
+                if list.frusta[0].contains(pose.position(), Vec3::splat(l.range)) {
+                    list.lights.push(Lamp {
+                        position: pose.position().extend(l.range).into(),
+                        color: l.color.extend(intensity).into(),
+                        direction: direction.extend(cone).into(),
+                    });
+                }
+            }
+            let Some(m) = &e.mesh else { continue };
+            if let Some(s) = &e.scatter
+                && let Some(pop) = self.residents.sets.get(&e.id)
+                && !pop.parts.is_empty()
+            {
+                for stand in &pop.parts {
+                    stand.draw(list, s, m);
+                }
+                continue;
+            }
+            let Some(loaded) = self.models.get(&m.source) else { continue };
+            let model = &loaded.model;
+            let surf = self.surfaces.get(&m.material).unwrap_or(&m.surface);
+            let globals = e
+                .animation
+                .as_ref()
+                .filter(|_| !model.rig.clips.is_empty())
+                .map(|a| model.rig.evaluate(a, time));
+            let previous = history.and_then(|h| h.poses.get(&e.id)).copied().unwrap_or(pose);
+            let old = history.filter(|h| h.time != time).and_then(|h| {
+                e.animation
+                    .as_ref()
+                    .filter(|_| !model.rig.clips.is_empty())
+                    .map(|a| model.rig.evaluate(a, h.time))
+            });
+            let globals = globals.as_ref().unwrap_or(&model.rest);
+            let old_globals = old.as_ref().unwrap_or(globals);
+            for (part, &(geo, mat)) in model.parts.iter().zip(&loaded.parts) {
+                let material = self.overrides.get(&surf.maps).copied().unwrap_or(mat);
+                let skin = if let Some(s) = part.skin {
+                    let index = list.joints.len() as u32;
+                    list.joints.extend(
+                        model.rig.palette(s, part.node, globals).into_iter().map(|m| m.to_cols_array_2d()),
+                    );
+                    index
+                } else {
+                    0
+                };
+                let mut instance = Instance::new(e.id, &part.material, surf, skin);
+                if let Some(s) = part.skin {
+                    instance.detail[3] = if old.is_some() {
+                        let old_start = list.joints.len();
+                        list.joints.extend(
+                            model
+                                .rig
+                                .palette(s, part.node, old_globals)
+                                .into_iter()
+                                .map(|m| m.to_cols_array_2d()),
+                        );
+                        old_start as f32
+                    } else {
+                        skin as f32
+                    };
+                }
+                let bounds = self.meshes[geo].bounds;
+                if let Some(s) = &e.scatter {
+                    if let Some(placed) = self.placements.get(&e.id) {
+                        if part.skin.is_none() {
+                            instance.contact(s, placed.transform.w_axis.y);
+                        }
+                        let color = Vec4::from(instance.base);
+                        for (point_index, point) in placed.points.iter().enumerate() {
+                            instance.flags[1] = point_index as u32 + 2;
+                            let variant = if s.variants > 1 { point.variant as i32 } else { m.part };
+                            if (variant >= 0 && part.mesh != variant as usize)
+                                || (variant < 0 && model.variants && part.mesh != 0)
+                            {
+                                continue;
+                            }
+                            let center = point.model.w_axis.truncate();
+                            if list.eye.distance_squared(center) > (s.distance * list.range_scale).powi(2) {
+                                continue;
+                            }
+                            let matrix =
+                                if variant < 0 { point.model * globals[part.node] } else { point.model };
+                            instance.model = matrix.to_cols_array_2d();
+                            instance.previous = if variant < 0 && old.is_some() {
+                                (point.model * old_globals[part.node]).to_cols_array_2d()
+                            } else {
+                                instance.model
+                            };
+                            instance.base = (color * point.tint.extend(1.)).into();
+                            list.add(
+                                geo,
+                                material,
+                                bounds.transform(matrix),
+                                instance,
+                                (m.lod_bias, m.full_detail),
+                                m.cast_shadows,
+                            );
+                        }
+                    }
+                } else {
+                    let variant = if model.variants { m.part.max(0) } else { m.part };
+                    if variant >= 0 && part.mesh != variant as usize {
+                        continue;
+                    }
+                    let matrix = if variant >= 0 { pose.model } else { pose.model * globals[part.node] };
+                    instance.model = matrix.to_cols_array_2d();
+                    instance.previous =
+                        if variant >= 0 { previous.model } else { previous.model * old_globals[part.node] }
+                            .to_cols_array_2d();
+                    if m.contact != Contact::Rigid
+                        && part.skin.is_none()
+                        && let Some(field) = &self.field
+                    {
+                        let origin = matrix.w_axis.truncate();
+                        let offset = origin.y - field.height(glam::Vec2::new(origin.x, origin.z));
+                        instance.flags[3] |= (m.contact as u32) << 18;
+                        if matches!(m.contact, Contact::Drape | Contact::Embed) {
+                            instance.detail[3] = offset;
+                        }
+                    }
+                    let mut b = bounds.transform(matrix);
+                    if part.skin.is_some() {
+                        let extent = Vec3::splat(b.radius() * 1.3);
+                        b.min -= extent;
+                        b.max += extent;
+                    }
+                    list.add(geo, material, b, instance, (m.lod_bias, m.full_detail), m.cast_shadows);
+                }
+            }
+        }
+        list.stats.lights = list.lights.len() as u32;
+    }
+    pub fn draw(&self, pass: &mut w::RenderPass<'_>, set: &[Batch]) {
+        let Some(first) = set.first() else { return };
+        // Rebind the terrain's existing material as a second read-only set.
+        // All objects share its exact layers, mip chains and sampler.
+        let surface = if self.field.is_some() { self.patches.material } else { first.mat };
+        pass.set_bind_group(2, &self.groups[surface], &[]);
+        let mut last = None;
+        let mut bound = None;
+        for b in set {
+            let m = &self.meshes[b.geo];
+            if last != Some(b.mat) {
+                pass.set_bind_group(1, &self.groups[b.mat], &[]);
+                last = Some(b.mat);
+            }
+            if bound != Some(b.geo) {
+                pass.set_vertex_buffer(0, m.vertex.slice(..));
+                pass.set_index_buffer(m.index.slice(..), w::IndexFormat::Uint32);
+                bound = Some(b.geo);
+            }
+            pass.draw_indexed(m.ranges[b.lod].clone(), 0, b.instances.clone());
+        }
+    }
+}
+impl Instance {
+    fn contact(&mut self, s: &Scatter, y: f32) {
+        self.flags[3] |= (s.contact as u32) << 18;
+        if matches!(s.contact, Contact::Drape | Contact::Embed) {
+            self.detail[3] = s.offset + y;
+        }
+    }
+    fn new(id: Id, mat: &Material, s: &Surface, skin: u32) -> Self {
+        let mapped = !s.maps.is_empty();
+        let metal = if s.metallic >= 0. {
+            s.metallic
+        } else if mapped {
+            0.
+        } else {
+            mat.metal
+        };
+        let rough = if s.roughness >= 0. {
+            s.roughness
+        } else if mapped {
+            1.
+        } else {
+            mat.rough
+        };
+        let cutoff = if s.cutoff < 0. { mat.cutoff } else { s.cutoff };
+        let trans = s.transmission.max(mat.transmission);
+        let wind = s.wind.max(mat.wind);
+        let base = if mapped { Vec4::ONE } else { mat.base };
+        let wear = (s.weathering.clamp(0., 1.) * 255.).round() as u32;
+        let bark = mat.bark.map_or(0, |a| 512 | (((a.clamp(0., 1.) * 255.) as u32) << 10));
+        let debris = mat.debris.map_or(0, |d| (1 + d as u32) << 20);
+        // Square-law encoding spends most of seven bits on the first few
+        // centimetres, without increasing the stride of every grass instance.
+        let seam = ((s.ground_blend.clamp(0., 1.5) / 1.5).sqrt() * 127.).round() as u32;
+        let flags = ((mat.unlit || s.unlit) as u32)
+            | (wear << 1)
+            | bark
+            | debris
+            | ((mapped as u32) << 24)
+            | (seam << 25);
+        Self {
+            base: (base * s.tint.extend(1.)).into(),
+            emission: (mat.emission + s.emission).extend(trans).into(),
+            surface: [rough, metal, s.normal * mat.normal, cutoff],
+            detail: [s.uv_scale.x, s.uv_scale.y, wind, 0.],
+            flags: [id, 0, skin, flags],
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Frustum {
+    planes: [Vec4; 6],
+}
+impl Frustum {
+    fn new(m: Mat4) -> Self {
+        let [x, y, z, w] = m.transpose().to_cols_array_2d().map(Vec4::from);
+        Self { planes: [w + x, w - x, w + y, w - y, z, w - z] }
+    }
+    fn contains(&self, center: Vec3, half: Vec3) -> bool {
+        self.planes.iter().all(|p| p.truncate().dot(center) + p.w + p.truncate().abs().dot(half) >= 0.)
+    }
+}
+pub struct Batch {
+    geo: usize,
+    mat: usize,
+    lod: usize,
+    instances: Range<u32>,
+}
+#[derive(Default)]
+pub struct Submission {
+    pub update: [bool; 3],
+    pub indices: Vec<u32>,
+    pub batches: [Vec<Batch>; 4],
+}
+type Buckets = BTreeMap<(usize, usize, usize), Vec<u32>>;
+pub struct DrawList {
+    buckets: [Buckets; 4],
+    frusta: [Frustum; 4],
+    update: [bool; 3],
+    eye: Vec3,
+    lod_scale: f32,
+    range_scale: f32,
+    pub zoom: f32,
+    pub shadow_texel: [f32; 3],
+    pub lights: Vec<Lamp>,
+    pub dynamic: Vec<Instance>,
+    pub resident: Arc<Vec<Instance>>,
+    pub volume: Option<Arc<super::volume::Volume>>,
+    pub impressions: Option<(w::TextureView, glam::IVec2, [[u32; 4]; 16])>,
+    pub ground: Option<w::Buffer>,
+    pub ground_index: u32,
+    pub joints: Vec<[[f32; 4]; 4]>,
+    pub stats: RenderStats,
+}
+impl DrawList {
+    pub fn new(eye: Vec3, matrices: [Mat4; 4], q: Quality, size: [u32; 2], update: [bool; 3]) -> Self {
+        let (lod_scale, range_scale) = match q {
+            Quality::Low => (0.56, 0.6),
+            Quality::Balanced => (0.80, 0.8),
+            Quality::High => (1., 1.),
+            Quality::Ultra => (1.55, 1.25),
+        };
+        Self {
+            zoom: 1.,
+            shadow_texel: [0.; 3],
+            update,
+            buckets: Default::default(),
+            frusta: matrices.map(Frustum::new),
+            eye,
+            lod_scale,
+            range_scale,
+            lights: vec![],
+            resident: Default::default(),
+            volume: None,
+            impressions: None,
+            ground: None,
+            ground_index: 0,
+            dynamic: Vec::new(),
+            joints: vec![Mat4::IDENTITY.to_cols_array_2d()],
+            stats: RenderStats { size, ..Default::default() },
+        }
+    }
+    pub(super) fn for_bake(&mut self) {
+        self.lod_scale = 0.18;
+        self.range_scale = 0.65;
+    }
+    fn detail_limit(&self, range: f32) -> f32 {
+        (range * self.lod_scale * self.zoom).powi(2)
+    }
+    fn add(
+        &mut self,
+        geo: usize,
+        mat: usize,
+        b: Bounds,
+        instance: Instance,
+        (bias, range): (f32, f32),
+        cast: bool,
+    ) {
+        let center = b.center();
+        let half = b.half() + Vec3::splat(instance.detail[2].min(1.) * 0.16);
+        let size = half.length_squared() * self.lod_scale.powi(2) * bias.powi(2);
+        let idx = (self.resident.len() + self.dynamic.len()) as u32;
+        self.dynamic.push(instance);
+        self.place(geo, mat, center, half, size, idx, cast, self.detail_limit(range));
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn place(
+        &mut self,
+        geo: usize,
+        mat: usize,
+        center: Vec3,
+        half: Vec3,
+        size: f32,
+        idx: u32,
+        cast: bool,
+        limit2: f32,
+    ) {
+        self.stats.submitted += 1;
+        let d = center.distance_squared(self.eye);
+        if size * 1_000_000. < d {
+            return;
+        }
+        let mut level = if d < 100. * size {
+            0
+        } else if d < 760. * size {
+            1
+        } else {
+            2
+        };
+        if limit2 > 0. && 100. * size > limit2 {
+            // The nearest point on the vertical axis avoids demoting a
+            // trunk at arm's length because its crown is 50 metres above.
+            let delta = center - self.eye;
+            let y = (delta.y.abs() - half.y).max(0.);
+            let distance = delta.x * delta.x + delta.z * delta.z + y * y;
+            level = level.max(if distance < limit2 {
+                0
+            } else if distance < limit2 * 10.24 {
+                1
+            } else {
+                2
+            });
+        }
+        for (i, frustum) in self.frusta.iter().enumerate() {
+            if i > 0
+                && (!self.update[i - 1]
+                    || !cast
+                    || (i == 3 && size < 0.95)
+                    || (i == 2 && size < 0.1024)
+                    || (i == 1 && size < 0.0025))
+            {
+                continue;
+            }
+            if !frustum.contains(center, half) {
+                continue;
+            }
+            let lod = if i == 0 {
+                level
+            } else if i == 1 {
+                level.max(usize::from(d > size * 36.))
+            } else {
+                (level + 1).clamp(i - 1, 2)
+            };
+            if i == 0 {
+                self.stats.visible += 1;
+                self.stats.objects[lod] += 1;
+            }
+            self.buckets[i].entry((mat, geo, lod)).or_default().push(idx);
+        }
+    }
+    pub fn flatten(&mut self, res: &Resources) -> Result<Submission> {
+        let count = self.buckets.iter().flat_map(|b| b.values()).map(Vec::len).sum::<usize>();
+        ensure!(count <= 3_400_000, "Exceeded visible instance budget");
+        let mut sub =
+            Submission { update: self.update, indices: Vec::with_capacity(count), ..Default::default() };
+        for (i, set) in self.buckets.iter_mut().enumerate() {
+            for (&(mat, geo, lod), batch) in set {
+                let start = sub.indices.len() as u32;
+                let tris = res.meshes[geo].ranges[lod].len() as u64 / 3 * batch.len() as u64;
+                if i == 0 {
+                    self.stats.draws += 1;
+                    self.stats.triangles += tris;
+                } else {
+                    self.stats.shadow_draws += 1;
+                    self.stats.shadow_triangles += tris;
+                }
+                sub.indices.append(batch);
+                sub.batches[i].push(Batch { mat, geo, lod, instances: start..sub.indices.len() as u32 });
+            }
+        }
+        self.stats.frame_bytes = (sub.indices.len() * 4 + self.dynamic.len() * size_of::<Instance>()) as u64;
+        Ok(sub)
+    }
+}
+
+/// Per-object geometry actually submitted in one frame. A batch may contain
+/// many objects and an object can have several material parts.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct GeometryCost {
+    pub id: Id,
+    pub name: String,
+    pub instances: u32,
+    pub lod: [u64; 3],
+    pub shadows: [u64; 3],
+}
+impl GeometryCost {
+    pub fn triangles(&self) -> u64 {
+        self.lod.iter().sum()
+    }
+    pub fn casters(&self) -> u64 {
+        self.shadows.iter().sum()
+    }
+}
+
+impl Submission {
+    pub(super) fn breakdown(&self, res: &Resources, queue: &DrawList, scene: &Scene) -> Vec<GeometryCost> {
+        let mut index = HashMap::<Id, GeometryCost>::new();
+        for (pass, batches) in self.batches.iter().enumerate() {
+            for b in batches {
+                let count = res.meshes[b.geo].ranges[b.lod].len() as u64 / 3;
+                for &i in &self.indices[b.instances.start as usize..b.instances.end as usize] {
+                    let i = i as usize;
+                    let instance =
+                        queue.resident.get(i).unwrap_or_else(|| &queue.dynamic[i - queue.resident.len()]);
+                    let id = instance.flags[0];
+                    let row = index.entry(id).or_insert_with(|| GeometryCost {
+                        id,
+                        name: scene.get(id).map_or_else(|| "Terrain".into(), |e| e.name.clone()),
+                        ..Default::default()
+                    });
+                    if pass == 0 {
+                        row.instances += 1;
+                        row.lod[b.lod] += count;
+                    } else {
+                        row.shadows[pass - 1] += count;
+                    }
+                }
+            }
+        }
+        let mut costs: Vec<_> = index.into_values().collect();
+        costs.sort_by_key(|r| (std::cmp::Reverse(r.triangles()), std::cmp::Reverse(r.casters()), r.id));
+        costs
+    }
+}

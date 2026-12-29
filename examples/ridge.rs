@@ -1,0 +1,1555 @@
+//! Rebuild the old-growth forest and its playable survey route.
+use anyhow::Result;
+use dreamlight::{geometry::BUILTINS, scene::*, terrain::Field};
+use glam::{Vec2, Vec3};
+use std::path::PathBuf;
+fn source(name: &str) -> String {
+    if BUILTINS.contains(&name) || name.contains('.') {
+        name.into()
+    } else {
+        format!("assets/models/{name}/{name}.gltf")
+    }
+}
+fn layer(name: &str) -> String {
+    format!("assets/materials/{name}")
+}
+fn main() -> Result<()> {
+    let path =
+        PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "projects/Stillwater/Canopy.dream".into()));
+    let terrain = Terrain {
+        shape: Landform::Ridge,
+        seed: 195,
+        size: 132.,
+        resolution: 512,
+        amplitude: 18.,
+        relief: 0.05,
+        layers: ["forest_leaves_04", "forest_ground_06", "brown_mud_leaves_01", "rocky_trail_02"].map(layer),
+        tint: Vec3::new(0.96, 0.59, 0.452),
+        tile_size: [1.12, 1.78, 1.29, 1.57],
+        detail: GroundDetail {
+            geometry: true,
+            rounding: 0.976,
+            transition: 0.713,
+            grain: 0.625,
+            shade: 0.59,
+            clod_size: 0.103,
+            clods: [0.045, 0.028, 0.031, 0.048],
+            neutral: [0.49, 0.335, 0.276, 0.423],
+            height: [1., 0.59, 0.58, 0.56],
+            normal: [0.77, 0.79, 0.9, 0.72],
+            exposure: [0.61, 0.98, 0.79, 0.498],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let field = Field::load(&terrain, path.parent().unwrap())?;
+    let soil = SoilResponse {
+        footsteps: true,
+        stride: 1.19,
+        length: 0.292,
+        volume: 0.363,
+        layers: [("duff", 0.013), ("soil", 0.0085), ("loam", 0.019), ("shale", 0.0048)].map(|(kind, sink)| {
+            SoilLayer {
+                sink,
+                clips: (1..=5).map(|take| format!("assets/sounds/tracks/{kind}_{take}.wav")).collect(),
+            }
+        }),
+    };
+    let at = |x, z| Vec3::new(x, field.height(Vec2::new(x, z)), z);
+    let mut scene = Scene {
+        name: "Canopy".into(),
+        terrain: Some(terrain),
+        soil,
+        environment: Environment {
+            sky: "assets/sky/rocky_ridge_puresky.hdr".into(),
+            sun_azimuth: 46.5,
+            sun_altitude: 36.3,
+            sun_radius: 0.37,
+            sun_color: Vec3::new(1., 0.859, 0.697),
+            sun_strength: 34.,
+            sky_light: 0.448,
+            sky_brightness: 1.2,
+            fog_density: 0.0205,
+            fog_falloff: 0.04,
+            fog_color: Vec3::new(0.185, 0.201, 0.223),
+            shafts: 0.353,
+            fog_start: 7.9,
+            anisotropy: 0.49,
+            ground_color: Vec3::new(0.39, 0.31, 0.225),
+            wind: 0.45,
+            shadow_distance: 102.,
+            ..Default::default()
+        },
+        post: Post {
+            exposure: 0.74,
+            contrast: 1.142,
+            bloom: 0.043,
+            temperature: 0.179,
+            saturation: 0.986,
+            ao: 1.12,
+            sharpness: 0.332,
+            tonemap: Tone::Filmic,
+            focus: 7.29,
+            aperture: 1.57,
+            vignette: 0.232,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let shot = |x, z, h, yaw, pitch, roll, fov| Camera {
+        position: at(x, z) + Vec3::Y * h,
+        yaw,
+        pitch,
+        roll,
+        fov,
+        ..Default::default()
+    };
+    scene.camera = Camera {
+        position: Vec3::new(0.145, 1.103, -0.385),
+        yaw: -1.5,
+        pitch: 12.55,
+        roll: 7.99,
+        fov: 55.,
+        ..Default::default()
+    };
+    scene.spawn = shot(0., 0., 1.62, 0., 6., 0., 65.);
+    scene.spawn.lens = Some(Lens { focus: 5.42, aperture: 0.336 });
+    for (id, name) in [
+        (1, "The giants"),
+        (2, "Understory"),
+        (3, "New growth"),
+        (4, "Forest floor"),
+        (5, "Crown survey"),
+        (6, "Weather"),
+    ] {
+        scene.entities.push(Entity::new(id, name, Vec3::ZERO));
+    }
+    // The canopy is composed by hand. The ground cover below is generated from distribution rules.
+    // Tree parameters are stable id, X, Z, variety, uniform scale, heading and lean.
+    let mut plant = |id: Id, key: &str, x: f32, z: f32, part: i32, scale: f32, yaw: f32, lean: f32| {
+        let (label, group, offset, tint) = match key {
+            "redwood" => ("Sequoia", 1, -0.18, [0.71, 0.61, 0.46]),
+            "snag" => ("Snag", 1, -0.105, [0.67, 0.49, 0.31]),
+            "noble_fir" => ("Silver fir", 2, -0.1, [0.95, 0.89, 0.67]),
+            "hazel_tree" => ("Hazel", 2, -0.087, [0.96, 1.03, 0.66]),
+            "fern_02" => ("Sword fern", 3, -0.041, [0.96, 1., 0.52]),
+            "nettle_plant" => ("Nettle", 3, -0.018, [1.20, 1.09, 0.56]),
+            _ => ("Trail edge", 3, -0.035, [1., 1.01, 0.56]),
+        };
+        let mut e =
+            Entity::new(id, format!("{label} {id:03}"), at(x, z) + Vec3::Y * offset).with_mesh(source(key));
+        e.parent = group;
+        e.transform.scale = Vec3::splat(scale);
+        e.transform.rotation = Vec3::new(0., yaw, lean);
+        let m = e.mesh.as_mut().unwrap();
+        m.part = part;
+        m.surface.tint = tint.into();
+        if key == "redwood" {
+            m.surface.normal = 1.15;
+        }
+        if group == 3 {
+            m.surface.transmission = 0.68;
+            m.surface.wind = 0.23;
+        }
+        m.cast_shadows = !matches!(id, 299 | 303);
+        scene.entities.push(e);
+    };
+    plant(100, "redwood", -5.38, -8.47, 0, 0.9, 18., -5.);
+    plant(101, "redwood", -9.6, -10., 2, 1.15, 143., -6.);
+    plant(102, "redwood", -8.1, -16.8, 1, 1.66, 212., -3.);
+    plant(103, "redwood", -15.6, -14., 2, 1.8, 63., 1.);
+    plant(104, "redwood", -6.5, -24., 0, 0.73, 172., -4.);
+    plant(105, "redwood", -0.55, -25., 1, 1.25, 166., -4.);
+    plant(106, "redwood", -1.75, -16.87, 3, 0.365, 137., -2.7);
+    plant(107, "redwood", 2.26, -23.71, 0, 0.36, 195., -2.);
+    plant(108, "redwood", 10.94, -12.8, 2, 0.83, 59., 2.2);
+    plant(109, "redwood", 8.39, -17.23, 1, 0.419, 101., 3.7);
+    plant(110, "redwood", 18.02, -15.71, 0, 0.91, 168., 1.);
+    plant(111, "redwood", 8.76, -7.24, 3, 0.49, 216., 3.);
+    plant(112, "redwood", -5.2, 4.5, 2, 0.71, 113., 2.);
+    plant(113, "redwood", 8.5, 6., 1, 1.26, 34., -2.);
+    plant(130, "snag", -3.4, -15.3, 1, 1.45, 74., -7.);
+    plant(131, "snag", 5.63, -13.37, 0, 0.79, 139., 4.6);
+    plant(132, "snag", 5.72, -9.99, 3, 0.91, 95., 2.2);
+    plant(133, "snag", 7.7, -10.27, 1, 0.83, 102., -2.);
+    plant(134, "snag", 5.5, -6.7, 0, 0.71, 238., 2.3);
+    plant(135, "snag", -2.586, -2.435, 1, 0.91, 254., -10.2);
+    plant(136, "snag", -8., -4., 3, 1.2, 352., 13.);
+    plant(137, "snag", 10.5, -27.6, 2, 1.07, 203., 1.);
+    plant(138, "snag", -9.6, -22.91, 2, 1.41, 129., -11.);
+    plant(150, "noble_fir", -5.21, -13.49, 0, 1.02, 236., -6.4);
+    plant(151, "noble_fir", -6.2, -7.75, 2, 1.12, 12., -11.);
+    plant(152, "noble_fir", -3.57, -17.15, 2, 0.9, 176., -7.1);
+    plant(153, "noble_fir", -9., -18., 2, 1.23, 21., 0.);
+    plant(154, "noble_fir", 1.28, -17.57, 0, 1.18, 76., -3.9);
+    plant(155, "noble_fir", 3.62, -22.3, 1, 1.14, 61., 2.1);
+    plant(156, "noble_fir", 14.4, -9.65, 2, 0.92, 77., 4.);
+    plant(157, "noble_fir", 15.34, -29.23, 0, 0.87, 8., 3.);
+    plant(158, "noble_fir", 17.66, -44.83, 0, 1.39, 58., 1.);
+    plant(159, "noble_fir", 13.3, -3.8, 0, 1.62, 246., -5.);
+    plant(160, "noble_fir", -3.35, 3.4, 1, 1.32, 105., -1.);
+    plant(161, "noble_fir", 3.82, 1.23, 2, 1.12, 44., -9.);
+    plant(170, "hazel_tree", -3.8, -6.7, -1, 1.1, 348., -9.);
+    plant(171, "hazel_tree", -3.12, -12.8, -1, 0.96, 187., -2.);
+    plant(172, "hazel_tree", -8.3, -15., -1, 1.79, 196., 2.);
+    plant(173, "hazel_tree", 6.02, -8.6, -1, 0.69, 187., -5.);
+    plant(174, "hazel_tree", 6.72, -15., -1, 0.96, 144., 1.);
+    plant(175, "hazel_tree", -4., -3.8, -1, 1.21, 166., -13.8);
+    plant(176, "hazel_tree", 0.08, -19.9, -1, 1.3, 83., -3.);
+    plant(177, "hazel_tree", 11.2, -7.6, -1, 1.68, 62., -1.);
+    plant(200, "fern_02", -0.593, -0.36, 1, 1.49, 56., -8.);
+    plant(201, "fern_02", -1.04, -1.25, 0, 1.66, 53., -7.);
+    plant(202, "fern_02", 0.94, -2.8, 2, 1.74, 51., -4.);
+    plant(203, "fern_02", 1.75, -3.2, 1, 1.98, 263., -4.);
+    plant(204, "shrub_02", -1.142, -1.31, 0, 1., 10., -8.);
+    plant(205, "shrub_03", 0.364, -0.25, 1, 2.26, 64., -3.);
+    plant(206, "shrub_02", -2.82, -8.85, 1, 1.36, 153., -4.);
+    plant(207, "shrub_02", 4.94, -8.36, 3, 1.17, 186., -4.);
+    plant(260, "shrub_02", -2.73, -5.82, 1, 1.57, 180., -3.);
+    plant(261, "shrub_02", 4.27, -8.27, 2, 1.23, 225., 3.);
+    plant(262, "shrub_02", -0.87, -11.53, 0, 1.02, 55., -3.);
+    plant(263, "noble_fir", -8.5, -21.86, 1, 1.16, 155., -4.);
+    plant(264, "noble_fir", 16.33, -26.36, 1, 1.3, 76., -4.);
+    plant(265, "hazel_tree", 8.14, -11.23, 0, 1.71, 133., 4.);
+    plant(266, "shrub_03", 0.73, -0.75, 3, 1.78, 141., 0.);
+    plant(270, "nettle_plant", -0.313, -0.34, 1, 4.11, 7., 0.);
+    plant(271, "nettle_plant", -0.4, -0.38, 2, 3.37, 143., 0.);
+    plant(272, "nettle_plant", 0.72, -0.83, 3, 2.97, 186., 0.);
+    plant(280, "fern_02", -2.1, -6.94, 1, 1.92, 162., 0.);
+    plant(281, "fern_02", -2.45, -5.45, 0, 1.81, 233., 0.);
+    plant(282, "fern_02", -2.15, -6.41, 3, 1.57, 243., 0.);
+    plant(283, "fern_02", 1.01, -5.22, 3, 1.97, 222., 0.);
+    plant(284, "fern_02", 1.51, -5.64, 1, 2.13, 26., 0.);
+    plant(285, "fern_02", 0.59, -5.83, 2, 1.55, 74., 0.);
+    plant(286, "fern_02", 0.86, -4., 0, 1.67, 102., 0.);
+    plant(287, "shrub_02", -2.87, -6.12, 0, 1.41, 158., 0.);
+    plant(289, "hazel_tree", 6.32, -8.48, 0, 1.61, 36., 3.2);
+    plant(290, "hazel_tree", -0.56, -20.8, 0, 1.1, 174., -5.);
+    plant(294, "noble_fir", 23.26, -39.1, 0, 1.68, 11., 1.);
+    plant(295, "hazel_tree", 9.67, -15.08, 0, 1.26, 153., -4.);
+    plant(296, "shrub_02", -2.67, -7.88, 3, 1.51, 42., 0.);
+    plant(297, "shrub_03", 0.53, -0.46, 2, 1.42, 67., 1.8);
+    plant(298, "hazel_tree", -4.3, -5.6, 0, 1.46, 73., -7.);
+    plant(299, "noble_fir", 14.9, -31.7, 1, 2.56, 11., 1.);
+    plant(303, "noble_fir", 15.71, -12.36, 2, 1.61, 46., 1.);
+    let populate = |id,
+                    parent,
+                    name: &str,
+                    key: &str,
+                    count,
+                    radius,
+                    inner,
+                    min,
+                    max,
+                    variants,
+                    distance,
+                    spacing,
+                    avoid_path,
+                    align,
+                    offset,
+                    clumping| {
+        let mut e = Entity::new(id, name, Vec3::new(0., 0., -6.4)).with_mesh(source(key));
+        e.parent = parent;
+        e.scatter = Some(Scatter {
+            seed: id * 61 + 555,
+            count,
+            radius,
+            inner,
+            scale: Vec2::new(min, max),
+            variants,
+            distance,
+            spacing,
+            avoid_path,
+            align,
+            offset,
+            clumping,
+            tint_variance: 0.19,
+            slope: 62.,
+            ..Default::default()
+        });
+        e
+    };
+    for mut e in [
+        populate(10, 1, "Treetops", "redwood", 104, 68., 27., 0.38, 1.2, 4, 116., 4.5, 2.2, 0.115, -0.17, 0.18),
+        populate(
+            11,
+            1,
+            "High firs",
+            "noble_fir",
+            82,
+            63.,
+            22.,
+            0.88,
+            1.86,
+            3,
+            95.,
+            2.95,
+            2.,
+            0.12,
+            -0.07,
+            0.56,
+        ),
+        populate(
+            12,
+            1,
+            "Standing deadwood",
+            "snag",
+            158,
+            63.,
+            18.9,
+            0.6,
+            1.72,
+            4,
+            89.,
+            1.86,
+            1.84,
+            0.2,
+            -0.1,
+            0.26,
+        ),
+        populate(
+            13,
+            2,
+            "Younger firs",
+            "noble_fir",
+            42,
+            36.,
+            14.,
+            0.31,
+            0.78,
+            3,
+            60.,
+            1.85,
+            1.41,
+            0.26,
+            -0.06,
+            0.54,
+        ),
+        populate(
+            14,
+            2,
+            "Corylus",
+            "hazel_tree",
+            22,
+            30.,
+            12.,
+            0.74,
+            1.52,
+            1,
+            48.,
+            2.61,
+            1.62,
+            0.18,
+            -0.106,
+            0.56,
+        ),
+        populate(
+            15,
+            2,
+            "Windfalls",
+            "dead_tree_trunk_02",
+            15,
+            35.,
+            7.,
+            0.54,
+            1.09,
+            1,
+            62.,
+            2.69,
+            2.52,
+            0.77,
+            0.094,
+            0.4,
+        ),
+        populate(
+            16,
+            2,
+            "Stumps",
+            "tree_stump_01",
+            23,
+            33.,
+            3.53,
+            0.66,
+            1.25,
+            1,
+            57.,
+            2.,
+            1.42,
+            0.27,
+            -0.13,
+            0.4,
+        ),
+        populate(
+            17,
+            2,
+            "Mossy boulders",
+            "rock_moss_set_01",
+            86,
+            32.,
+            4.,
+            0.22,
+            0.86,
+            6,
+            54.,
+            1.29,
+            1.82,
+            0.55,
+            -0.12,
+            0.56,
+        ),
+    ] {
+        let m = e.mesh.as_mut().unwrap();
+        m.surface.tint = Vec3::new(0.72, 0.70, 0.55);
+        if e.id < 13 {
+            m.cast_shadows = false;
+        }
+        m.full_detail = match e.id {
+            10 => 22.5,
+            11 => 23.5,
+            12 => 19.,
+            13 => 18.5,
+            14 => 16.,
+            _ => 0.,
+        };
+        if e.id == 10 {
+            m.surface.tint = Vec3::new(0.46, 0.4, 0.32);
+        }
+        scene.entities.push(e);
+    }
+    for mut e in [
+        populate(
+            21,
+            3,
+            "Vine maple",
+            "shrub_02",
+            125,
+            26.,
+            3.02,
+            0.5,
+            1.42,
+            4,
+            42.,
+            1.22,
+            1.88,
+            0.28,
+            -0.056,
+            0.56,
+        ),
+        populate(
+            22,
+            3,
+            "Seedlings",
+            "shrub_03",
+            365,
+            21.,
+            0.33,
+            0.55,
+            1.64,
+            4,
+            30.,
+            0.37,
+            1.1,
+            0.45,
+            -0.026,
+            0.66,
+        ),
+        populate(
+            23,
+            3,
+            "Sword ferns",
+            "fern_02",
+            1722,
+            29.,
+            0.,
+            0.8,
+            2.03,
+            4,
+            46.,
+            0.41,
+            1.04,
+            0.38,
+            -0.048,
+            0.64,
+        ),
+        populate(
+            24,
+            3,
+            "Dwarf ferns",
+            "fern_02",
+            620,
+            16.,
+            0.,
+            0.41,
+            1.2,
+            4,
+            23.,
+            0.25,
+            0.86,
+            0.66,
+            -0.031,
+            0.74,
+        ),
+        populate(
+            25,
+            3,
+            "Nettle beds",
+            "nettle_plant",
+            338,
+            16.,
+            0.,
+            0.8,
+            2.28,
+            6,
+            24.,
+            0.16,
+            0.71,
+            0.74,
+            -0.008,
+            0.72,
+        ),
+        populate(
+            26,
+            3,
+            "Sedge",
+            "grass_medium_01",
+            1380,
+            15.,
+            0.,
+            0.69,
+            2.3,
+            17,
+            21.,
+            0.12,
+            0.75,
+            0.67,
+            -0.012,
+            0.77,
+        ),
+        populate(
+            27,
+            3,
+            "Wood sorrel",
+            "shrub_sorrel_01",
+            2900,
+            12.,
+            0.,
+            0.8,
+            2.82,
+            11,
+            15.,
+            0.063,
+            0.63,
+            0.92,
+            -0.006,
+            0.72,
+        ),
+    ] {
+        let m = &mut e.mesh.as_mut().unwrap().surface;
+        m.tint = match e.id {
+            23 | 24 => Vec3::new(0.98, 1.04, 0.48),
+            26 => Vec3::new(0.73, 0.71, 0.48),
+            _ => Vec3::new(0.95, 0.99, 0.54),
+        };
+        m.wind = if e.id == 21 { 0.33 } else { 0.16 };
+        m.transmission = 0.67;
+        if e.id == 23 || e.id == 24 {
+            m.cutoff = 0.41;
+        }
+        scene.entities.push(e);
+    }
+    for mut e in [
+        populate(
+            30,
+            4,
+            "Litter",
+            "dry_branches_medium_01",
+            177,
+            17.,
+            0.,
+            0.36,
+            1.58,
+            3,
+            26.,
+            0.33,
+            0.22,
+            1.,
+            0.014,
+            0.41,
+        ),
+        populate(
+            31,
+            4,
+            "Tangles",
+            "root_cluster_02",
+            23,
+            12.,
+            0.,
+            0.66,
+            1.62,
+            8,
+            16.,
+            0.91,
+            0.23,
+            0.99,
+            -0.022,
+            0.4,
+        ),
+        populate(32, 4, "Roots", "pine_roots", 9, 13., 0., 0.65, 1.33, 2, 24., 1.69, 0.69, 0.94, -0.023, 0.32),
+        populate(33, 4, "Stones", "rock_09", 273, 12., 0., 0.21, 1.88, 1, 16., 0.18, 0.17, 0.94, -0.008, 0.64),
+    ] {
+        e.mesh.as_mut().unwrap().surface.tint = Vec3::new(0.64, 0.53, 0.41);
+        scene.entities.push(e);
+    }
+    for (id, key, name) in [
+        (300, "cable_car", "Car 07"),
+        (301, "tram_station", "West anchorage"),
+        (302, "tram_span", "Ridge cables"),
+    ] {
+        let mut e = Entity::new(id, name, Vec3::new(5.58, 3.17, -18.92))
+            .with_mesh(format!("assets/instruments/{key}.glb"));
+        e.parent = 5;
+        e.transform.rotation.y = 9.;
+        e.transform.scale = Vec3::splat(1.02);
+        e.mesh.as_mut().unwrap().surface.weathering = 0.91;
+        scene.entities.push(e);
+    }
+    let mut fill = Entity::new(400, "Station bounce", Vec3::new(4.45, 6.1, -14.6));
+    fill.parent = 5;
+    fill.light =
+        Some(Light { range: 7., intensity: 17., color: Vec3::new(1., 0.82, 0.53), ..Default::default() });
+    scene.entities.push(fill);
+    // Tighter beds along the trail use the same scans as the larger hillsides.
+    for (id, template, name, count, x, z, radius, low, high, spacing, path, lod, offset, clump) in [
+        (450, 27, "Sorrel along the cut", 5200, 0., -5.6, 6.7, 1.53, 4.53, 0.033, 0.65, 0.85, -0.005, 0.65),
+        (451, 25, "Young nettles", 185, -0.6, -4.3, 4.68, 0.7, 1.86, 0.086, 0.72, 0.65, -0.016, 0.54),
+        (452, 24, "Low fronds", 183, 0.8, -6.21, 6.66, 0.71, 1.52, 0.29, 0.84, 1., -0.015, 0.54),
+        (453, 31, "Exposed fine roots", 16, -0.04, -6.61, 5.4, 0.72, 1.57, 0.45, 0.42, 0.84, -0.034, 0.54),
+        (454, 30, "Fallen twigs", 64, -0.26, -5.25, 4.91, 0.22, 0.82, 0.12, 0.1, 0.6, 0.009, 0.54),
+        (455, 22, "New shoots", 46, 0.3, -6.61, 5.1, 0.63, 1.37, 0.12, 0.982, 0.8, -0.025, 0.54),
+        (456, 33, "Gravel", 141, -0.08, -4.62, 4.4, 0.31, 1.43, 0.1, 0.03, 0.52, 0.002, 0.54),
+        (457, 26, "Trail grass", 146, 0.33, -4.53, 4.64, 0.66, 1.53, 0.12, 0.64, 0.87, -0.015, 0.54),
+        (458, 24, "Station ferns", 291, 2.4, -15., 7.65, 0.88, 2.26, 0.28, 1.02, 0.82, -0.047, 0.55),
+        (459, 27, "Station sorrel", 1615, 2.7, -15.3, 7.65, 1.44, 4.3, 0.055, 0.73, 0.58, -0.008, 0.67),
+        (460, 26, "Station grass", 370, 3.11, -15.1, 8.2, 0.66, 2.18, 0.12, 0.86, 0.62, -0.012, 0.64),
+    ] {
+        let mut e = scene.get(template).unwrap().clone();
+        e.id = id;
+        e.name = name.into();
+        e.transform.position = Vec3::new(x, 0., z);
+        let m = e.mesh.as_mut().unwrap();
+        m.lod_bias = lod;
+        m.surface.tint = match template {
+            31 => Vec3::new(0.87, 0.64, 0.37),
+            30 => Vec3::new(0.77, 0.61, 0.46),
+            33 => Vec3::new(0.67, 0.63, 0.51),
+            _ => Vec3::new(0.92, 1., 0.48),
+        };
+        let s = e.scatter.as_mut().unwrap();
+        *s = Scatter {
+            count,
+            seed: id * 263,
+            radius,
+            inner: 0.,
+            spacing,
+            scale: Vec2::new(low, high),
+            offset,
+            align: 0.81,
+            avoid_path: path,
+            tint_variance: 0.21,
+            clumping: clump,
+            slope: 77.,
+            ..s.clone()
+        };
+        scene.entities.push(e);
+    }
+    // Collision proxies follow the trunks, not the broad foliage bounds.
+    for e in &mut scene.entities {
+        let Some(mesh) = &e.mesh else { continue };
+        let radius = match mesh.source.as_str() {
+            "redwood" => {
+                if e.scatter.is_some() {
+                    1.32
+                } else {
+                    let mut r = dreamlight::terrain::Rng(8577 + mesh.part as u32 * 625);
+                    r.range(34., 52.);
+                    r.range(1.06, 1.91) * 1.017
+                }
+            }
+            "snag" => 0.145,
+            k if k.contains("noble_fir") => 0.18,
+            k if k.contains("hazel_tree") => 0.091,
+            _ => continue,
+        };
+        let height = if mesh.source == "redwood" { 16. } else { 5.1 };
+        e.body = Some(Body {
+            shape: Collider::Capsule,
+            extents: Vec3::new(radius, height, radius),
+            offset: Vec3::Y * (height - radius),
+            ..Default::default()
+        });
+    }
+    let cabin = scene.get_mut(300).unwrap();
+    cabin.body = Some(Body {
+        motion: MotionType::Kinematic,
+        offset: Vec3::Y * 2.18,
+        extents: Vec3::new(1.26, 1.19, 0.92),
+        ..Default::default()
+    });
+    cabin.sound = Some(Sound {
+        clip: "assets/sounds/traction.ogg".into(),
+        radius: 38.,
+        gain: 1.29,
+        ..Default::default()
+    });
+    let carriage = cabin.transform.clone();
+    let dock = scene.get_mut(301).unwrap();
+    dock.body =
+        Some(Body { offset: Vec3::Y * 0.496, extents: Vec3::new(1.31, 0.31, 0.894), ..Default::default() });
+    let mut mast = Entity::new(304, "Anchor collider", Vec3::new(-1.88, 2.1, 0.));
+    mast.parent = 301;
+    mast.body = Some(Body { extents: Vec3::new(0.16, 2.66, 0.61), ..Default::default() });
+    scene.entities.push(mast);
+    let mut ambience = Entity::new(401, "Crown wind", Vec3::ZERO);
+    ambience.parent = 6;
+    ambience.sound = Some(Sound {
+        clip: "assets/sounds/canopy_wind.ogg".into(),
+        gain: 1.18,
+        bus: Bus::Ambience,
+        looping: true,
+        autoplay: true,
+        spatial: false,
+        ..Default::default()
+    });
+    scene.entities.push(ambience);
+    for (id, x, z, radius) in [(402, -1.5, -7., 4.8), (403, 3.6, -15.8, 6.2), (404, 4.9, -3., 6.)] {
+        let mut pollen = Entity::new(id, "Airborne pollen", at(x, z) + Vec3::Y * 2.27);
+        pollen.parent = 6;
+        pollen.emitter = Some(Emitter {
+            effect: Effect::Motes,
+            rate: 18.,
+            color: Vec3::new(1., 0.85, 0.56),
+            radius,
+            speed: 0.08,
+            spread: 0.46,
+            life: 6.5,
+            size: 0.008,
+            strength: 1.32,
+            gravity: -0.016,
+            enabled: true,
+        });
+        scene.entities.push(pollen);
+    }
+    scene.player = Controller {
+        speed: 3.7,
+        autofocus: 12.5,
+        reach: 4.8,
+        goal: 3,
+        objective: "Bring the relays online".into(),
+        ..Default::default()
+    };
+    for (i, (x, z, angle, name)) in [
+        (-2.32, -4.48, 27., "Connect lower relay"),
+        (0.74, -10.12, -17., "Connect ridge relay"),
+        (2.65, -17.71, -42., "Connect station relay"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = 500 + i as u32;
+        let mut relay = Entity::new(id, name, at(x, z) - Vec3::Y * 0.036)
+            .with_mesh("assets/instruments/field_receiver.glb");
+        relay.parent = 5;
+        relay.transform.rotation.y = angle;
+        relay.transform.scale = Vec3::splat(0.76);
+        relay.mesh.as_mut().unwrap().surface.weathering = 0.79;
+        relay.body =
+            Some(Body { extents: Vec3::new(0.29, 0.93, 0.29), offset: Vec3::Y * 0.96, ..Default::default() });
+        let mut lit = Entity::new(id + 10, "Relay light", Vec3::Y * 1.61);
+        lit.parent = id;
+        lit.light =
+            Some(Light { intensity: 1.3, range: 2.95, color: Vec3::new(0.07, 0.84, 1.), ..Default::default() });
+        let mut status = Entity::new(id + 20, "Healthy", Vec3::Y * 1.59);
+        status.parent = id;
+        status.active = false;
+        status.light = Some(Light {
+            intensity: 0.93,
+            range: 2.72,
+            color: Vec3::new(0.32, 1., 0.33),
+            ..Default::default()
+        });
+        relay.rules = vec![
+            Rule { action: Action::Score, once: true, text: "Signal acquired".into(), ..Default::default() },
+            Rule { action: Action::Disable, target: lit.id, once: true, ..Default::default() },
+            Rule { action: Action::Enable, target: status.id, once: true, ..Default::default() },
+        ];
+        scene.entities.extend([relay, lit, status]);
+    }
+    let mut goal = Entity::new(530, "Release car", Vec3::ZERO);
+    goal.parent = 5;
+    for (target, action, text, delay, value) in
+        [(300, Action::Sequence, "Departure", 0.1, 1.), (0, Action::Win, "Cable link restored", 8.15, 1.)]
+    {
+        goal.rules.push(Rule {
+            when: Trigger::Goal,
+            once: true,
+            action,
+            target,
+            text: text.into(),
+            delay,
+            value,
+            ..Default::default()
+        });
+    }
+    scene.entities.push(goal);
+    for (id, x, z, yaw) in [(540, 2.57, -18.86, -22.), (541, 2.76, -19.64, 19.), (542, -3.72, -8.58, 34.)] {
+        let mut cargo = Entity::new(id, "Instrument case", at(x, z) - Vec3::Y * 0.033)
+            .with_mesh("assets/instruments/supply_case.glb");
+        cargo.parent = 5;
+        cargo.transform.rotation.y = yaw;
+        cargo.mesh.as_mut().unwrap().surface =
+            Surface { weathering: 0.95, tint: Vec3::new(0.94, 0.83, 0.69), ..Default::default() };
+        cargo.body =
+            Some(Body { extents: Vec3::new(0.43, 0.245, 0.29), offset: Vec3::Y * 0.245, ..Default::default() });
+        cargo.breakable = Some(Breakable { health: 24., fragments: 17, impulse: 3.26, ..Default::default() });
+        scene.entities.push(cargo);
+    }
+    let walk = Sequence {
+        name: "Ridge walk".into(),
+        duration: 17.5,
+        tracks: vec![Track {
+            target: 0,
+            keys: vec![
+                Keyframe::camera(0., &scene.camera),
+                Keyframe::camera(3., &shot(-0.17, -1.03, 1.27, 0.3, 10.8, 4.1, 54.)),
+                Keyframe::camera(6.8, &shot(-0.35, -4.4, 1.66, 8.8, 6.4, 1.7, 59.)),
+                Keyframe::camera(10.3, &shot(-0.85, -8.24, 1.65, 15.3, 5., 0., 57.)),
+                Keyframe::camera(13.8, &shot(-0.24, -11.9, 1.81, 32., 5.3, -2., 55.)),
+                Keyframe::camera(17.5, &shot(1.92, -15.4, 1.75, 44., 9., -1., 58.)),
+            ],
+        }],
+        ..Default::default()
+    };
+    let mut car_path = Track { target: 300, ..Default::default() };
+    for (time, x, h, roll) in [
+        (0., 0., 0., 0.),
+        (1., 0., 0., 0.),
+        (1.58, 0.09, 0., -0.37),
+        (2.7, 1.3, 0., 0.15),
+        (4.1, 4.94, 0.09, -0.6),
+        (6.2, 11.58, 0.43, 0.43),
+        (8., 17.88, 1., 0.),
+    ] {
+        let mut t = carriage.clone();
+        t.position = carriage.matrix().transform_point3(Vec3::new(x, h, 0.));
+        t.rotation.z = roll;
+        car_path.keys.push(Keyframe { time, transform: t, ..Default::default() });
+    }
+    let departure = Sequence {
+        name: "Departure".into(),
+        duration: 8.,
+        sounds: vec![SoundMarker { time: 0., source: 300 }],
+        tracks: vec![
+            car_path,
+            Track {
+                target: 0,
+                keys: vec![
+                    Keyframe::camera(0., &shot(2.53, -15.4, 1.78, 41., 8.9, 0., 58.)),
+                    Keyframe::camera(2.15, &shot(2.81, -15.99, 1.71, 49., 8.6, -2.4, 51.)),
+                    Keyframe::camera(4.1, &shot(3.76, -16.34, 2.32, 62., 4.1, -1.4, 58.)),
+                    Keyframe::camera(6.1, &shot(4.19, -16.64, 2.15, 68., 4., 0., 68.)),
+                    Keyframe::camera(8., &shot(4.27, -16.94, 1.67, 72., 5., 0., 65.)),
+                ],
+            },
+        ],
+        ..Default::default()
+    };
+    // A camera move at boot height, with focus in metres and independent
+    // aperture keys to follow the parallax of the litter and trail banks.
+    let mut study = Track::default();
+    for (time, x, y, z, yaw, pitch, roll, fov, focus, aperture) in [
+        (0., -0.06, 2.44, -3.95, -13., -29., -3., 53., 2.36, 0.42),
+        (2.2, -0.33, 2.135, -4.47, -12., -24., 0., 54., 1.61, 0.34),
+        (4., -0.49, 1.824, -5.26, -15., -21., 0., 50., 1.21, 0.24),
+        (5.9, -0.62, 1.685, -5.84, -12., -16., 0., 50., 0.92, 0.19),
+        (7.6, -0.77, 1.917, -6.38, -4., -23., 0., 49., 1.2, 0.24),
+        (10., -0.941, 2.846, -7.14, 4., -43., -3., 55., 1.62, 0.35),
+    ] {
+        let cam = Camera {
+            position: Vec3::new(x, y, z),
+            yaw,
+            pitch,
+            roll,
+            fov,
+            lens: Some(Lens { focus, aperture }),
+            ..Default::default()
+        };
+        study.insert(Keyframe::camera(time, &cam));
+    }
+    let floor =
+        Sequence { name: "Forest floor".into(), duration: 10., tracks: vec![study], ..Default::default() };
+    scene.sequences.extend([walk, departure, floor]);
+    // Authored habitats. The same values that transition the soil, darken
+    // hollows and modulate relief also place clumps and individual plants.
+    scene.terrain.as_mut().unwrap().biomes = vec![
+        Biome {
+            id: 1,
+            name: "Trail tread".into(),
+            domain: Domain::Trail,
+            band: Vec2::new(0., 0.316),
+            feather: 0.49,
+            warp: 0.33,
+            wavelength: 0.89,
+            material: Some(1),
+            coverage: 0.92,
+            tint: Vec3::new(0.93, 0.86, 0.81),
+            height: -0.021,
+            wetness: 0.05,
+            ..Default::default()
+        },
+        Biome {
+            id: 2,
+            name: "Needle banks".into(),
+            domain: Domain::Trail,
+            band: Vec2::new(0.38, 1.32),
+            feather: 0.53,
+            warp: 0.26,
+            wavelength: 0.623,
+            material: Some(0),
+            coverage: 0.94,
+            noise: 0.35,
+            threshold: 0.435,
+            seed: 287,
+            tint: Vec3::new(0.79, 0.72, 0.58),
+            height: 0.018,
+            ..Default::default()
+        },
+        Biome {
+            id: 3,
+            name: "Fern colonies".into(),
+            domain: Domain::Trail,
+            band: Vec2::new(0., 0.67),
+            feather: 0.39,
+            outside: true,
+            warp: 0.19,
+            wavelength: 1.1,
+            noise: 0.65,
+            threshold: 0.47,
+            contrast: 0.187,
+            slope: Vec2::new(0., 49.),
+            transition: 11.,
+            material: Some(2),
+            coverage: 0.78,
+            seed: 3842,
+            tint: Vec3::new(0.65, 0.8, 0.54),
+            ..Default::default()
+        },
+        Biome {
+            id: 4,
+            name: "Root skirts".into(),
+            anchor: 1,
+            domain: Domain::Anchors,
+            band: Vec2::new(0.23, 2.64),
+            noise: 0.46,
+            threshold: 0.395,
+            feather: 1.24,
+            warp: 0.71,
+            seed: 5422,
+            wavelength: 1.19,
+            input: 3,
+            material: Some(2),
+            coverage: 0.79,
+            wetness: 0.14,
+            tint: Vec3::new(0.68, 0.72, 0.51),
+            ..Default::default()
+        },
+        Biome {
+            id: 5,
+            name: "Damp hollows".into(),
+            noise: 0.77,
+            seed: 505,
+            threshold: 0.43,
+            wavelength: 0.86,
+            curvature: 0.82,
+            span: 0.78,
+            material: Some(1),
+            wetness: 0.315,
+            coverage: 0.4,
+            tint: Vec3::new(0.74, 0.78, 0.71),
+            input: 3,
+            ..Default::default()
+        },
+        Biome {
+            id: 6,
+            name: "Shale outcrops".into(),
+            slope: Vec2::new(37., 90.),
+            transition: 11.,
+            noise: 0.62,
+            material: Some(3),
+            coverage: 0.97,
+            tint: Vec3::new(0.97, 0.91, 0.81),
+            seed: 91,
+            ..Default::default()
+        },
+        Biome {
+            id: 7,
+            name: "Trestle access".into(),
+            domain: Domain::Corridor,
+            band: Vec2::new(0., 0.43),
+            feather: 0.49,
+            points: vec![
+                Vec2::new(-0.08, -14.12),
+                Vec2::new(1.33, -15.6),
+                Vec2::new(2.86, -16.68),
+                Vec2::new(4.28, -18.51),
+            ],
+            tint: Vec3::new(0.93, 0.84, 0.74),
+            material: Some(1),
+            clear: 0.96,
+            warp: 0.14,
+            wavelength: 0.75,
+            ..Default::default()
+        },
+        Biome {
+            id: 8,
+            name: "Embedded shale".into(),
+            domain: Domain::Trail,
+            band: Vec2::new(0., 0.83),
+            feather: 0.5,
+            material: Some(3),
+            coverage: 0.68,
+            noise: 0.998,
+            warp: 0.33,
+            wavelength: 0.83,
+            contrast: 0.162,
+            threshold: 0.487,
+            seed: 1276,
+            tint: Vec3::new(0.84, 0.86, 0.91),
+            ..Default::default()
+        },
+        Biome {
+            id: 9,
+            name: "Windfall".into(),
+            domain: Domain::Trail,
+            band: Vec2::new(0., 1.4),
+            feather: 0.5,
+            material: Some(0),
+            coverage: 1.,
+            noise: 1.,
+            warp: 0.33,
+            wavelength: 0.71,
+            contrast: 0.135,
+            threshold: 0.474,
+            seed: 4251,
+            tint: Vec3::new(0.96, 0.94, 0.88),
+            ..Default::default()
+        },
+        // Keep the cable run open only for tall plants. Ground cover and
+        // low shrubs remain continuous across the valley below the wire.
+        Biome {
+            id: 10,
+            name: "Cable clearance".into(),
+            domain: Domain::Corridor,
+            points: vec![Vec2::new(4.5, -18.74), Vec2::new(23.6, -21.78), Vec2::new(60., -27.54)],
+            band: Vec2::new(0., 5.72),
+            feather: 0.61,
+            ..Default::default()
+        },
+        Biome {
+            id: 11,
+            name: "Worn terraces".into(),
+            domain: Domain::Trail,
+            band: Vec2::new(0., 1.28),
+            feather: 0.51,
+            relief: Relief::Terrace,
+            height: 0.07,
+            terrace: Terrace { interval: 0.294, riser: 0.35, warp: 0.269 },
+            wavelength: 1.43,
+            seed: 350,
+            opacity: 0.564,
+            slope: Vec2::new(1., 32.),
+            transition: 9.,
+            ..Default::default()
+        },
+        Biome {
+            id: 12,
+            name: "Seepage".into(),
+            domain: Domain::Runoff,
+            height: -0.039,
+            drainage: Drainage { flow: Vec2::new(0.61, 1.87), travel: 3.8 },
+            wetness: 0.36,
+            tint: Vec3::new(0.616, 0.527, 0.51),
+            material: Some(2),
+            coverage: 0.42,
+            input: 11,
+            ..Default::default()
+        },
+        Biome {
+            id: 13,
+            name: "Exposed shoulders".into(),
+            domain: Domain::Trail,
+            band: Vec2::new(0.08, 0.98),
+            feather: 0.49,
+            warp: 0.33,
+            wavelength: 1.06,
+            curvature: -0.83,
+            span: 0.55,
+            slope: Vec2::new(16., 61.),
+            transition: 12.,
+            seed: 74,
+            tint: Vec3::new(0.85, 0.81, 0.77),
+            ..Default::default()
+        },
+    ];
+    // The outer distribution describes woodland structure. The ground layers
+    // use jittered cells so that a single dab has only a local effect.
+    for e in &mut scene.entities {
+        if let Some(s) = &mut e.scatter {
+            let (id, gain, growth) = match e.id {
+                10..=14 => {
+                    s.biome = 10;
+                    s.invert = true;
+                    continue;
+                }
+                23 | 24 | 452 | 458 => (3, 1.64, 0.24),
+                25 | 27 | 451 | 459 => (3, 1.94, 0.34),
+                26 | 457 | 460 => (3, 1.89, 0.46),
+                31 | 32 => (4, 2.5, 0.),
+                30 | 454 | 456 => (2, 2.21, 0.23),
+                _ => continue,
+            };
+            s.biome = id;
+            s.influence = gain;
+            s.growth = growth;
+            s.ground_tint = 0.19;
+        }
+    }
+    for (id, habitat, name, key, radius, density, variants, scale, offset, align, distance, tint, cast) in [
+        (
+            610,
+            1,
+            "Loose gravel",
+            "rock_09",
+            17.,
+            3.11,
+            1,
+            [0.08, 0.43],
+            -0.0021,
+            0.91,
+            15.,
+            [0.68, 0.57, 0.44],
+            true,
+        ),
+        (
+            611,
+            1,
+            "Bark fragments",
+            "bark_chips",
+            19.,
+            3.11,
+            4,
+            [0.05, 0.58],
+            -0.001,
+            1.,
+            16.,
+            [0.53, 0.37, 0.27],
+            true,
+        ),
+        (
+            612,
+            2,
+            "Cedar litter",
+            "bark_chips",
+            22.,
+            6.73,
+            4,
+            [0.08, 0.72],
+            0.001,
+            0.98,
+            18.,
+            [0.84, 0.59, 0.41],
+            true,
+        ),
+        (
+            613,
+            2,
+            "Germinating sorrel",
+            "shrub_sorrel_01",
+            19.,
+            35.,
+            11,
+            [0.91, 2.85],
+            -0.013,
+            0.94,
+            15.,
+            [0.93, 0.84, 0.57],
+            false,
+        ),
+        (
+            614,
+            2,
+            "Verge moss",
+            "moss_01",
+            17.,
+            237.,
+            12,
+            [0.71, 2.1],
+            -0.002,
+            0.97,
+            12.,
+            [0.84, 0.83, 0.52],
+            false,
+        ),
+        (615, 3, "Bracken", "fern_02", 23., 0.82, 4, [0.99, 2.43], -0.041, 0.64, 33., [0.89, 0.86, 0.42], true),
+        (
+            616,
+            3,
+            "Woodruff",
+            "celandine_01",
+            19.,
+            1.09,
+            5,
+            [0.69, 1.87],
+            -0.016,
+            0.7,
+            21.,
+            [0.83, 0.96, 0.52],
+            true,
+        ),
+        (
+            617,
+            4,
+            "Root buttress",
+            "exposed_root",
+            22.,
+            0.17,
+            1,
+            [0.71, 1.21],
+            -0.024,
+            0.92,
+            31.,
+            [0.71, 0.54, 0.38],
+            true,
+        ),
+        (
+            618,
+            4,
+            "Cushion moss",
+            "moss_01",
+            18.,
+            103.,
+            12,
+            [0.96, 3.42],
+            -0.002,
+            0.91,
+            12.,
+            [0.64, 0.74, 0.38],
+            false,
+        ),
+        (
+            619,
+            4,
+            "Fallen branches",
+            "dry_branches_medium_01",
+            23.,
+            0.49,
+            3,
+            [0.66, 1.34],
+            0.002,
+            0.98,
+            26.,
+            [0.75, 0.52, 0.32],
+            true,
+        ),
+        (
+            620,
+            5,
+            "Periwinkle",
+            "periwinkle_plant",
+            19.,
+            2.69,
+            6,
+            [0.69, 1.46],
+            -0.007,
+            0.75,
+            25.,
+            [0.72, 0.89, 0.49],
+            true,
+        ),
+        (
+            621,
+            5,
+            "Water sedge",
+            "grass_medium_01",
+            20.,
+            4.21,
+            17,
+            [0.69, 2.17],
+            -0.024,
+            0.66,
+            25.,
+            [0.88, 0.81, 0.51],
+            true,
+        ),
+        (
+            622,
+            5,
+            "Forest sorrel",
+            "shrub_sorrel_01",
+            21.,
+            24.,
+            11,
+            [1.91, 4.54],
+            -0.009,
+            0.81,
+            20.,
+            [0.83, 0.92, 0.56],
+            true,
+        ),
+        (
+            623,
+            6,
+            "Scree",
+            "rock_moss_set_02",
+            27.,
+            0.46,
+            7,
+            [0.11, 0.78],
+            -0.071,
+            0.9,
+            42.,
+            [0.86, 0.82, 0.63],
+            true,
+        ),
+        (
+            624,
+            7,
+            "Dust and shingle",
+            "bark_chips",
+            20.,
+            2.5,
+            4,
+            [0.28, 0.74],
+            0.002,
+            0.87,
+            24.,
+            [0.53, 0.37, 0.27],
+            true,
+        ),
+    ] {
+        let mut e = Entity::new(id, name, Vec3::new(0., 0., -8.9)).with_mesh(source(key));
+        e.parent = 4;
+        let m = e.mesh.as_mut().unwrap();
+        m.lod_bias = if density > 8. { 0.91 } else { 0.74 };
+        m.cast_shadows = cast;
+        let leaf = matches!(id,613..=616|618|620..=622);
+        m.surface = Surface {
+            tint: tint.into(),
+            transmission: if leaf { 0.63 } else { 0. },
+            wind: if leaf { 0.11 } else { 0. },
+            ..Default::default()
+        };
+        e.scatter = Some(Scatter {
+            seed: id * 17193,
+            biome: habitat,
+            radius,
+            density,
+            variants,
+            scale: scale.into(),
+            offset,
+            align,
+            contact: match id {
+                610 | 613 | 614 => Contact::Settle,
+                611 | 612 | 619 | 624 => Contact::Drape,
+                _ => Contact::Rigid,
+            },
+            distance,
+            slope: 72.,
+            growth: 0.36,
+            ground_tint: 0.24,
+            tint_variance: 0.26,
+            ..Default::default()
+        });
+        scene.entities.push(e);
+    }
+    // Fine debris is grouped into local deposits, with the longest parts
+    // retained in lower LODs. Drape follows the displaced height per vertex.
+    for (id, habitat, name, key, density, scale, offset, distance, tint, cast) in [
+        (630, 1, "Trail gravel", "gravel", 8.77, [0.41, 1.31], -0.0014, 12., [0.99, 0.95, 0.91], true),
+        (631, 8, "Shale flakes", "gravel", 17.57, [0.4, 1.14], -0.0006, 9., [0.878, 0.838, 0.793], true),
+        (632, 2, "Fallen needles", "pine_needles", 22.6, [0.52, 1.34], 0.002, 11., [0.87, 0.88, 0.79], false),
+        (633, 9, "Needle drifts", "pine_needles", 39.3, [0.51, 1.28], 0.0025, 10., [0.81, 0.79, 0.59], false),
+        (634, 1, "Broken tips", "twigs", 1.67, [0.47, 1.1], 0.001, 15., [1.; 3], true),
+        (635, 2, "Dry twigs", "twigs", 1.64, [0.5, 1.45], 0.001, 15., [1.; 3], true),
+        (636, 9, "Dry alder leaves", "fallen_leaves", 2.19, [0.4, 1.19], 0.0014, 12., [0.76, 0.82, 0.69], true),
+        (637, 2, "Leaf deposits", "fallen_leaves", 6.12, [0.48, 1.27], 0.003, 13., [0.72, 0.81, 0.77], true),
+        (638, 2, "Verge cones", "pine_cones", 1.91, [0.61, 1.1], -0.002, 12., [0.93, 0.89, 0.85], true),
+        (639, 1, "Loose cones", "pine_cones", 0.37, [0.63, 1.22], -0.001, 12., [1.; 3], true),
+        (640, 2, "Lateral roots", "surface_roots", 0.66, [0.76, 1.28], -0.011, 23., [0.77, 0.85, 0.72], true),
+        (641, 1, "Worn roots", "surface_roots", 0.39, [0.62, 1.04], -0.013, 19., [0.92, 0.85, 0.79], true),
+    ] {
+        let recipe = Litter::from_key(key).unwrap();
+        let mut e = Entity::new(id, name, Vec3::new(0., 0., -8.9)).with_mesh(key);
+        e.parent = 4;
+        let m = e.mesh.as_mut().unwrap();
+        m.lod_bias = 1.62;
+        m.cast_shadows = cast;
+        m.surface.tint = tint.into();
+        e.scatter = Some(Scatter {
+            seed: id * 19731,
+            biome: habitat,
+            radius: 17.,
+            density,
+            variants: recipe.variants,
+            contact: Contact::Drape,
+            scale: scale.into(),
+            offset,
+            align: 1.,
+            distance,
+            slope: 72.,
+            growth: 0.19,
+            ground_tint: 0.18,
+            tint_variance: 0.34,
+            ..Default::default()
+        });
+        scene.entities.push(e);
+    }
+    for (id, prototype, mask, name, density, scale, offset, spread) in [
+        (642, 640, 13, "Trail buttresses", 1.461, [0.80, 1.28], -0.007, 9.6),
+        (643, 632, 12, "Washed litter", 15.5, [0.76, 1.41], 0.0017, 18.),
+        (644, 631, 12, "Runoff stones", 9.35, [0.71, 1.84], -0.0017, 16.),
+    ] {
+        let mut e = scene.get(prototype).unwrap().clone();
+        e.id = id;
+        e.name = name.into();
+        let s = e.scatter.as_mut().unwrap();
+        s.biome = mask;
+        s.density = density;
+        s.offset = offset;
+        s.scale = scale.into();
+        s.seed = id * 17921;
+        s.bearing = Bearing { direction: Heading::Downhill, spread, ..Default::default() };
+        if id == 642 {
+            let m = e.mesh.as_mut().unwrap();
+            m.source = "root_fan".into();
+            m.surface.maps = layer("pine_bark");
+            m.surface.uv_scale = Vec2::new(1.43, 1.46);
+            m.surface.tint = Vec3::new(0.52, 0.361, 0.239);
+            m.surface.normal = 1.19;
+            s.contact = Contact::Embed;
+            s.bearing.direction = Heading::Contour;
+            s.variants = 6;
+            s.align = 0.673;
+            s.spacing = 0.92;
+            s.ground_tint = 0.26;
+            s.tint_variance = 0.23;
+            s.influence = 1.92;
+            s.growth = 0.07;
+        }
+        scene.entities.push(e);
+    }
+    for id in [30, 454] {
+        let s = scene.get_mut(id).unwrap().scatter.as_mut().unwrap();
+        s.contact = Contact::Drape;
+        s.offset = 0.002;
+    }
+    for id in [31, 32, 453] {
+        scene.get_mut(id).unwrap().scatter.as_mut().unwrap().contact = Contact::Embed;
+    }
+    let upper = Species { crown: 0.675, density: 0.78, branches: 51, ..Default::default() };
+    let upper_key = dreamlight::project::save_species(path.parent().unwrap(), &upper)?;
+    for id in [108, 109, 110, 111] {
+        scene.get_mut(id).unwrap().mesh.as_mut().unwrap().source = upper_key.clone();
+    }
+    // Each band is measured perpendicular to the soil, in metres. The
+    // drawings of buried seams share the terrain's actual scan arrays.
+    for e in &mut scene.entities {
+        let Some(mesh) = &mut e.mesh else {
+            continue;
+        };
+        mesh.surface.ground_blend = match e.id {
+            10 | 12 | 100..=115 | 130..=139 => 0.184,
+            15 | 16 => 0.113,
+            17 => 0.162,
+            30 | 454 | 619 => 0.018,
+            31 | 32 | 453 | 617 => 0.073,
+            33 | 610 => 0.019,
+            623 => 0.083,
+            611 | 612 | 624 => 0.009,
+            630 | 631 | 644 => 0.004,
+            634 | 635 | 638 | 639 => 0.0045,
+            640 | 641 => 0.017,
+            642 => 0.047,
+            _ => 0.,
+        };
+    }
+    let land = scene.terrain.as_ref().unwrap();
+    let finished =
+        Field::build(land, path.parent().unwrap(), dreamlight::ecology::anchors(land, &scene, &scene.poses()))?;
+    for e in &mut scene.entities {
+        if matches!(e.id,200..=298|500..=502|540..=542) {
+            let p = Vec2::new(e.transform.position.x, e.transform.position.z);
+            e.transform.position.y += finished.height(p) - field.height(p);
+        }
+    }
+    let walk_take = footpath(&scene, path.parent().unwrap(), &finished)?;
+    scene.sequences.push(walk_take);
+    scene.illumination.sky_occlusion = 0.55;
+    scene.illumination.bounce = 1.605;
+    scene.illumination.grid = ProbeGrid {
+        origin: Vec3::new(-11.5, 0.61, -29.),
+        step: Vec3::new(2.5, 2.72, 2.5),
+        counts: glam::UVec3::new(11, 4, 15),
+        clamp: 5.8,
+        range: 37.,
+        ..Default::default()
+    };
+    // Rebuilding the authored scene can reuse a matching static lighting cache.
+    if let Ok(old) = Scene::load(&path)
+        && let Ok(bake) =
+            dreamlight::render::volume::Volume::load(path.parent().unwrap(), &old.illumination.file)
+        && bake.signature == dreamlight::render::volume::signature(&scene)
+    {
+        scene.illumination.file = old.illumination.file;
+    }
+    scene.save(&path)?;
+    println!("Wrote {} with {} layers and objects", path.display(), scene.entities.len());
+    Ok(())
+}
+
+// A reproducible controller take. All contacts, positions and sounds here
+// come from actual gameplay. No stamp coordinates are set by the recipe.
+fn footpath(scene: &Scene, root: &std::path::Path, land: &Field) -> Result<Sequence> {
+    use dreamlight::{
+        physics::STEP,
+        runtime::{Game, Input},
+    };
+    let mut game = Game::start(scene, root, None)?;
+    let p = Vec2::new(-0.32, -4.10);
+    game.camera.position = Vec3::new(p.x, land.height(p) + scene.player.eye_height + 0.015, p.y);
+    game.camera.yaw = -10.;
+    game.camera.pitch = -16.;
+    game.camera.fov = 61.;
+    for _ in 0..12 {
+        game.advance(STEP, Input::default());
+    }
+    game.start_walk_take();
+    for tick in 1..=540 {
+        let time = tick as f32 * STEP;
+        let ramp = |lo: f32, hi: f32| {
+            let t = ((time - lo) / (hi - lo)).clamp(0., 1.);
+            t * t * (3. - 2. * t)
+        };
+        let angle = -10. + 5. * ramp(1.5, 3.75) + 180.2 * ramp(4.46, 6.46);
+        let pitch = -16. - 30. * ramp(0., 2.67) + 15. * ramp(3.8, 5.15) - 37. * ramp(5.5, 7.49);
+        let speed = 1.38 * ramp(0., 0.53) * (1. - ramp(3.62, 4.29));
+        let look =
+            Vec2::new((angle - game.camera.yaw + 180.).rem_euclid(360.) - 180., game.camera.pitch - pitch);
+        game.advance(
+            STEP,
+            Input { movement: Vec3::Z * speed / scene.player.speed, look, ..Default::default() },
+        );
+    }
+    let take = game.finish_walk_take("Boot tracks").unwrap();
+    anyhow::ensure!(take.contacts.len() >= 5, "The trail is blocked");
+    Ok(take)
+}

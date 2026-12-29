@@ -1,0 +1,240 @@
+//! Native deferred rendering, shared by editor, game and offline capture.
+mod effects;
+mod gpu;
+mod impressions;
+pub mod inspect;
+mod temporal;
+mod thumbnail;
+mod timing;
+pub mod volume;
+pub use timing::GpuTimes;
+mod frame;
+mod texture;
+mod world;
+use crate::scene::*;
+use anyhow::{Result, ensure};
+pub use frame::Options;
+use frame::{FrameBuffers, Pipelines, Targets, Uniform};
+pub use gpu::Gpu;
+use std::{path::Path, time::Instant};
+use texture::Sky;
+pub use world::{GeometryCost, RenderStats, Resources};
+
+pub struct Renderer {
+    pub resources: Resources,
+    pub stats: RenderStats,
+    pub geometry_costs: Option<Vec<GeometryCost>>,
+    pub effects: effects::Effects,
+    pub generation: u64,
+    pipes: Pipelines,
+    frame: FrameBuffers,
+    sky: Sky,
+    targets: Targets,
+    mini: Option<thumbnail::Stage>,
+    volume: Option<(String, std::sync::Arc<volume::Volume>)>,
+    timer: Option<timing::Timer>,
+    inspector: std::sync::OnceLock<wgpu::ComputePipeline>,
+    inverse_view: glam::Mat4,
+    hits: inspect::Hits,
+    soil: impressions::SoilCache,
+    shadows: frame::ShadowCache,
+    history: temporal::History,
+    // Drop device and queue handles after all resources that use them.
+    pub gpu: Gpu,
+}
+impl Drop for Renderer {
+    fn drop(&mut self) {
+        // Window shutdown can happen directly after a non-blocking present.
+        let _ = self.gpu.wait();
+    }
+}
+impl Renderer {
+    pub fn new(gpu: Gpu, root: &Path, size: [u32; 2], quality: Quality, sky: &str) -> Result<Self> {
+        let pipes = Pipelines::new(&gpu);
+        let effects = effects::Effects::new(&gpu, &pipes);
+        let frame = FrameBuffers::new(&gpu, &pipes.frame, 4 * 1024 * 1024);
+        let resources = Resources::new(&gpu, root, &pipes.material, quality.texture_size());
+        let sky = Sky::load(&gpu, root, sky)?;
+        let targets = Targets::new(&gpu, &pipes, &sky, size, quality);
+        Ok(Self {
+            gpu,
+            resources,
+            effects,
+            pipes,
+            frame,
+            sky,
+            targets,
+            geometry_costs: None,
+            stats: RenderStats::default(),
+            generation: 1,
+            mini: None,
+            volume: None,
+            timer: None,
+            inspector: Default::default(),
+            inverse_view: glam::Mat4::IDENTITY,
+            hits: Default::default(),
+            soil: Default::default(),
+            shadows: Default::default(),
+            history: Default::default(),
+        })
+    }
+    pub fn probes(&self, file: &str) -> Option<&volume::Volume> {
+        self.volume.as_ref().filter(|(key, _)| key == file).map(|(_, v)| v.as_ref())
+    }
+    pub fn reload(&mut self, root: &Path) {
+        self.soil = Default::default();
+        self.resources =
+            Resources::new(&self.gpu, root, &self.pipes.material, self.targets.quality.texture_size());
+        self.shadows.invalidate();
+        self.history.reset();
+        self.effects.clear();
+        self.sky.key = "*".into();
+        self.volume = None;
+    }
+    pub fn resize(&mut self, size: [u32; 2], quality: Quality, sky: &str) -> Result<()> {
+        ensure!(size.iter().all(|&v| (1..=8192).contains(&v)), "Invalid render size");
+        let new_sky = self.sky.key != sky;
+        if new_sky {
+            self.sky = Sky::load(&self.gpu, &self.resources.root, sky)?;
+        }
+        if self.targets.quality != quality {
+            self.soil = Default::default();
+            self.resources =
+                Resources::new(&self.gpu, &self.resources.root, &self.pipes.material, quality.texture_size());
+        }
+        if new_sky || self.targets.size != size || self.targets.quality != quality {
+            self.targets = Targets::new(&self.gpu, &self.pipes, &self.sky, size, quality);
+            self.shadows.invalidate();
+            self.history.reset();
+            self.generation += 1;
+        }
+        Ok(())
+    }
+    pub fn invalidate_shadows(&mut self) {
+        self.shadows.invalidate();
+        self.history.reset();
+    }
+    pub fn reset_history(&mut self) {
+        self.history.reset();
+    }
+    pub fn profile(&mut self, enabled: bool) {
+        self.timer = if enabled { timing::Timer::new(&self.gpu) } else { None };
+    }
+    pub fn read_profile(&self) -> Result<Option<GpuTimes>> {
+        self.timer.as_ref().map(|t| t.read(&self.gpu)).transpose()
+    }
+    pub fn size(&self) -> [u32; 2] {
+        self.targets.size
+    }
+    pub fn view(&self) -> &wgpu::TextureView {
+        &self.targets.output.view
+    }
+    pub fn prepare(&mut self, scene: &Scene) -> Result<()> {
+        self.resources.sync(&self.gpu, scene, &scene.poses(), 0)
+    }
+    pub fn encode(
+        &mut self,
+        scene: &Scene,
+        camera: &Camera,
+        options: &Options,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Result<()> {
+        let start = Instant::now();
+        self.resize(self.size(), options.quality, &scene.environment.sky)?;
+        let poses = scene.poses();
+        self.resources.sync(&self.gpu, scene, &poses, options.preview_mask)?;
+        if options.hide_scatter != self.resources.hide_scatter {
+            self.resources.shadows_dirty = true;
+        }
+        self.resources.hide_scatter = options.hide_scatter;
+        if self.soil.update(&self.gpu, scene, camera.position, &self.resources, options.baking) {
+            self.shadows.invalidate();
+        }
+        if self.resources.shadows_dirty {
+            self.shadows.invalidate();
+            self.resources.shadows_dirty = false;
+        }
+        self.shadows.begin(scene, camera, &poses, options.time);
+        let (mut uniform, mut queue) =
+            Uniform::new(scene, camera, options, &self.sky, self.size(), &mut self.shadows);
+        let light = &scene.illumination;
+        if light.enabled && !light.file.is_empty() && !options.baking {
+            if self.volume.as_ref().is_none_or(|v| v.0 != light.file) {
+                let volume = volume::Volume::load(&self.resources.root, &light.file)?;
+                self.volume = Some((light.file.clone(), std::sync::Arc::new(volume)));
+                self.history.reset();
+            }
+            let data = &self.volume.as_ref().unwrap().1;
+            uniform.set_volume(light, &data.grid);
+            queue.volume = Some(data.clone());
+        }
+        let phase = self.history.sample(scene, camera, options, &mut uniform);
+        self.inverse_view = glam::Mat4::from_cols_array_2d(&uniform.inv_vp);
+        self.resources.queue(scene, &poses, &mut queue, options.time, phase.map(|_| &self.history));
+        self.soil.submit(&mut queue);
+        let sub = queue.flatten(&self.resources)?;
+        if let Some(costs) = &mut self.geometry_costs {
+            *costs = sub.breakdown(&self.resources, &queue, scene);
+        }
+        if !options.baking {
+            self.hits.refresh(&queue);
+        }
+        self.frame.write(&self.gpu, &self.pipes, uniform, &queue, &sub)?;
+        let group = &self.frame.group;
+        if let Some(t) = &self.timer {
+            t.mark(encoder, 0);
+        }
+        self.targets.geometry(encoder, &self.pipes, group, &self.resources, &sub, self.timer.as_ref());
+        if let Some(t) = &self.timer {
+            t.mark(encoder, 2);
+        }
+        if options.baking {
+            self.targets.bake(encoder, &self.pipes, group);
+            return Ok(());
+        }
+        self.targets.lighting(encoder, &self.pipes, group);
+        queue.stats.particles = self.effects.simulate(scene, &poses, camera.position, options.time);
+        if phase.is_some() {
+            self.history.poses = poses;
+            self.history.time = options.time;
+        }
+        if options.view == ViewMode::Lit {
+            self.effects.encode(&self.gpu, encoder, &self.targets, group);
+        }
+        if let Some(t) = &self.timer {
+            t.mark(encoder, 3);
+        }
+        self.targets.post(encoder, &self.pipes, group, phase);
+        if let Some(t) = &self.timer {
+            t.end(encoder);
+        }
+        self.stats = queue.stats;
+        self.stats.cpu_ms = start.elapsed().as_secs_f32() * 1000.;
+        Ok(())
+    }
+    pub fn render(&mut self, scene: &Scene, camera: &Camera, options: &Options) -> Result<()> {
+        let mut encoder = self.gpu.encoder();
+        self.encode(scene, camera, options, &mut encoder)?;
+        self.gpu.queue.submit([encoder.finish()]);
+        Ok(())
+    }
+    pub fn pick(&self, uv: glam::Vec2) -> Result<Id> {
+        let pos = (glam::Vec2::from(self.size().map(|x| x as f32))
+            * uv.clamp(glam::Vec2::ZERO, glam::Vec2::splat(0.999999)))
+        .as_uvec2();
+        let bytes = self.gpu.read_rgba(&self.targets.colors[3].tex, pos.to_array(), [1, 1])?;
+        Ok(self.hits.decode(u32::from_le_bytes(bytes.try_into().unwrap()) & 0xffffff).0)
+    }
+    pub fn capture(&self) -> Result<image::RgbaImage> {
+        let [w, h] = self.size();
+        let bytes = self.gpu.read_rgba(&self.targets.output.tex, [0, 0], [w, h])?;
+        Ok(image::RgbaImage::from_raw(w, h, bytes).unwrap())
+    }
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(p) = path.parent() {
+            std::fs::create_dir_all(p)?;
+        }
+        self.capture()?.save(path)?;
+        Ok(())
+    }
+}

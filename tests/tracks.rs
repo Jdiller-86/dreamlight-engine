@@ -1,0 +1,279 @@
+//! Physical contact, editable soil profiles and GPU page residency.
+use anyhow::Result;
+use dreamlight::{
+    physics::STEP,
+    project,
+    render::{Gpu, Options, Renderer},
+    runtime::{Game, Input},
+    scene::*,
+};
+use glam::{Vec2, Vec3};
+use std::path::Path;
+
+fn flat() -> Scene {
+    let mut s = Scene {
+        terrain: Some(Terrain {
+            detail: GroundDetail { geometry: true, ..Default::default() },
+            resolution: 128,
+            size: 32.,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    s.spawn.position = Vec3::new(0., s.player.eye_height + 0.01, 5.);
+    s.soil.footsteps = true;
+    for layer in &mut s.soil.layers {
+        layer.clips = vec!["first.wav".into(), "second.wav".into()];
+    }
+    s.post.temporal = false;
+    s
+}
+fn walk(g: &mut Game, count: usize) {
+    for _ in 0..count {
+        assert_eq!(g.advance(STEP, Input { movement: Vec3::Z, ..Default::default() }), 1);
+    }
+}
+
+#[test]
+fn contact_and_foley_use_grounded_displacement() -> Result<()> {
+    let scene = flat();
+    let mut g = Game::start(&scene, Path::new("."), None)?;
+    walk(&mut g, 143);
+    let m = &g.scene.impressions;
+    assert!(m.len() >= 6);
+    assert_eq!(g.sounds.len(), m.len());
+    assert!(scene.impressions.is_empty());
+    assert_eq!(scene.terrain, g.scene.terrain);
+    assert_eq!(g.scene, Scene::decode(&g.scene.encode()?)?);
+    for (i, step) in m.iter().enumerate() {
+        let left = i % 2 == 0;
+        assert_eq!(step.kind, if left { Print::Left } else { Print::Right });
+        assert_eq!(step.center.x < 0., left);
+        assert_eq!(step.length, scene.soil.length);
+        let sound = &g.sounds[i].sound.clip;
+        assert!(sound == "first.wav" || sound == "second.wav");
+        if i > 0 {
+            assert_ne!(sound, &g.sounds[i - 1].sound.clip);
+            assert!(step.center.y < m[i - 1].center.y - 0.5);
+        }
+    }
+    let before = m.len();
+    g.advance(STEP, Input { jump: true, ..Default::default() });
+    walk(&mut g, 18);
+    assert!(!g.grounded);
+    assert_eq!(before, g.scene.impressions.len(), "Airborne stride left a mark");
+    for _ in 0..75 {
+        g.advance(STEP, Input::default());
+    }
+    assert!(g.grounded);
+    assert_eq!(before + 2, g.scene.impressions.len(), "Land on both feet");
+    assert!(g.scene.impressions[before].pressure > 1.4);
+    g.advance(STEP, Input { toggle_flight: true, ..Default::default() });
+    walk(&mut g, 42);
+    assert_eq!(before + 2, g.scene.impressions.len(), "Flying left a mark");
+    Ok(())
+}
+
+#[test]
+fn walking_on_a_boardwalk_does_not_mark_the_underlying_soil() -> Result<()> {
+    let mut scene = flat();
+    let mut deck = Entity::new(1, "Walkway", Vec3::new(0., 0.10, 0.));
+    deck.body = Some(Body { extents: Vec3::new(1.5, 0.10, 14.), ..Default::default() });
+    scene.entities.push(deck);
+    scene.spawn.position.y += 0.20;
+    let mut g = Game::start(&scene, Path::new("."), None)?;
+    walk(&mut g, 130);
+    assert!(g.grounded && g.camera.position.z < 0.);
+    assert!(g.scene.impressions.is_empty());
+    assert!(g.sounds.len() > 4 && g.sounds.iter().all(|cue| cue.sound.clip == "step"));
+    Ok(())
+}
+
+#[test]
+fn track_audio_and_authored_stamps_survive_cooking() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let scene_path = folder.path().join("Clip.dream");
+    let archive = folder.path().join("Clip.dlpak");
+    let mut scene = flat();
+    scene.impressions.push(Imprint { kind: Print::Paw, ..Default::default() });
+    scene.save(&scene_path)?;
+    assert!(project::pack(&scene_path, &archive).is_err());
+    for (src, dst) in [("loam_2", "first"), ("duff_1", "second")] {
+        std::fs::copy(
+            format!("projects/Stillwater/assets/sounds/tracks/{src}.wav"),
+            folder.path().join(format!("{dst}.wav")),
+        )?;
+    }
+    project::pack(&scene_path, &archive)?;
+    let loaded = project::unpack(&archive)?;
+    assert_eq!(Scene::load(&loaded.path)?, scene);
+    for key in &scene.soil.layers[0].clips {
+        let clip =
+            kira::sound::static_sound::StaticSoundData::from_file(loaded.path.parent().unwrap().join(key))?;
+        assert!(clip.frames.len() > 8000);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn resident_pages_displace_geometry_and_restore_it_on_erase() -> Result<()> {
+    let mut scene = flat();
+    scene.camera.position = Vec3::new(0., 1., 0.1);
+    scene.camera.aim(Vec3::ZERO);
+    let options = Options::default();
+    let mut r = Renderer::new(Gpu::headless()?, Path::new("."), [512, 512], options.quality, "")?;
+    let sample = |r: &mut Renderer, s: &Scene| -> Result<_> {
+        r.render(s, &s.camera, &options)?;
+        r.inspect(Vec2::splat(0.5))
+    };
+    let pristine = sample(&mut r, &scene)?;
+    let rev = r.resources.terrain_revision;
+    assert_eq!(r.stats.soil_pages, 0);
+    let stamp = Imprint { center: Vec2::new(0., 0.075), length: 0.33, pressure: 1.4, ..Default::default() };
+    scene.impressions.push(stamp);
+    let marked = sample(&mut r, &scene)?;
+    assert_eq!(r.stats.soil_pages, 4);
+    assert_eq!(r.stats.soil_uploads, 4);
+    assert!(marked.base.length() < pristine.base.length() * 0.91, "{marked:#?}");
+    assert!(marked.world.unwrap().y < pristine.world.unwrap().y - 0.006, "{marked:#?}");
+    let camera = scene.camera.clone();
+    scene.camera.position += Vec3::X * 1.52;
+    sample(&mut r, &scene)?;
+    assert_eq!(r.stats.soil_uploads, 0);
+    scene.camera.position += Vec3::Z * 12.;
+    sample(&mut r, &scene)?;
+    assert_eq!(r.stats.soil_pages, 0);
+    scene.camera = camera;
+    let back = sample(&mut r, &scene)?;
+    assert_eq!(back.base, marked.base);
+    assert_eq!(back.world, marked.world);
+    for layer in &mut scene.soil.layers {
+        layer.sink *= 0.25;
+    }
+    let hard = sample(&mut r, &scene)?;
+    assert_eq!(r.stats.soil_uploads, 4);
+    assert!(hard.world.unwrap().y > marked.world.unwrap().y + 0.004);
+    scene.impressions.clear();
+    let healed = sample(&mut r, &scene)?;
+    assert_eq!(healed.base, pristine.base);
+    assert_eq!(healed.world, pristine.world);
+    assert_eq!(rev, r.resources.terrain_revision, "Track edits recooked the landscape");
+    Ok(())
+}
+
+#[test]
+fn autofocus_follows_the_near_trail_and_restores_far_focus() -> Result<()> {
+    let mut scene = flat();
+    scene.spawn.lens = Some(Lens { focus: 8., aperture: 0.52 });
+    scene.player.autofocus = 12.;
+    let mut g = Game::start(&scene, Path::new("."), None)?;
+    g.camera.pitch = -77.;
+    let focus = |g: &Game| g.camera.lens.as_ref().unwrap().focus;
+    g.advance(STEP, Input::default());
+    assert!(focus(&g) < 8. && focus(&g) > 2.1);
+    for _ in 0..48 {
+        g.advance(STEP, Input::default());
+    }
+    assert!((focus(&g) - 1.71).abs() < 0.07);
+    g.camera.pitch = 11.;
+    for _ in 0..56 {
+        g.advance(STEP, Input::default());
+    }
+    assert!((focus(&g) - 8.).abs() < 0.01);
+    g.camera.pitch = -77.;
+    g.scene.player.autofocus = 0.;
+    let manual = g.camera.lens.clone();
+    g.advance(STEP, Input::default());
+    assert_eq!(manual, g.camera.lens);
+    Ok(())
+}
+
+#[test]
+fn walk_take_survives_seeking_retiming_and_replay() -> Result<()> {
+    let mut scene = flat();
+    scene.impressions.push(Imprint { kind: Print::Paw, ..Default::default() });
+    let mut g = Game::start(&scene, Path::new("."), None)?;
+    g.start_walk_take();
+    for _ in 0..57 {
+        g.advance(STEP * 2., Input { movement: Vec3::Z, ..Default::default() });
+    }
+    let mut take = g.finish_walk_take("Measured stride").unwrap();
+    assert!(g.walk_take_time().is_none());
+    assert!(!take.contacts.is_empty());
+    let total = take.contacts.len();
+    assert_eq!(g.sounds.len(), total);
+    assert_eq!(g.scene.impressions.len(), total + 1);
+    let first = &take.contacts[0];
+    assert_eq!(first.sound.as_ref().unwrap(), &g.sounds[0].sound);
+    assert_eq!(take.cues(&scene, 0., first.time).len(), 0);
+    assert_eq!(take.cues(&scene, first.time, first.time + STEP)[0].position, first.position);
+    let mut playback = scene.impressions.clone();
+    take.seek_contacts(take.duration, 1, &mut playback);
+    assert_eq!(playback, g.scene.impressions);
+    take.seek_contacts(first.time - 0.001, 1, &mut playback);
+    assert_eq!(playback, scene.impressions);
+    take.seek_contacts(first.time, 1, &mut playback);
+    assert_eq!(playback.len(), 2);
+    take.seek_contacts(0., 1, &mut playback);
+    assert_eq!(playback.len(), 1);
+    take.autoplay = true;
+    take.contacts[0].time += 0.032;
+    take.contacts[0].marks[0].pressure = 2.;
+    scene.sequences.push(take);
+    let recorded = Scene::decode(&scene.encode()?)?;
+    let mut view = Game::start(&recorded, Path::new("."), None)?;
+    for _ in 0..118 {
+        view.advance(STEP, Input::default());
+    }
+    assert_eq!(view.sounds.len(), total);
+    assert_eq!(view.scene.impressions.len(), 1 + total);
+    assert_eq!(view.scene.impressions[1].pressure, 2.);
+    assert_eq!(recorded.impressions.len(), 1);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn terrain_coating_respects_height_preserves_picking_and_accounts_for_all_draws() -> Result<()> {
+    let mut scene = flat();
+    let terrain = scene.terrain.as_mut().unwrap();
+    terrain.relief = 0.;
+    terrain.tint = Vec3::new(1., 0.15, 0.03);
+    scene.camera.position = Vec3::new(0., 1.6, 1.85);
+    scene.camera.aim(Vec3::new(0., 0.05, 0.));
+    let mut stone = Entity::new(73, "Slate", Vec3::ZERO);
+    stone.transform.scale = Vec3::new(0.7, 0.10, 0.7);
+    stone.mesh = Some(Mesh {
+        surface: Surface { tint: Vec3::new(0.005, 0.9, 0.93), ..Default::default() },
+        ..Default::default()
+    });
+    scene.entities.push(stone);
+    let options = Options::default();
+    let mut r = Renderer::new(Gpu::headless()?, Path::new("."), [448, 448], options.quality, "")?;
+    r.geometry_costs = Some(Vec::new());
+    let sample = |r: &mut Renderer, s: &Scene| -> Result<_> {
+        r.render(s, &s.camera, &options)?;
+        let details = r.geometry_costs.as_ref().unwrap();
+        assert_eq!(details.iter().map(|e| e.triangles()).sum::<u64>(), r.stats.triangles);
+        assert_eq!(details.iter().map(|e| e.casters()).sum::<u64>(), r.stats.shadow_triangles);
+        assert_eq!(details.iter().find(|e| e.id == 73).unwrap().instances, 1);
+        assert_eq!(r.pick(Vec2::splat(0.5))?, 73);
+        r.inspect(Vec2::splat(0.5))
+    };
+    let before = sample(&mut r, &scene)?;
+    scene.get_mut(73).unwrap().mesh.as_mut().unwrap().surface.ground_blend = 0.6;
+    let coated = sample(&mut r, &scene)?;
+    assert_eq!(before.world, coated.world);
+    assert!(
+        coated.base.x > before.base.x + 0.018 && coated.base.z < before.base.z * 0.5,
+        "{:?} -> {:?}",
+        before.base,
+        coated.base
+    );
+    scene.get_mut(73).unwrap().transform.position.y = 0.9;
+    scene.camera.position.y += 0.9;
+    let clear = sample(&mut r, &scene)?;
+    assert_eq!(clear.base, before.base);
+    Ok(())
+}

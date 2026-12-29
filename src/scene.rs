@@ -1,0 +1,1227 @@
+//! The authoring model. Serialized ids are stable across loads and are independent of runtime handles.
+use anyhow::{Context, Result, bail, ensure};
+use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+};
+
+pub type Id = u32;
+pub const FORMAT: u32 = 1;
+pub const MAX_ENTITIES: usize = 100_000;
+
+macro_rules! record {
+    ($name:ident { $($(#[$m:meta])* $field:ident : $ty:ty = $value:expr),* $(,)? }) => {
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        pub struct $name { $($(#[$m])* pub $field: $ty),* }
+        impl Default for $name {
+            fn default() -> Self {
+                Self { $($field: $value),* }
+            }
+        }
+    };
+}
+macro_rules! choices {
+    ($name:ident { $first:ident $(,$variant:ident)* $(,)? }) => {
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Hash)]
+        pub enum $name { #[default] $first, $($variant),* }
+        impl $name {
+            pub const ALL: &'static [Self] = &[Self::$first, $(Self::$variant),*];
+        }
+    };
+}
+
+record!(Transform { position: Vec3 = Vec3::ZERO, rotation: Vec3 = Vec3::ZERO, scale: Vec3 = Vec3::ONE });
+impl Transform {
+    pub fn at(position: Vec3) -> Self {
+        Self { position, ..Self::default() }
+    }
+    pub fn quat(&self) -> Quat {
+        let r = self.rotation * std::f32::consts::PI / 180.;
+        Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z)
+    }
+    pub fn set_quat(&mut self, q: Quat) {
+        let (y, x, z) = q.to_euler(EulerRot::YXZ);
+        self.rotation = Vec3::new(x, y, z) * 180. / std::f32::consts::PI;
+    }
+    pub fn matrix(&self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(self.scale, self.quat(), self.position)
+    }
+    pub fn from_matrix(m: Mat4) -> Self {
+        let (scale, rot, position) = m.to_scale_rotation_translation();
+        let mut t = Self { position, scale, ..Self::default() };
+        t.set_quat(rot.normalize());
+        t
+    }
+}
+
+record!(Lens { focus: f32 = 8., aperture: f32 = 0. });
+impl Lens {
+    pub fn from_post(p: &Post) -> Self {
+        Self { focus: p.focus, aperture: p.aperture }
+    }
+    fn valid(&self) -> bool {
+        (0.05..=10000.).contains(&self.focus) && (0.0..=8.).contains(&self.aperture)
+    }
+}
+record!(Camera {
+    #[serde(skip_serializing_if="Option::is_none")]
+    lens: Option<Lens> = None,
+    position: Vec3 = Vec3::new(0., 2.6, 7.),
+    yaw: f32 = 0.,
+    pitch: f32 = -12.,
+    roll: f32 = 0.,
+    fov: f32 = 58.,
+    near: f32 = 0.06,
+    far: f32 = 900.,
+});
+impl Camera {
+    pub fn forward(&self) -> Vec3 {
+        let (s, c) = self.yaw.to_radians().sin_cos();
+        let (v, h) = self.pitch.to_radians().sin_cos();
+        Vec3::new(s * h, v, -c * h)
+    }
+    pub fn right(&self) -> Vec3 {
+        let forward = self.forward();
+        let (s, c) = self.roll.to_radians().sin_cos();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        right * c + right.cross(forward) * s
+    }
+    pub fn up(&self) -> Vec3 {
+        self.right().cross(self.forward())
+    }
+    pub fn aim(&mut self, target: Vec3) {
+        let d = (target - self.position).normalize_or_zero();
+        self.yaw = d.x.atan2(-d.z).to_degrees();
+        self.pitch = d.y.asin().to_degrees().clamp(-89.8, 89.8);
+    }
+    pub fn view(&self) -> Mat4 {
+        glam::camera::rh::view::look_to_mat4(self.position, self.forward(), self.up())
+    }
+    pub fn view_projection(&self, aspect: f32) -> Mat4 {
+        glam::camera::rh::proj::directx::perspective(
+            self.fov.clamp(5., 145.).to_radians(),
+            aspect,
+            self.near,
+            self.far,
+        ) * self.view()
+    }
+    pub fn ray(&self, uv: Vec2, aspect: f32) -> Vec3 {
+        let n = uv * Vec2::new(2., -2.) + Vec2::new(-1., 1.);
+        let on_near = self.view_projection(aspect).inverse().project_point3(n.extend(0.));
+        (on_near - self.position).normalize_or_zero()
+    }
+    pub fn project(&self, p: Vec3, aspect: f32) -> Option<Vec2> {
+        let clip = self.view_projection(aspect) * p.extend(1.);
+        if clip.w <= self.near {
+            return None;
+        }
+        Some(clip.truncate().truncate() / clip.w * Vec2::new(0.5, -0.5) + Vec2::splat(0.5))
+    }
+}
+
+choices!(Diffuse { Burley, Lambert, Split });
+choices!(Tone { Natural, Neutral, Linear, Filmic });
+choices!(Quality { High, Ultra, Balanced, Low });
+choices!(ViewMode {
+    Lit,
+    BaseColor,
+    Normals,
+    Roughness,
+    Metallic,
+    Occlusion,
+    Shadows,
+    Depth,
+    Lighting,
+    ObjectId,
+    Emission,
+    Cascades,
+    Indirect,
+    SkyVisibility,
+    GroundBlend,
+    Pressure
+});
+record!(Environment {
+    sun_azimuth: f32 = -36.,
+    sun_altitude: f32 = 34.,
+    sun_color: Vec3 = Vec3::new(1., 0.86, 0.66),
+    sun_strength: f32 = 8.5,
+    sun_radius: f32 = 0.266,
+    sky_light: f32 = 0.75,
+    sky: String = String::new(),
+    sky_rotation: f32 = 0.,
+    sky_brightness: f32 = 1.,
+    ground_color: Vec3 = Vec3::new(0.30, 0.25, 0.20),
+    fog_color: Vec3 = Vec3::new(0.54, 0.68, 0.78),
+    fog_density: f32 = 0.006,
+    fog_falloff: f32 = 0.055,
+    fog_start: f32 = 0.,
+    anisotropy: f32 = 0.55,
+    shafts: f32 = 0.8,
+    wind: f32 = 0.55,
+    wetness: f32 = 0.,
+    rain: f32 = 0.,
+    snow: f32 = 0.,
+    day_minutes: f32 = 0.,
+    water: bool = false,
+    water_height: f32 = 0.,
+    water_color: Vec3 = Vec3::new(0.04, 0.20, 0.19),
+    wave_strength: f32 = 0.5,
+    reflection: f32 = 1.,
+    shadow_distance: f32 = 135.,
+});
+impl Environment {
+    pub fn to_sun(&self) -> Vec3 {
+        let (x, z) = self.sun_azimuth.to_radians().sin_cos();
+        let (y, h) = self.sun_altitude.to_radians().sin_cos();
+        Vec3::new(x * h, y, -z * h)
+    }
+}
+record!(Post {
+    exposure: f32 = 0.,
+    contrast: f32 = 1.05,
+    saturation: f32 = 1.,
+    temperature: f32 = 0.,
+    vignette: f32 = 0.18,
+    bloom: f32 = 0.09,
+    ao: f32 = 1.,
+    sharpness: f32 = 0.1,
+    fxaa: bool = true,
+    temporal: bool = true,
+    focus: f32 = 8.,
+    aperture: f32 = 0.,
+    diffuse: Diffuse = Diffuse::Burley,
+    tonemap: Tone = Tone::Natural,
+});
+
+choices!(Landform { Flat, Hills, Ravine, Mountains, Ridge });
+choices!(Brush { Raise, Lower, Smooth, Flatten, Paint, Erase, Exclude, Restore });
+record!(Stroke {
+    tool: Brush = Brush::Raise,
+    center: Vec2 = Vec2::ZERO,
+    radius: f32 = 3.,
+    amount: f32 = 0.4,
+    height: f32 = 0.,
+    layer: u32 = 0,
+    hardness: f32 = 0.22,
+});
+// A biome is an ordered field operation. Its scalar mask is both an input to
+// later operations and a placement probability for any number of populations.
+choices!(Domain { Terrain, Trail, Corridor, Anchors, Painted, Runoff });
+choices!(Combine { Multiply, Union, Subtract, Difference });
+choices!(Relief { Offset, Level, Terrace });
+fn unchanged<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+record!(Drainage {
+    // Effective contributing area per metre of contour. No dependence on the
+    // number of cells in a project, and no samples imported from outside it.
+    flow: Vec2 = Vec2::new(0.54, 2.45),
+    travel: f32 = 5.2,
+});
+record!(Terrace { interval: f32 = 0.285, riser: f32 = 0.24, warp: f32 = 0.21 });
+record!(Dab { center: Vec2 = Vec2::ZERO, radius: f32 = 3., amount: f32 = 0.5, hardness: f32 = 0.25 });
+record!(Biome {
+    id: Id = 1,
+    name: String = "New layer".into(),
+    enabled: bool = true,
+    opacity: f32 = 1.,
+    seed: u32 = 17,
+    domain: Domain = Domain::Terrain,
+    // Corridor control points are in world XZ. Anchors use an entity or a group.
+    points: Vec<Vec2> = Vec::new(),
+    anchor: Id = 0,
+    band: Vec2 = Vec2::new(0.,2.),
+    feather: f32 = 0.65,
+    outside: bool = false,
+    elevation: Vec2 = Vec2::new(-50000.,50000.),
+    falloff: f32 = 0.5,
+    slope: Vec2 = Vec2::new(0.,90.),
+    transition: f32 = 5.,
+    // Positive curvature favors depressions, negative values favor ridges.
+    curvature: f32 = 0.,
+    span: f32 = 1.4,
+    material_filter: Option<u32> = None,
+    noise: f32 = 0.,
+    wavelength: f32 = 2.,
+    threshold: f32 = 0.47,
+    contrast: f32 = 0.18,
+    warp: f32 = 0.,
+    input: Id = 0,
+    combine: Combine = Combine::Multiply,
+    paint: Vec<Dab> = Vec::new(),
+    material: Option<u32> = None,
+    coverage: f32 = 1.,
+    tint: Vec3 = Vec3::ONE,
+    wetness: f32 = 0.,
+    #[serde(skip_serializing_if="unchanged")]
+    drainage: Drainage = Drainage::default(),
+    #[serde(skip_serializing_if="unchanged")]
+    terrace: Terrace = Terrace::default(),
+    relief: Relief = Relief::Offset,
+    height: f32 = 0.,
+    clear: f32 = 0.,
+});
+record!(GroundDetail {
+    // Distances are metres. Each layer can have a different neutral height.
+    geometry: bool = false,
+    #[serde(skip_serializing_if = "unchanged")]
+    rounding: f32 = 0.,
+    density: f32 = 1.,
+    transition: f32 = 0.57,
+    grain: f32 = 0.,
+    clod_size: f32 = 0.13,
+    clods: [f32; 4] = [0.; 4],
+    shade: f32 = 0.64,
+    height: [f32; 4] = [1.; 4],
+    neutral: [f32; 4] = [0.5; 4],
+    normal: [f32; 4] = [1.; 4],
+    exposure: [f32; 4] = [1.; 4],
+});
+impl GroundDetail {
+    fn valid(&self) -> bool {
+        (0.04..=6.).contains(&self.clod_size)
+            && self.clods.iter().all(|v| (0.0..=0.25).contains(v))
+            && (0.0..=1.).contains(&self.rounding)
+            && (0.2..=2.).contains(&self.density)
+            && (0.0..=1.).contains(&self.transition)
+            && (0.0..=1.).contains(&self.grain)
+            && (0.0..=1.).contains(&self.shade)
+            && self
+                .normal
+                .iter()
+                .chain(self.exposure.iter())
+                .chain(self.height.iter())
+                .all(|v| (0.0..=4.).contains(v))
+            && self.neutral.iter().all(|v| (0.0..=1.).contains(v))
+    }
+}
+record!(Terrain {
+    shape: Landform = Landform::Flat,
+    seed: u32 = 42,
+    size: f32 = 160.,
+    resolution: u32 = 256,
+    base: f32 = 0.,
+    amplitude: f32 = 8.,
+    frequency: f32 = 1.,
+    heightmap: String = String::new(),
+    layers: [String;4] = Default::default(),
+    tile_size: [f32;4] = [3.,2.,2.9,4.],
+    tint: Vec3 = Vec3::ONE,
+    relief: f32 = 0.,
+    detail: GroundDetail = GroundDetail::default(),
+    strokes: Vec<Stroke> = Vec::new(),
+    biomes: Vec<Biome> = Vec::new(),
+});
+choices!(Contact { Rigid, Settle, Drape, Embed });
+/// A painted exception remains attached to its source cell or proposal
+/// across recooks. Seed changes produce a new independent population.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Hash)]
+pub struct Site {
+    pub seed: u32,
+    pub key: u32,
+}
+
+choices!(Heading { Random, Fixed, Radial, Downhill, Contour });
+record!(Bearing { direction: Heading = Heading::Random, yaw: f32 = 0., spread: f32 = 12., span: f32 = 0.67 });
+record!(Scatter {
+    #[serde(skip_serializing_if="unchanged")]
+    bearing: Bearing = Bearing::default(),
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    excluded: Vec<Site> = vec![],
+    contact: Contact = Contact::Rigid,
+    biome: Id = 0,
+    invert: bool = false,
+    density: f32 = 0.,
+    influence: f32 = 1.,
+    growth: f32 = 0.,
+    ground_tint: f32 = 0.,
+    seed: u32 = 42,
+    count: u32 = 120,
+    radius: f32 = 25.,
+    inner: f32 = 0.,
+    scale: Vec2 = Vec2::new(0.8,1.25),
+    elevation: Vec2 = Vec2::new(-500.,500.),
+    slope: f32 = 45.,
+    clumping: f32 = 0.,
+    spacing: f32 = 0.,
+    align: f32 = 0.,
+    tint_variance: f32 = 0.1,
+    offset: f32 = 0.,
+    avoid_path: f32 = 0.,
+    variants: u32 = 1,
+    distance: f32 = 100.,
+});
+// A reproducible conifer family. Height and trunk radius are ranges in
+// metres. Crown start and foliage density are fractions.
+choices!(TreeForm { Redwood, Fir, Snag });
+record!(Species {
+    form: TreeForm = TreeForm::Redwood,
+    seed: u32 = 8577,
+    variants: u32 = 4,
+    height: Vec2 = Vec2::new(34., 52.),
+    radius: Vec2 = Vec2::new(1.06, 1.91),
+    flare: f32 = 1.,
+    lean: f32 = 1.,
+    furrows: f32 = 1.,
+    taper: f32 = 0.65,
+    branches: u32 = 65,
+    crown: f32 = 0.39,
+    width: f32 = 5.6,
+    density: f32 = 0.9,
+    deadwood: f32 = 1.,
+    droop: f32 = 0.36,
+    moss: f32 = 0.83,
+    wind: f32 = 0.17,
+    tint: Vec3 = Vec3::new(0.86, 1., 0.76),
+    bark: String = String::new(),
+    sprays: String = String::new(),
+});
+impl Species {
+    pub fn preset(form: TreeForm) -> Self {
+        match form {
+            TreeForm::Redwood => Self::default(),
+            TreeForm::Snag => Self {
+                form,
+                height: Vec2::new(11., 19.),
+                radius: Vec2::new(0.105, 0.21),
+                branches: 74,
+                width: 3.18,
+                crown: 0.32,
+                taper: 0.89,
+                density: 0.7,
+                moss: 0.55,
+                ..Default::default()
+            },
+            TreeForm::Fir => Self {
+                form,
+                height: Vec2::new(3.4, 6.8),
+                radius: Vec2::new(0.059, 0.128),
+                flare: 0.44,
+                lean: 0.73,
+                taper: 0.77,
+                branches: 38,
+                crown: 0.12,
+                width: 1.55,
+                droop: 0.19,
+                density: 0.95,
+                deadwood: 0.26,
+                tint: Vec3::new(0.68, 0.91, 0.6),
+                ..Default::default()
+            },
+        }
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            (1..=12).contains(&self.variants)
+                && self.branches <= 210
+                && self.height.is_finite()
+                && self.height.x >= 0.15
+                && self.height.x <= self.height.y
+                && self.height.y <= 250.
+                && self.radius.is_finite()
+                && self.radius.x > 0.
+                && self.radius.x <= self.radius.y
+                && self.radius.y <= 10.
+                && (0.05..=18.).contains(&self.width)
+                && (0.0..=1.).contains(&self.crown)
+                && (0.0..=1.).contains(&self.density)
+                && (0.0..=2.).contains(&self.deadwood)
+                && (0.1..=2.5).contains(&self.taper)
+                && (0.0..=4.).contains(&self.flare)
+                && (0.0..=3.).contains(&self.furrows)
+                && (0.0..=5.).contains(&self.lean)
+                && self.tint.is_finite(),
+            "Invalid tree dimensions or growth settings"
+        );
+        Ok(())
+    }
+    pub fn load(root: &Path, key: &str) -> Result<Self> {
+        if key == "redwood" {
+            return Ok(Self::default());
+        }
+        if key == "snag" {
+            return Ok(Self::preset(TreeForm::Snag));
+        }
+        let profile: Self = serde_json::from_slice(&std::fs::read(resolve(root, key)?)?)?;
+        profile.validate()?;
+        Ok(profile)
+    }
+    pub fn bark_key(&self, index: u32) -> &str {
+        if !self.bark.is_empty() {
+            &self.bark
+        } else if self.form != TreeForm::Redwood {
+            "assets/materials/pine_bark"
+        } else if index % 2 == 1 {
+            "assets/materials/chinese_cedar_bark"
+        } else {
+            "assets/materials/metasequoia_bark"
+        }
+    }
+    pub fn spray_key(&self) -> &str {
+        if self.sprays.is_empty() { "assets/materials/fir_tree_01" } else { &self.sprays }
+    }
+    pub fn seed_at(&self, index: u32) -> u32 {
+        self.seed.wrapping_add(index.wrapping_mul(625))
+    }
+}
+// Flexible near-field details grow in small repeated clusters. The recipe
+// is project data. Each seed produces several full 3D mesh variants.
+choices!(Debris { Needles, Twigs, Gravel, Leaves, Cones, Roots, Buttress });
+record!(Litter {
+    kind: Debris = Debris::Needles,
+    variants: u32 = 6,
+    seed: u32 = 72345,
+    pieces: u32 = 32,
+    radius: f32 = 0.179,
+    length: Vec2 = Vec2::new(0.025, 0.096),
+    width: f32 = 1.,
+    curl: f32 = 1.,
+    alignment: f32 = 0.28,
+    tint: Vec3 = Vec3::ONE,
+});
+impl Litter {
+    pub fn preset(kind: Debris) -> Self {
+        match kind {
+            Debris::Needles => Self::default(),
+            Debris::Twigs => {
+                Self { kind, pieces: 5, radius: 0.225, length: Vec2::new(0.063, 0.27), ..Default::default() }
+            }
+            Debris::Gravel => {
+                Self { kind, pieces: 15, radius: 0.144, length: Vec2::new(0.006, 0.038), ..Default::default() }
+            }
+            Debris::Leaves => {
+                Self { kind, pieces: 7, radius: 0.19, length: Vec2::new(0.03, 0.103), ..Default::default() }
+            }
+            Debris::Cones => Self {
+                kind,
+                pieces: 2,
+                radius: 0.13,
+                length: Vec2::new(0.038, 0.073),
+                variants: 4,
+                ..Default::default()
+            },
+            Debris::Buttress => Self {
+                kind,
+                pieces: 1,
+                radius: 0.057,
+                length: Vec2::new(1.64, 2.39),
+                alignment: 0.966,
+                variants: 6,
+                curl: 1.,
+                ..Default::default()
+            },
+            Debris::Roots => Self {
+                kind,
+                pieces: 2,
+                radius: 0.22,
+                length: Vec2::new(0.53, 1.4),
+                alignment: 0.64,
+                variants: 4,
+                ..Default::default()
+            },
+        }
+    }
+    pub fn from_key(key: &str) -> Option<Self> {
+        let kind = match key {
+            "pine_needles" => Debris::Needles,
+            "twigs" => Debris::Twigs,
+            "gravel" => Debris::Gravel,
+            "fallen_leaves" => Debris::Leaves,
+            "pine_cones" => Debris::Cones,
+            "surface_roots" => Debris::Roots,
+            "root_fan" => Debris::Buttress,
+            _ => return None,
+        };
+        Some(Self::preset(kind))
+    }
+    pub fn limit(&self) -> u32 {
+        match self.kind {
+            Debris::Cones => 9,
+            Debris::Roots => 12,
+            Debris::Buttress => 4,
+            Debris::Twigs => 52,
+            _ => 160,
+        }
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            (1..=12).contains(&self.variants)
+                && (1..=self.limit()).contains(&self.pieces)
+                && self.length.is_finite()
+                && self.length.x >= 0.001
+                && self.length.x <= self.length.y
+                && self.length.y <= 12.
+                && (0.0..=20.).contains(&self.radius)
+                && (0.05..=6.).contains(&self.width)
+                && (0.0..=3.).contains(&self.curl)
+                && (0.0..=1.).contains(&self.alignment)
+                && self.tint.is_finite(),
+            "Invalid ground cover recipe"
+        );
+        Ok(())
+    }
+    pub fn load(root: &Path, key: &str) -> Result<Self> {
+        if let Some(p) = Self::from_key(key) {
+            return Ok(p);
+        }
+        let recipe: Self = serde_json::from_slice(&std::fs::read(resolve(root, key)?)?)?;
+        recipe.validate()?;
+        Ok(recipe)
+    }
+}
+record!(Surface {
+    // Empty inherits the model. A directory provides diff.jpg, normal.jpg, arm.jpg, alpha.png.
+    maps: String = String::new(),
+    tint: Vec3 = Vec3::ONE,
+    roughness: f32 = -1.,
+    metallic: f32 = -1.,
+    emission: Vec3 = Vec3::ZERO,
+    uv_scale: Vec2 = Vec2::ONE,
+    normal: f32 = 1.,
+    cutoff: f32 = -1.,
+    transmission: f32 = 0.,
+    weathering: f32 = 0.,
+    #[serde(skip_serializing_if = "unchanged")]
+    ground_blend: f32 = 0.,
+    wind: f32 = 0.,
+    unlit: bool = false,
+});
+impl Contact {
+    fn rigid(&self) -> bool {
+        *self == Self::Rigid
+    }
+}
+record!(Mesh {
+    #[serde(skip_serializing_if = "Contact::rigid")]
+    contact: Contact = Contact::Rigid,
+    source: String = "cube".into(),
+    // A mesh index draws an individual object from a glTF collection in local space.
+    part: i32 = -1,
+    surface: Surface = Surface::default(),
+    material: String = String::new(),
+    cast_shadows: bool = true,
+    lod_bias: f32 = 1.,
+    // Optional full-detail range for a tall or compound mesh, at High quality.
+    #[serde(skip_serializing_if = "unchanged")]
+    full_detail: f32 = 0.,
+});
+choices!(LightKind { Point, Spot });
+record!(Light {
+    kind: LightKind = LightKind::Point,
+    color: Vec3 = Vec3::new(1., 0.76, 0.48),
+    intensity: f32 = 18.,
+    range: f32 = 9.,
+    angle: f32 = 42.,
+    flicker: f32 = 0.,
+});
+choices!(MotionType { Static, Dynamic, Kinematic });
+choices!(Collider { Box, Sphere, Capsule, Hull, Triangles });
+record!(Body {
+    motion: MotionType = MotionType::Static,
+    shape: Collider = Collider::Box,
+    extents: Vec3 = Vec3::splat(0.5),
+    offset: Vec3 = Vec3::ZERO,
+    density: f32 = 1.,
+    friction: f32 = 0.65,
+    bounce: f32 = 0.15,
+    sensor: bool = false,
+    ccd: bool = false,
+    velocity: Vec3 = Vec3::ZERO,
+});
+record!(Breakable {
+    health: f32 = 20.,
+    fragments: u32 = 12,
+    impulse: f32 = 4.,
+    lifetime: f32 = 10.,
+    blast_radius: f32 = 0.,
+    crater: f32 = 0.,
+});
+choices!(Effect { Sparks, Fire, Smoke, Motes, Fountain, Rain, Snow });
+record!(Emitter {
+    effect: Effect = Effect::Sparks,
+    color: Vec3 = Vec3::new(1., 0.54, 0.13),
+    rate: f32 = 35.,
+    speed: f32 = 2.,
+    spread: f32 = 0.65,
+    life: f32 = 1.5,
+    radius: f32 = 0.15,
+    size: f32 = 0.06,
+    gravity: f32 = -1.5,
+    strength: f32 = 3.,
+    enabled: bool = true,
+});
+choices!(Bus { Effects, Ambience, Dialogue, Music });
+record!(Sound {
+    clip: String = String::new(),
+    bus: Bus = Bus::Effects,
+    gain: f32 = 0.75,
+    pitch: f32 = 1.,
+    radius: f32 = 15.,
+    looping: bool = false,
+    autoplay: bool = false,
+    spatial: bool = true,
+});
+record!(Mixer { master: f32 = 0.8, buses: [f32; 4] = [1., 1., 1., 1.] });
+record!(Animation {
+    clip: usize = 0,
+    speed: f32 = 1.,
+    looping: bool = true,
+    playing: bool = true,
+    offset: f32 = 0.,
+    blend_clip: usize = 0,
+    blend: f32 = 0.,
+    spin: Vec3 = Vec3::ZERO,
+    bob: f32 = 0.,
+});
+choices!(Trigger {
+    Start,
+    Interact,
+    Enter,
+    Leave,
+    Timer,
+    Hit,
+    Destroyed,
+    Signal,
+    Contact,
+    Key,
+    Collected,
+    Goal
+});
+choices!(Action {
+    Toggle,
+    Show,
+    Hide,
+    Enable,
+    Disable,
+    Translate,
+    Rotate,
+    Impulse,
+    Damage,
+    Explode,
+    Emit,
+    PlaySound,
+    Animate,
+    Signal,
+    Message,
+    Collect,
+    Win,
+    Respawn,
+    LoadScene,
+    SetSun,
+    SetRain,
+    Sequence,
+    SetVariable,
+    AddVariable,
+    Spawn,
+    Score
+});
+record!(Rule {
+    when: Trigger = Trigger::Interact,
+    event: String = String::new(),
+    radius: f32 = 3.,
+    interval: f32 = 2.,
+    once: bool = false,
+    variable: String = String::new(),
+    minimum: f32 = 0.,
+    action: Action = Action::Toggle,
+    target: Id = 0,
+    vector: Vec3 = Vec3::ZERO,
+    value: f32 = 1.,
+    text: String = String::new(),
+    delay: f32 = 0.,
+});
+choices!(Behavior { Patrol, Follow, Flee, Guard });
+record!(Agent {
+    behavior: Behavior = Behavior::Patrol,
+    speed: f32 = 2.,
+    radius: f32 = 0.45,
+    height: f32 = 0.5,
+    range: f32 = 10.,
+    target: Id = 0,
+    path: Vec<Vec3> = vec![],
+});
+record!(Controller {
+    // Focus response in reciprocal seconds. Zero keeps the chosen lens fixed.
+    #[serde(skip_serializing_if = "unchanged")]
+    autofocus: f32 = 0.,
+    speed: f32 = 5.,
+    jump: f32 = 5.5,
+    eye_height: f32 = 1.65,
+    radius: f32 = 0.33,
+    reach: f32 = 4.,
+    damage: f32 = 12.,
+    gravity: f32 = 14.,
+    fly: bool = false,
+    allow_flight: bool = true,
+    objective: String = String::new(),
+    goal: u32 = 0,
+});
+record!(Keyframe {
+    #[serde(skip_serializing_if="Option::is_none")]
+    lens: Option<Lens> = None,
+    time: f32 = 0.,
+    transform: Transform = Transform::default(),
+    fov: f32 = 58.,
+});
+record!(Track {
+    // Zero targets the viewer camera. Rotation then stores pitch, yaw, roll in degrees.
+    target: Id = 0,
+    keys: Vec<Keyframe> = vec![],
+});
+record!(SoundMarker { time: f32 = 0., source: Id = 0 });
+// A landing can contain two marks but has a single sound. Events have
+// stable world coordinates independent of the camera that films them.
+record!(ContactEvent {
+    time:f32 = 0.,
+    position:Vec3 = Vec3::ZERO,
+    #[serde(skip_serializing_if="Option::is_none")]
+    sound:Option<Sound> = None,
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    marks:Vec<Imprint> = Vec::new(),
+});
+record!(Sequence {
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    contacts: Vec<ContactEvent> = Vec::new(),
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    sounds: Vec<SoundMarker> = Vec::new(),
+    name: String = "Sequence".into(),
+    duration: f32 = 12.,
+    autoplay: bool = false,
+    looping: bool = false,
+    tracks: Vec<Track> = vec![],
+});
+
+record!(Entity {
+    id: Id = 0,
+    name: String = "Entity".into(),
+    parent: Id = 0,
+    tag: String = String::new(),
+    active: bool = true,
+    visible: bool = true,
+    locked: bool = false,
+    transform: Transform = Transform::default(),
+    mesh: Option<Mesh> = None,
+    scatter: Option<Scatter> = None,
+    light: Option<Light> = None,
+    body: Option<Body> = None,
+    breakable: Option<Breakable> = None,
+    emitter: Option<Emitter> = None,
+    sound: Option<Sound> = None,
+    animation: Option<Animation> = None,
+    agent: Option<Agent> = None,
+    rules: Vec<Rule> = vec![],
+    script: String = String::new(),
+});
+impl Entity {
+    pub fn new(id: Id, name: impl Into<String>, position: Vec3) -> Self {
+        Self { id, name: name.into(), transform: Transform::at(position), ..Self::default() }
+    }
+    pub fn with_mesh(mut self, source: impl Into<String>) -> Self {
+        self.mesh = Some(Mesh { source: source.into(), ..Mesh::default() });
+        self
+    }
+}
+
+// Drape positions each vertical probe column relative to the terrain.
+record!(ProbeGrid {
+    origin: Vec3 = Vec3::new(-8., 0.54, -8.),
+    step: Vec3 = Vec3::splat(2.),
+    counts: glam::UVec3 = glam::UVec3::new(9, 3, 9),
+    drape: bool = true,
+    resolution: u32 = 32,
+    range: f32 = 36.,
+    clamp: f32 = 6.,
+});
+impl ProbeGrid {
+    pub fn count(&self) -> usize {
+        self.counts.x as usize * self.counts.y as usize * self.counts.z as usize
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.origin.is_finite()
+                && self.step.is_finite()
+                && self.step.min_element() >= 0.05
+                && self.counts.min_element() >= 2
+                && self.counts.max_element() <= 256
+                && self.count() <= 32768
+                && matches!(self.resolution, 16 | 32 | 64 | 128)
+                && (1.0..=5000.).contains(&self.range)
+                && (0.01..=1000.).contains(&self.clamp),
+            "Invalid probe volume. Use 2–256 probes per axis, up to 32768 total"
+        );
+        Ok(())
+    }
+    pub fn position(&self, i: usize, field: Option<&crate::terrain::Field>) -> Vec3 {
+        let c = self.counts;
+        let x = i as u32 % c.x;
+        let y = i as u32 / c.x % c.y;
+        let z = i as u32 / c.x / c.y;
+        let mut p = self.origin + Vec3::new(x as f32, y as f32, z as f32) * self.step;
+        if self.drape
+            && let Some(f) = field
+        {
+            p.y += f.height(Vec2::new(p.x, p.z));
+        }
+        p
+    }
+}
+record!(Illumination {
+    grid: ProbeGrid = ProbeGrid::default(),
+    file: String = String::new(),
+    bounce: f32 = 1.,
+    sky_occlusion: f32 = 0.68,
+    bias: f32 = 0.14,
+    enabled: bool = true,
+});
+// Impressions live separately from Terrain. A footfall never changes the
+// generation key for the landscape, physics surface, probes or populations.
+choices!(Print { Left, Right, Hoof, Paw, Scuff, Impact });
+record!(Imprint {
+    kind: Print = Print::Left,
+    center: Vec2 = Vec2::ZERO,
+    yaw: f32 = 0.,
+    length: f32 = 0.296,
+    pressure: f32 = 1.,
+});
+impl Imprint {
+    fn valid(&self) -> bool {
+        self.center.is_finite()
+            && self.yaw.is_finite()
+            && (0.025..=1.6).contains(&self.length)
+            && (0.01..=4.).contains(&self.pressure)
+    }
+}
+record!(SoilLayer {
+    sink: f32 = 0.014,
+    clips: Vec<String> = Vec::new(),
+});
+record!(SoilResponse {
+    footsteps: bool = false,
+    length: f32 = 0.296,
+    stride: f32 = 1.31,
+    volume: f32 = 0.365,
+    layers: [SoilLayer; 4] = Default::default(),
+});
+impl SoilResponse {
+    pub fn depth(&self, weights: glam::Vec4, wetness: f32) -> f32 {
+        let soft = std::array::from_fn(|i| self.layers[i].sink);
+        (weights.dot(glam::Vec4::from_array(soft)) * (1. + 0.68 * wetness)).min(0.04)
+    }
+}
+record!(Scene {
+    #[serde(skip_serializing_if="unchanged")]
+    soil: SoilResponse = SoilResponse::default(),
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    impressions: Vec<Imprint> = vec![],
+    format: u32 = FORMAT,
+    name: String = "Untitled".into(),
+    camera: Camera = Camera::default(),
+    spawn: Camera = Camera::default(),
+    player: Controller = Controller::default(),
+    environment: Environment = Environment::default(),
+    illumination: Illumination = Illumination::default(),
+    post: Post = Post::default(),
+    terrain: Option<Terrain> = Some(Terrain::default()),
+    entities: Vec<Entity> = vec![],
+    sequences: Vec<Sequence> = vec![],
+    mixer: Mixer = Mixer::default(),
+});
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pose {
+    pub model: Mat4,
+    pub active: bool,
+    pub visible: bool,
+}
+impl Pose {
+    pub fn position(self) -> Vec3 {
+        self.model.w_axis.truncate()
+    }
+}
+impl Scene {
+    pub fn next_id(&self) -> Id {
+        self.entities.iter().map(|e| e.id).max().unwrap_or(0).saturating_add(1)
+    }
+    pub fn get(&self, id: Id) -> Option<&Entity> {
+        self.entities.iter().find(|e| e.id == id)
+    }
+    pub fn get_mut(&mut self, id: Id) -> Option<&mut Entity> {
+        self.entities.iter_mut().find(|e| e.id == id)
+    }
+    pub fn descendants(&self, id: Id) -> HashSet<Id> {
+        let mut ids = HashSet::from([id]);
+        loop {
+            let n = ids.len();
+            for e in &self.entities {
+                if ids.contains(&e.parent) {
+                    ids.insert(e.id);
+                }
+            }
+            if n == ids.len() {
+                break;
+            }
+        }
+        ids
+    }
+    pub fn poses(&self) -> HashMap<Id, Pose> {
+        let mut poses = HashMap::with_capacity(self.entities.len() + 1);
+        poses.insert(0, Pose { model: Mat4::IDENTITY, active: true, visible: true });
+        for _ in 0..=64 {
+            let mut finished = true;
+            for e in &self.entities {
+                if poses.contains_key(&e.id) {
+                    continue;
+                }
+                if let Some(parent) = poses.get(&e.parent).copied() {
+                    poses.insert(
+                        e.id,
+                        Pose {
+                            model: parent.model * e.transform.matrix(),
+                            active: e.active && parent.active,
+                            visible: e.visible && parent.visible,
+                        },
+                    );
+                } else {
+                    finished = false;
+                }
+            }
+            if finished {
+                break;
+            }
+        }
+        poses
+    }
+    pub fn reparent(&mut self, id: Id, parent: Id) -> Result<()> {
+        ensure!(id != 0 && !self.descendants(id).contains(&parent), "Parent would form a cycle");
+        let p = self.poses();
+        let m = p.get(&parent).context("Missing parent")?.model.inverse()
+            * p.get(&id).context("Missing child")?.model;
+        let t = Transform::from_matrix(m);
+        ensure!(m.abs_diff_eq(t.matrix(), 0.001), "The new parent would shear the child");
+        let e = self.get_mut(id).unwrap();
+        e.parent = parent;
+        e.transform = t;
+        Ok(())
+    }
+    pub fn validate(&self) -> Result<()> {
+        self.illumination.grid.validate()?;
+        ensure!(
+            (0.05..=0.8).contains(&self.soil.length)
+                && (0.05..=10.).contains(&self.soil.stride)
+                && (0.0..=4.).contains(&self.soil.volume)
+                && self.soil.layers.iter().all(|l| (0.0..=0.04).contains(&l.sink) && l.clips.len() <= 64),
+            "Invalid soil response"
+        );
+        ensure!(
+            self.impressions.len() <= 32_768 && self.impressions.iter().all(Imprint::valid),
+            "Invalid track or impression"
+        );
+        ensure!(self.format == FORMAT, "Unsupported scene format {}", self.format);
+        ensure!(self.entities.len() <= MAX_ENTITIES, "Scene entity limit exceeded");
+        ensure!((0.0..=120.).contains(&self.player.autofocus), "Invalid autofocus response");
+        for c in [&self.camera, &self.spawn] {
+            ensure!(
+                c.lens.as_ref().is_none_or(Lens::valid)
+                    && c.position.is_finite()
+                    && c.near >= 0.005
+                    && c.far > c.near
+                    && c.pitch.abs() < 90.
+                    && (5.0..=145.).contains(&c.fov),
+                "Invalid camera"
+            );
+        }
+        if let Some(t) = &self.terrain {
+            ensure!(
+                (8.0..=65536.).contains(&t.size)
+                    && (16..=2048).contains(&t.resolution)
+                    && t.resolution.is_power_of_two(),
+                "Terrain needs a power-of-two resolution from 16 through 2048 and size 8–65536 m"
+            );
+            crate::ecology::validate(t)?;
+            ensure!(
+                (0.0..=2.).contains(&t.relief) && t.detail.valid(),
+                "Invalid ground displacement or layer controls"
+            );
+            ensure!(
+                t.tile_size.iter().all(|v| *v >= 0.01)
+                    && t.strokes.iter().all(|s| s.radius > 0. && s.layer < 4),
+                "Invalid terrain brush or texture scale"
+            );
+        }
+        let mut ids = HashSet::new();
+        for e in &self.entities {
+            ensure!(
+                e.id > 0 && e.id < 16_000_000 && ids.insert(e.id),
+                "Invalid or repeated entity id {}",
+                e.id
+            );
+            let t = &e.transform;
+            ensure!(
+                t.position.is_finite()
+                    && t.rotation.is_finite()
+                    && t.scale.is_finite()
+                    && t.scale.min_element() >= 0.0001,
+                "Invalid transform on {}",
+                e.name
+            );
+            if let Some(m) = &e.mesh {
+                ensure!(
+                    (0.0..=1.5).contains(&m.surface.ground_blend) && (0.0..=10000.).contains(&m.full_detail),
+                    "Invalid material blend or detail range on {}",
+                    e.name
+                );
+            }
+            if let Some(b) = &e.body {
+                ensure!(b.extents.min_element() > 0. && b.density > 0., "Invalid collider on {}", e.name);
+                ensure!(
+                    b.motion != MotionType::Dynamic || e.parent == 0,
+                    "Dynamic bodies must be roots ({})",
+                    e.name
+                );
+            }
+            if let Some(s) = &e.scatter {
+                ensure!(
+                    s.density >= 0. && (s.density == 0. || s.radius * s.radius * s.density <= 350_000.),
+                    "Population on {} exceeds 1.4 million cells. Reduce its radius or density",
+                    e.name
+                );
+                ensure!(
+                    s.count <= 1_000_000 && s.radius > 0. && s.scale.min_element() > 0. && s.variants > 0,
+                    "Invalid scatter on {}",
+                    e.name
+                );
+                ensure!(
+                    s.bearing.yaw.is_finite()
+                        && (0.0..=180.).contains(&s.bearing.spread)
+                        && (0.001..=1000.).contains(&s.bearing.span),
+                    "Invalid scatter bearing on {}",
+                    e.name
+                );
+            }
+        }
+        ensure!(
+            self.poses().len() == ids.len() + 1,
+            "Hierarchy contains an invalid parent, cycle, or more than 64 levels"
+        );
+        for s in &self.sequences {
+            ensure!(
+                s.duration > 0.
+                    && s.duration.is_finite()
+                    && s.tracks.iter().all(|t| t.keys.windows(2).all(|k| k[0].time < k[1].time)
+                        && t.keys.iter().all(|k| k.time.is_finite()
+                            && k.time >= 0.
+                            && k.lens.as_ref().is_none_or(Lens::valid))),
+                "Check the duration, lens values and key order in {}",
+                s.name
+            );
+            ensure!(
+                s.contacts.len() <= 32768
+                    && s.contacts.windows(2).all(|c| c[0].time <= c[1].time)
+                    && s.contacts.iter().all(|c| c.time.is_finite()
+                        && c.time >= 0.
+                        && c.position.is_finite()
+                        && c.marks.len() <= 2
+                        && c.marks.iter().all(Imprint::valid)
+                        && c.sound
+                            .as_ref()
+                            .is_none_or(|v| !v.looping && v.pitch > 0. && v.gain >= 0. && v.radius >= 0.)),
+                "Invalid or unsorted ground contacts in {}",
+                s.name
+            );
+            ensure!(
+                s.sounds.iter().all(|m| m.time.is_finite() && m.time >= 0. && ids.contains(&m.source)),
+                "A sound marker in {} needs a valid source or time",
+                s.name
+            );
+        }
+        Ok(())
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let scene: Self = serde_json::from_slice(bytes)?;
+        scene.validate()?;
+        Ok(scene)
+    }
+    pub fn load(path: &Path) -> Result<Self> {
+        Self::decode(&std::fs::read(path).with_context(|| format!("Reading {}", path.display()))?)
+            .with_context(|| format!("Opening {}", path.display()))
+    }
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        self.validate()?;
+        let mut v = serde_json::to_value(self)?;
+        // Keep diffs useful. Defaults are frozen per format version.
+        let defaults = serde_json::to_value(Entity::default())?;
+        for item in v["entities"].as_array_mut().unwrap() {
+            item.as_object_mut().unwrap().retain(|k, v| defaults.get(k) != Some(v));
+        }
+        let mut bytes = serde_json::to_vec_pretty(&v)?;
+        bytes.push(b'\n');
+        Ok(bytes)
+    }
+    pub fn save(&self, path: &Path) -> Result<()> {
+        atomic_write(path, &self.encode()?)
+    }
+}
+
+/// Store adjacent to the destination, flush, then replace in a single filesystem operation.
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    if let Some(p) = path.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut f = std::fs::OpenOptions::new().create_new(true).write(true).open(&tmp)?;
+    let result = (|| -> Result<()> {
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result
+}
+
+/// Project references are relative and portable. Resolve links before reading.
+pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
+    let reference = Path::new(relative);
+    if relative.is_empty()
+        || relative.contains(['\\', ':'])
+        || reference.components().any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        bail!("Expected a project-relative path, got {relative:?}");
+    }
+    let root = root.canonicalize()?;
+    let path = root.join(reference).canonicalize().with_context(|| format!("Missing asset {relative}"))?;
+    ensure!(path.starts_with(&root), "Reference leaves project folder: {relative}");
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn round_trip_and_hierarchy() {
+        let mut s = Scene::default();
+        s.entities.push(Entity::new(2, "Child", Vec3::Y).with_mesh("sphere"));
+        s.entities.push(Entity::new(1, "Parent", Vec3::X));
+        s.reparent(2, 1).unwrap();
+        assert!(s.reparent(1, 2).is_err());
+        assert_eq!(s.poses()[&2].position(), Vec3::Y);
+        assert_eq!(Scene::decode(&s.encode().unwrap()).unwrap(), s);
+        s.entities[1].parent = 2;
+        assert!(s.validate().is_err());
+    }
+    #[test]
+    fn project_and_unproject() {
+        let camera = Camera::default();
+        let uv = Vec2::new(0.25, 0.7);
+        let p = camera.position + camera.ray(uv, 1.8) * 8.;
+        assert!(camera.project(p, 1.8).unwrap().distance(uv) < 0.0001);
+    }
+}

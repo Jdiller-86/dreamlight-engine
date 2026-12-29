@@ -1,0 +1,57 @@
+# Dreamlight Engine
+
+Dreamlight is an open 3D engine for building and playing detailed outdoor scenes. The editor, game player, scene compiler and camera tools share a native Rust and WGSL renderer. Projects work offline and keep their source assets beside readable scene files.
+
+![Canopy, rendered by Dreamlight. Three survey relays lead up a redwood trail to a cable car.](docs/canopy.png)
+
+[Download builds](https://github.com/Jdiller-86/dreamlight-engine/releases) · [First project](docs/guide.md) · [Rendering notes](docs/rendering.md) · [MIT license](LICENSE)
+
+## Play Canopy
+
+Bring three survey relays online to start the cable car. Follow the dirt trail uphill. Aim at each blue lens and press **E** when its prompt appears. Look behind you on the soft sections of the path to see your tracks.
+
+- For the standalone Windows build, extract the whole Canopy archive and start `Canopy.exe`. Keep the adjacent `Canopy.dlpak` with it.
+- For editing, extract the Studio archive to a writable folder, start `Dreamlight.exe` and press **F5**. **Esc** returns to the editor. The standalone player has a pause menu instead.
+- Move with **WASD**, look with the mouse, sprint with **Shift** and jump with **Space**. Press **R** to respawn, **F** to fly or walk, and **Enter** to skip the departure shot.
+
+## Inside Studio
+
+![Dreamlight Studio with the Canopy scene and biome authoring tools open](docs/studio.png)
+
+- **Make a landscape.** Sculpt or import a height field, draw a path, paint density, and combine slope, material, drainage and proximity masks. One layer can alter relief, surface weights and several populations of plants or debris. Save tree and litter recipes or promote a single scattered instance to an editable object.
+- **Inspect a surface.** Shift-click the viewport to read the actual material and terrain layers. Tune the physical scale and relief of scans, adjust how soil coats stones, and set the depth and sound of a footfall by material.
+- **Give the scene behavior.** Add collision, lights, emitters, spatial audio, animated glTF models, navigation agents and event rules. Extend individual entities with Rhai scripts. Play operates on a separate simulation copy.
+- **Record a take.** Press **F8**, walk the scene and press **Esc**. Edit the resulting camera path and timed foot contacts alongside object tracks. Render PNG frames with WAV audio or encode MP4 using FFmpeg.
+- **Find the cost.** Press **F2** for the profiler. Inspect pass timing and per-object geometry costs by detail level and shadow cascade. Build a player folder containing the scene and its reachable assets.
+
+## Build from source
+
+The reference build is Windows x64 with the MSVC toolchain. Install a current stable Rust toolchain and Visual Studio C++ Build Tools with a Windows SDK. Use a modern discrete GPU with current Vulkan or Direct3D 12 drivers. Both sample projects and their assets are in Git. Python, Blender and FFmpeg are optional.
+
+```powershell
+git clone https://github.com/Jdiller-86/dreamlight-engine.git
+cd dreamlight-engine
+cargo build --release --locked --bins
+.\target\release\dreamlight.exe check
+.\target\release\dreamlight-studio.exe
+```
+
+Use release builds for interactive work. To start at a lower rendering cost, pass `--quality Balanced` or `--quality Low` to the Studio executable. If a driver has trouble with Vulkan, start a fresh PowerShell session and set `$env:WGPU_BACKEND = "dx12"` before launching. Data files remain editable in [projects/Stillwater](projects/Stillwater). The second scene, `Stillwater.dream`, explores a wider river landscape.
+
+```powershell
+cargo test --release --locked
+# Additional rendering and editor tests require a graphics device
+cargo test --release --locked --tests -- --ignored --test-threads=1
+```
+
+## How the ground works
+
+![A low pass over layered soil, roots and loose debris on the Canopy trail](docs/trail.png)
+
+The trail uses material heights, a camera-adaptive mesh, drainage and physical scatter. A boot compresses the same surface the renderer uses for nearby vegetation and rocks. The cut and raised rim change the geometry while the material changes its color, normal and roughness. [Follow one patch of ground from the editor to the GPU](docs/rendering.md).
+
+## Scope and credits
+
+Dreamlight is an early independent engine. It targets small, authored desktop projects. It has no multiplayer replication, console backends, distributed asset farm or full rigid-body fracture system. Its visual target draws on public rendering and terrain research, including work by DICE. It has no affiliation with EA or DICE. No visual, feature or performance equivalence with Frostbite has been established.
+
+The code and original sample work are available under the [MIT license](LICENSE). Photogrammetry, materials, models and the HDR sky from [Poly Haven](https://polyhaven.com/license) are CC0. See the [asset inventory](projects/Stillwater/assets/sources.json) for the individual creators, source URLs and hashes. Canopy uses sound effects generated with OpenAI Sound. Fonts, icons and libraries retain their own licenses. [Third-party notices](tools/notices.py) are generated from the locked dependencies and included with binary distributions.

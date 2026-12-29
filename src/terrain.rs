@@ -1,0 +1,574 @@
+//! Deterministic terrain and ecological placement. All systems query the same triangle surface.
+pub mod calibration;
+mod drainage;
+pub mod pressure;
+use crate::scene::*;
+use anyhow::Result;
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4, Vec4Swizzles};
+use rayon::prelude::*;
+use std::{collections::HashMap, path::Path};
+
+pub fn hash(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846ca68b);
+    x ^ (x >> 16)
+}
+pub struct Rng(pub u32);
+impl Rng {
+    pub fn unit(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(0x9e3779b9);
+        (hash(self.0) >> 8) as f32 / 16777216.
+    }
+    pub fn range(&mut self, a: f32, b: f32) -> f32 {
+        a + (b - a) * self.unit()
+    }
+    pub fn circle(&mut self) -> Vec2 {
+        let (s, c) = self.range(0., std::f32::consts::TAU).sin_cos();
+        Vec2::new(s, c)
+    }
+    pub fn sphere(&mut self) -> Vec3 {
+        let y = self.range(-1., 1.);
+        let xy = self.circle() * (1. - y * y).sqrt();
+        Vec3::new(xy.x, y, xy.y)
+    }
+}
+pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+pub fn noise(p: Vec2, seed: u32) -> f32 {
+    let i = p.floor().as_ivec2().as_uvec2();
+    let t = p - p.floor();
+    let f = t * t * (3. - 2. * t);
+    let v = |x: u32, y: u32| {
+        let h =
+            i.x.wrapping_add(x).wrapping_mul(0x45d9f3b) ^ i.y.wrapping_add(y).wrapping_mul(0xcc9e2d51) ^ seed;
+        hash(h) as f32 / u32::MAX as f32
+    };
+    let a = v(0, 0) * (1. - f.x) + v(1, 0) * f.x;
+    let b = v(0, 1) * (1. - f.x) + v(1, 1) * f.x;
+    a * (1. - f.y) + b * f.y
+}
+fn fractal(mut p: Vec2, seed: u32, octaves: u32) -> f32 {
+    let mut sum = 0.;
+    let mut weight = 0.54;
+    for i in 0..octaves {
+        sum += (noise(p, seed.wrapping_add(i)) * 2. - 1.) * weight;
+        weight *= 0.50;
+        p = Vec2::new(p.x * 1.71 - p.y * 1.14, p.y * 1.71 + p.x * 1.14);
+    }
+    sum
+}
+pub fn river(z: f32) -> f32 {
+    1.3 + 2.65 * (z * 0.144 + 0.45).sin() + 0.82 * (z * 0.32 - 0.3).cos()
+}
+pub fn trail(z: f32) -> f32 {
+    river(z) - 4.65 - 0.82 * (z * 0.19 - 1.4).sin()
+}
+pub fn ridge_trail(z: f32) -> f32 {
+    0.8 + 2.22 * (z * 0.163 + 0.21).sin() + 0.53 * (z * 0.32 - 0.2).sin() - 0.032 * z
+}
+pub fn path_distance(t: &Terrain, p: Vec2) -> f32 {
+    let p = p * t.frequency;
+    match t.shape {
+        Landform::Ravine => (p.x - trail(p.y)).abs(),
+        Landform::Ridge => (p.x - ridge_trail(p.y)).abs(),
+        _ => f32::INFINITY,
+    }
+}
+fn generated_height(t: &Terrain, p: Vec2) -> f32 {
+    let p = p * t.frequency;
+    let a = t.amplitude;
+    let h = match t.shape {
+        Landform::Flat => 0.,
+        Landform::Hills => fractal(p * 0.035, t.seed, 6) * a,
+        Landform::Mountains => {
+            let ridges = 1. - fractal(p * 0.018, t.seed, 7).abs();
+            let island = smooth(0., t.size * 0.4, p.length());
+            a * (ridges * ridges * island + 0.16 * fractal(p * 0.033, t.seed, 4))
+        }
+        Landform::Ridge => {
+            // A traversable shelf runs along a ridge with a steep trough on its eastern side.
+            let d = -p.y;
+            let across = p.x - ridge_trail(p.y);
+            let edge = smooth(0.65, 2.1, across.abs());
+            let bed = 0.145 * d.clamp(-12., 18.) + 0.046 * d.min(24.) - 0.108 * p.x;
+            let shelf = 0.18 * edge - 0.18 * (1. - smooth(0., 1.4, across.abs()));
+            let bank = 0.83 * smooth(0.4, 5., -across) + 1.33 * smooth(1.9, 11., -across);
+            let cut = 3.85 * smooth(2., 13., across) + 4.05 * smooth(18., 40., d);
+            let ridge = smooth(20., 75., p.length());
+            let hills = (fractal(p * 0.042, t.seed, 6) + 0.36) * a * ridge;
+            let rock = fractal(p * 0.208, t.seed ^ 713, 5) * (0.3 + edge * 1.3);
+            let grit = fractal(p * 1.1, t.seed.wrapping_add(19), 4) * (0.105 + edge * 0.18);
+            let roots =
+                0.12 * (0.5 + 0.5 * (p.y * 3.07 - p.x * 1.4 + 4. * noise(p * 0.71, t.seed)).sin()).powi(4);
+            bed + shelf + bank - cut + hills + rock + grit + roots
+        }
+        Landform::Ravine => {
+            let side = (p.x - river(p.y)).abs();
+            let road = 1. - smooth(0.6, 1.5, (p.x - trail(p.y)).abs());
+            let rock = fractal(p * 0.13, t.seed, 5);
+            let bank = smooth(0.3, 3.9, side + rock * 0.65);
+            let hills = fractal(p * 0.035, t.seed, 6);
+            let rise = smooth(4., 35., side + 3. * hills) + smooth(30., 63., -p.y);
+            let bed = -0.88 + 1.76 * bank;
+            let relief = (0.64 + hills * 0.92).max(0.1) * rise * a;
+            bed + relief + rock * (0.7 - 0.53 * road) + fractal(p * 1.16, t.seed, 3) * 0.07 - 0.14 * road
+        }
+    };
+    h + t.base
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sample {
+    pub height: f32,
+    pub weights: Vec4,
+    pub excluded: f32,
+    pub tint: Vec3,
+    pub wetness: f32,
+}
+#[derive(Clone)]
+pub struct Field {
+    pub spec: Terrain,
+    pub cells: Vec<Sample>,
+    pub stride: usize,
+    pub step: f32,
+    pub masks: Vec<crate::ecology::Mask>,
+    pub anchors: Vec<crate::ecology::Stamp>,
+    pub(super) bare: Vec<Sample>,
+}
+impl Field {
+    pub fn load(t: &Terrain, root: &Path) -> Result<Self> {
+        Self::build(t, root, Vec::new())
+    }
+    pub fn build(t: &Terrain, root: &Path, anchors: Vec<crate::ecology::Stamp>) -> Result<Self> {
+        crate::ecology::validate(t)?;
+        let n = t.resolution as usize;
+        let stride = n + 1;
+        let step = t.size / n as f32;
+        let image = if t.heightmap.is_empty() {
+            None
+        } else {
+            let data = image::open(resolve(root, &t.heightmap)?)?.to_luma16();
+            Some(image::imageops::resize(
+                &data,
+                stride as u32,
+                stride as u32,
+                image::imageops::FilterType::Triangle,
+            ))
+        };
+        let mut cells = vec![Sample::default(); stride * stride];
+        cells.par_iter_mut().enumerate().for_each(|(i, v)| {
+            let x = i % stride;
+            let z = i / stride;
+            let p = Vec2::new(x as f32, z as f32) * step - Vec2::splat(t.size * 0.5);
+            v.tint = Vec3::ONE;
+            v.height = if let Some(ref data) = image {
+                t.base + t.amplitude * data.get_pixel(x as u32, z as u32)[0] as f32 / 65535.
+            } else {
+                generated_height(t, p)
+            };
+        });
+        let mut f = Self { spec: t.clone(), cells, stride, step, anchors, masks: vec![], bare: vec![] };
+        f.spec.strokes.clear();
+        f.relayer(0, n, 0, n);
+        for s in &t.strokes {
+            f.apply(s);
+        }
+        if !t.biomes.is_empty() {
+            f.bare = f.cells.clone();
+        }
+        f.compose();
+        Ok(f)
+    }
+    pub fn contains(&self, p: Vec2) -> bool {
+        p.abs().max_element() <= self.spec.size * 0.5
+    }
+    pub fn point(&self, x: usize, z: usize) -> Vec3 {
+        let origin = self.spec.size * 0.5;
+        Vec3::new(
+            x as f32 * self.step - origin,
+            self.cells[z * self.stride + x].height,
+            z as f32 * self.step - origin,
+        )
+    }
+    pub fn normal_at(&self, x: usize, z: usize) -> Vec3 {
+        let end = self.stride - 1;
+        let dx = self.point((x + 1).min(end), z) - self.point(x.saturating_sub(1), z);
+        let dz = self.point(x, (z + 1).min(end)) - self.point(x, z.saturating_sub(1));
+        dz.cross(dx).normalize_or_zero()
+    }
+    pub(crate) fn coord(&self, p: Vec2) -> Vec2 {
+        (p + Vec2::splat(self.spec.size * 0.5)) / self.step
+    }
+    pub(crate) fn triangle(&self, p: Vec2) -> (usize, usize, usize, f32, f32) {
+        let uv = self.coord(p).clamp(Vec2::ZERO, Vec2::splat((self.stride - 1) as f32));
+        let x = (uv.x as usize).min(self.stride - 2);
+        let z = (uv.y as usize).min(self.stride - 2);
+        let i = z * self.stride + x;
+        let f = uv - Vec2::new(x as f32, z as f32);
+        if f.x + f.y <= 1. {
+            (i, i + 1, i + self.stride, f.x, f.y)
+        } else {
+            (i + self.stride + 1, i + self.stride, i + 1, 1. - f.x, 1. - f.y)
+        }
+    }
+    pub fn sample(&self, p: Vec2) -> Sample {
+        let (a, b, c, fx, fz) = self.triangle(p);
+        let (a, b, c) = (self.cells[a], self.cells[b], self.cells[c]);
+        let w = 1. - fx - fz;
+        Sample {
+            height: a.height * w + b.height * fx + c.height * fz,
+            weights: a.weights * w + b.weights * fx + c.weights * fz,
+            excluded: a.excluded * w + b.excluded * fx + c.excluded * fz,
+            tint: a.tint * w + b.tint * fx + c.tint * fz,
+            wetness: a.wetness * w + b.wetness * fx + c.wetness * fz,
+        }
+    }
+    pub fn height(&self, p: Vec2) -> f32 {
+        self.sample(p).height
+    }
+    pub fn normal(&self, p: Vec2) -> Vec3 {
+        let e = self.step * 0.65;
+        Vec3::new(
+            self.height(p - Vec2::X * e) - self.height(p + Vec2::X * e),
+            2. * e,
+            self.height(p - Vec2::Y * e) - self.height(p + Vec2::Y * e),
+        )
+        .normalize()
+    }
+    fn natural_layers(&self, x: usize, z: usize) -> Vec4 {
+        let t = &self.spec;
+        let p = self.point(x, z);
+        let h = p.y - t.base;
+        let slope = 1. - self.normal_at(x, z).y;
+        let variation = noise(p.xz() * 0.68, t.seed) * 0.5 + noise(p.xz() * 0.18, t.seed) * 0.5;
+        let stone = smooth(0.085, 0.38, slope + variation * 0.084);
+        if t.shape == Landform::Ridge {
+            let path = 1. - smooth(0.46, 1.64, path_distance(t, p.xz()) + variation * 0.75 - 0.23);
+            let moss = smooth(0.32, 0.68, variation + 0.12 * noise(p.xz() * 4., t.seed));
+            return Vec4::X.lerp(Vec4::Z, moss * 0.94).lerp(Vec4::Y, path).lerp(Vec4::W, stone);
+        }
+        let path = if t.shape == Landform::Ravine {
+            1. - smooth(0.46, 1.32, (p.x - trail(p.z)).abs() + variation * 0.42 - 0.14)
+        } else {
+            0.
+        };
+        let mud = (smooth(0.44, 0.80, variation) * 0.50).max(path);
+        let shore =
+            if t.shape == Landform::Ravine { 1. - smooth(0.10, 0.56, h + variation * 0.28 - 0.16) } else { 0. };
+        Vec4::X.lerp(Vec4::Y, mud).lerp(Vec4::Z, shore).lerp(Vec4::W, stone)
+    }
+    fn relayer(&mut self, x0: usize, x1: usize, z0: usize, z1: usize) {
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                self.cells[z * self.stride + x].weights = self.natural_layers(x, z);
+            }
+        }
+    }
+    pub fn apply(&mut self, s: &Stroke) {
+        if self.bare.is_empty() {
+            self.stroke(s);
+            return;
+        }
+        self.cells.clone_from(&self.bare);
+        self.stroke(s);
+        self.bare.clone_from(&self.cells);
+        self.masks.clear();
+        self.compose();
+    }
+    pub(crate) fn recompose(&mut self, t: &Terrain, anchors: Vec<crate::ecology::Stamp>) {
+        if !self.bare.is_empty() {
+            self.cells.clone_from(&self.bare);
+        }
+        self.anchors = anchors;
+        self.masks.clear();
+        for s in &t.strokes[self.spec.strokes.len()..] {
+            self.stroke(s);
+        }
+        self.spec = t.clone();
+        if t.biomes.is_empty() {
+            self.bare.clear();
+        } else {
+            self.bare.clone_from(&self.cells);
+        }
+        self.compose();
+    }
+    fn stroke(&mut self, s: &Stroke) {
+        let extent = self.stride - 1;
+        let low = self.coord(s.center - Vec2::splat(s.radius)).floor().as_uvec2();
+        let high = self.coord(s.center + Vec2::splat(s.radius)).ceil().as_uvec2();
+        let (x0, z0, x1, z1) =
+            (low.x as usize, low.y as usize, (high.x as usize).min(extent), (high.y as usize).min(extent));
+        let mut changes = Vec::new();
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let i = z * self.stride + x;
+                let p = self.point(x, z).xz();
+                let weight =
+                    1. - smooth(s.hardness.clamp(0., 0.999), 1., p.distance(s.center) / s.radius.max(0.001));
+                if weight <= 0. {
+                    continue;
+                }
+                let strength = weight * s.amount;
+                let blend = strength.clamp(0., 1.);
+                let mut v = self.cells[i];
+                match s.tool {
+                    Brush::Raise => v.height += strength,
+                    Brush::Lower => v.height -= strength,
+                    Brush::Flatten => v.height += (s.height - v.height) * blend,
+                    Brush::Smooth => {
+                        let mut mean = 0.;
+                        let mut count = 0.;
+                        for j in z.saturating_sub(1)..=(z + 1).min(extent) {
+                            for k in x.saturating_sub(1)..=(x + 1).min(extent) {
+                                mean += self.cells[j * self.stride + k].height;
+                                count += 1.;
+                            }
+                        }
+                        v.height += (mean / count - v.height) * blend;
+                    }
+                    Brush::Paint => {
+                        let mut to = Vec4::ZERO;
+                        to[s.layer.min(3) as usize] = 1.;
+                        v.weights = v.weights.lerp(to, blend);
+                    }
+                    Brush::Erase => v.weights = v.weights.lerp(self.natural_layers(x, z), blend),
+                    Brush::Exclude => v.excluded += (1. - v.excluded) * blend,
+                    Brush::Restore => v.excluded *= 1. - blend,
+                }
+                changes.push((i, v));
+            }
+        }
+        for (i, v) in changes {
+            self.cells[i] = v;
+        }
+        self.spec.strokes.push(s.clone());
+    }
+    pub fn raycast(&self, origin: Vec3, direction: Vec3, limit: f32) -> Option<Vec3> {
+        let mut d = 0.;
+        let step = (self.step * 0.5).clamp(0.055, 1.5);
+        while d < limit {
+            let p = origin + direction * d;
+            if self.contains(p.xz()) && self.height(p.xz()) >= p.y {
+                let (mut lo, mut hi) = (d - step, d);
+                for _ in 0..12 {
+                    let m = (lo + hi) * 0.5;
+                    let p = origin + direction * m;
+                    if self.height(p.xz()) < p.y {
+                        lo = m;
+                    } else {
+                        hi = m;
+                    }
+                }
+                return Some(origin + direction * hi);
+            }
+            d += step;
+        }
+        None
+    }
+    pub fn export_heightmap(&self, path: &Path) -> Result<(f32, f32)> {
+        let low = self.cells.iter().map(|c| c.height).fold(f32::INFINITY, f32::min);
+        let high = self.cells.iter().map(|c| c.height).fold(f32::NEG_INFINITY, f32::max);
+        let range = (high - low).max(0.0001);
+        let img = image::ImageBuffer::from_fn(self.stride as u32, self.stride as u32, |x, y| {
+            let h = self.cells[y as usize * self.stride + x as usize].height;
+            image::Luma([((h - low) / range * 65535.).round() as u16])
+        });
+        img.save(path)?;
+        Ok((low, range))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub site: Site,
+    pub model: Mat4,
+    pub tint: Vec3,
+    pub variant: u32,
+}
+pub fn scatter(s: &Scatter, model: Mat4, field: Option<&Field>) -> Vec<Placement> {
+    let mut out = Vec::with_capacity(s.count.min(65536) as usize);
+    let mut grid = HashMap::<(i32, i32), Vec<Vec2>>::new();
+    let cell = s.spacing.max(0.05);
+    let max_r = s.radius.max(s.inner);
+    let min_r = s.inner.min(s.radius);
+    let cos = s.slope.to_radians().cos();
+    let excluded = if s.excluded.is_empty() {
+        None
+    } else {
+        Some(s.excluded.iter().copied().collect::<std::collections::HashSet<Site>>())
+    };
+    let mut accepted = 0;
+    // A positive density switches to stable, jittered world cells. Hash the
+    // signed cell itself so resizing the footprint never moves a nearby tuft.
+    let cells = s.density > 0.;
+    let density_root = s.density.max(0.000001).sqrt();
+    let half = (max_r * density_root).ceil().min(593.) as i32;
+    let side = (half * 2) as u32;
+    let candidates = if cells { side * side } else { s.count.saturating_mul(10) };
+    for candidate in 0..candidates {
+        if !cells && accepted >= s.count {
+            break;
+        }
+        let key = if cells {
+            let x = (candidate % side) as i32 - half;
+            let z = (candidate / side) as i32 - half;
+            hash(x as u32).wrapping_mul(0x62b82175) ^ hash((z as u32) ^ 0xa813b417)
+        } else {
+            candidate.wrapping_mul(0x71c78153)
+        };
+        let mut rng = Rng(hash(s.seed ^ key));
+        let mut masked = false;
+        let mut suitability = 1.;
+        let mut ground = Vec3::ONE;
+        let offset = if cells {
+            let v = Vec2::new((candidate % side) as f32 + rng.unit(), (candidate / side) as f32 + rng.unit());
+            let q = (v - Vec2::splat(half as f32)) / density_root;
+            if q.length_squared() > max_r * max_r || q.length_squared() < min_r * min_r {
+                continue;
+            }
+            q
+        } else {
+            let d = rng.range(min_r * min_r, max_r * max_r).sqrt();
+            rng.circle() * d
+        };
+        let mut p = model.transform_point3(Vec3::new(offset.x, 0., offset.y));
+        let xy = p.xz();
+        let mut n = Vec3::Y;
+        if let Some(f) = field {
+            if !f.contains(xy) {
+                continue;
+            }
+            let sample = f.sample(xy);
+            if sample.height < s.elevation.x || sample.height > s.elevation.y {
+                continue;
+            }
+            masked = sample.excluded > rng.unit();
+            if s.biome != 0 {
+                if f.mask(s.biome).is_none() {
+                    return Vec::new();
+                }
+                let m = f.coverage(s.biome, xy);
+                suitability = if s.invert { 1. - m } else { m };
+                let coverage = (suitability * s.influence).clamp(0., 1.);
+                masked |= Rng(key ^ s.seed ^ 0xd148c9a1).unit() >= coverage;
+            }
+            ground = ground.lerp(sample.tint, s.ground_tint);
+            if path_distance(&f.spec, xy) < s.avoid_path {
+                continue;
+            }
+            p.y += sample.height;
+            n = f.normal(xy);
+            if n.y < cos {
+                continue;
+            }
+        }
+        if s.clumping > 0. && noise(xy * 0.27, s.seed) < s.clumping * (0.5 + rng.unit() * 0.45) {
+            continue;
+        }
+        if s.spacing > 0. {
+            let k = (xy / cell).floor().as_ivec2();
+            let mut close = false;
+            for x in -1..=1 {
+                for z in -1..=1 {
+                    if let Some(set) = grid.get(&(k.x + x, k.y + z)) {
+                        close |= set.iter().any(|q| xy.distance_squared(*q) < cell * cell);
+                    }
+                }
+            }
+            if close {
+                continue;
+            }
+            grid.entry((k.x, k.y)).or_default().push(xy);
+        }
+        accepted += 1;
+        if masked || (field.is_none() && s.biome != 0) {
+            continue;
+        }
+        // Omit after reserving the candidate and its spacing. Otherwise a
+        // removal would regenerate an unrelated replacement in another cell.
+        let site = Site {
+            seed: s.seed,
+            key: if cells {
+                let x = ((candidate % side) as i32 - half + 1024) as u32;
+                let z = ((candidate / side) as i32 - half + 1024) as u32;
+                0x80000000 | (x << 11) | z
+            } else {
+                candidate
+            },
+        };
+        if excluded.as_ref().is_some_and(|omit| omit.contains(&site)) {
+            continue;
+        }
+        p.y += s.offset;
+        let axis = Vec3::Y.lerp(n, s.align).normalize_or_zero();
+        // Consume the same random draw for every heading mode. Turning
+        // existing plants must not change their variety, size, or tint.
+        let turn = rng.unit();
+        let bearing = &s.bearing;
+        let yaw = if bearing.direction == Heading::Random {
+            turn * std::f32::consts::TAU
+        } else {
+            let down = match bearing.direction {
+                Heading::Contour | Heading::Downhill => field.map_or(Vec2::ZERO, |f| {
+                    let e = bearing.span;
+                    Vec2::new(
+                        f.height(xy - Vec2::X * e) - f.height(xy + Vec2::X * e),
+                        f.height(xy - Vec2::Y * e) - f.height(xy + Vec2::Y * e),
+                    )
+                }),
+                Heading::Radial => xy - model.w_axis.xz(),
+                _ => Vec2::X,
+            };
+            // The local growth axis is +X. A contour runs perpendicular
+            // to the downslope projection in the XZ plane.
+            let v = if down.length_squared() < 1.0e-10 { Vec2::X } else { down };
+            let angle = if bearing.direction == Heading::Contour { std::f32::consts::FRAC_PI_2 } else { 0. };
+            (-v.y).atan2(v.x) + angle + (bearing.yaw + (turn * 2. - 1.) * bearing.spread).to_radians()
+        };
+        let q = Quat::from_rotation_arc(Vec3::Y, axis) * Quat::from_rotation_y(yaw);
+        let scale = rng.range(s.scale.x, s.scale.y) * (1. - s.growth * (1. - suitability)).max(0.03);
+        let v = rng.range(-s.tint_variance, s.tint_variance);
+        let tint = Vec3::new(1. + v, 1. + v * 0.68, 1. + v * 0.47) * ground;
+        out.push(Placement {
+            site,
+            model: Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, p),
+            tint,
+            variant: (rng.unit() * s.variants as f32) as u32,
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn edit_history_and_collision_surface_agree() {
+        let mut f =
+            Field::load(&Terrain { size: 32., resolution: 32, ..Default::default() }, Path::new(".")).unwrap();
+        f.apply(&Stroke { amount: 2., ..Default::default() });
+        f.apply(&Stroke { tool: Brush::Paint, layer: 3, amount: 1., ..Default::default() });
+        let g = Field::load(&f.spec, Path::new(".")).unwrap();
+        assert_eq!(g.height(Vec2::ZERO), 2.);
+        assert_eq!(g.sample(Vec2::ZERO).weights, Vec4::W);
+        assert!((g.raycast(Vec3::Y * 10., -Vec3::Y, 12.).unwrap().y - 2.).abs() < 0.001);
+        let dir = Vec2::new(0.3, 0.3);
+        assert_eq!(g.height(dir), f.height(dir));
+    }
+    #[test]
+    fn reproducible_scatter_with_spacing() {
+        let s = Scatter { spacing: 1., ..Default::default() };
+        let a = scatter(&s, Mat4::IDENTITY, None);
+        assert_eq!(a, scatter(&s, Mat4::IDENTITY, None));
+        assert_eq!(a.len(), s.count as usize);
+        for (i, p) in a.iter().enumerate() {
+            for q in &a[..i] {
+                assert!(p.model.w_axis.distance(q.model.w_axis) >= 1.);
+            }
+        }
+    }
+}

@@ -1,0 +1,53 @@
+# From a trail mask to a frame
+
+Canopy is an authored scene. Its path, hero trees, instruments, cable route and camera moves establish the composition. Scans supply surface detail and species. Deterministic rules fill the ground between those landmarks. Open [the scene](../projects/Stillwater/Canopy.dream) to inspect the actual numbers or [the Rust recipe](../examples/ridge.rs) to see where the choices came from.
+
+## Working in metres
+
+The world uses Y up. Positions and lengths are in metres and editor angles are in degrees. A [field](../src/terrain.rs) stores terrain height, material weights, tint and masks on an XZ grid. Brushes, a heightmap or the procedural landform determine the base. [Biome masks](../src/ecology.rs) evaluate in stack order. A layer can filter elevation, slope, curvature, source material or a preceding mask. Corridors use path distance. Anchor masks follow selected scene entities.
+
+The [runoff pass](../src/terrain/drainage.rs) visits cells from high to low, distributes flow to lower neighbors by squared downhill grade and applies distance-based absorption. Closed pits receive water but cannot send it back uphill. The result is an art-directed deposition mask. A hydrodynamic simulation would also have to track water depth and velocity over time.
+
+A scatter population can use a fixed number of candidates or a density on jittered world cells. Each accepted site gets a stable identity, pose and scale. The renderer stores instance transforms in spatial groups. Editing a mask regenerates dependent placement. Moving the camera changes visibility and detail levels without reseeding the world. [Species](../src/geometry/redwood.rs) and [litter](../src/geometry/litter.rs) produce actual meshes, including multi-piece patches of needles, twig fragments, stones, cones and exposed roots.
+
+## From a scan to a surface
+
+The four material slots combine color, tangent normals, roughness, occlusion, metallic and height data. Color is interpreted in sRGB. Data channels stay linear. [Scan calibration](../src/terrain/calibration.rs) fits gradients of a height image to the paired normal field at the authored tile scale. This gives a starting amplitude in metres. Scans can disagree because of baked noise, filtering or missing high frequencies. Inspect the fit and adjust individual layers.
+
+[Adaptive terrain](../src/render/world/landscape.rs) splits the near surface into eight-cell tiles. Five refinement steps turn the 132 m by 512 cell Canopy surface into a finest grid spacing of about 8 mm. Only the close area reaches this spacing. Vertex collapse at shared borders and common world sampling keep adjacent grids connected. Each shadow cascade limits refinement to the footprint of its own texels.
+
+The [geometry shader](../shaders/geometry.wgsl) evaluates displacement and surface shading. Settled, draped and embedded geometry can follow the ground. A separate blend width carries the underlying material onto props at contact. It changes albedo, normal, roughness and occlusion while preserving picking. The **GroundBlend** diagnostic isolates this contribution. The controller collides with the physical terrain and colliders. Fine material relief and track details are visual.
+
+## One footfall
+
+1. A [grounded step or landing](../src/runtime/tracks.rs) produces a contact with position, direction, pressure and an imprint profile. Material weights tune the depth and clip choice. The recorder can retain the event on a [timeline](../src/runtime/take.rs).
+2. The [pressure rasterizer](../src/terrain/pressure.rs) only touches nearby texels. Pages cover one square metre at 256 samples per axis. Border samples agree in world space. A [sparse cache](../src/render/impressions.rs) updates changed pages and drops distant ones. The original marks remain available to reconstruct them.
+3. The shader displaces the soil, compresses the existing grain and changes the surface response. **Pressure** shows the pressure, depression and displaced rim. Scrubbing a take backward restores earlier ground states.
+
+## Light and motion
+
+The renderer uses a deferred material pass, direct sun, three cascaded shadow maps, local lights, image-based lighting and [atmospheric scattering](../shaders/lighting.wgsl). For indirect lighting the [baker](../src/render/volume.rs) renders six HDR faces per probe. Low-order directional coefficients store one diffuse bounce separately from sky visibility. Bakes are files referenced by the scene. Rebake after material, structure or lighting changes. Very narrow spaces can still exhibit light leaks.
+
+Temporal accumulation uses subpixel camera jitter, previous transforms and a history reset on cuts. A still defaults to 16 samples when temporal filtering is active. Movie export and interactive rendering advance time. Pass `--samples 1` to look at the first, unaccumulated frame. Do not estimate play speed from a still capture, which includes loading and image encoding.
+
+## Reproduce the measurements
+
+Run in the extracted Studio distribution. The CLI in a source build is `target/release/dreamlight.exe`.
+
+```powershell
+.\dreamlight-cli.exe bench --quality High --width 1920 --height 1080 --frames 360 --sequence 0 -o ridge.json
+.\dreamlight-cli.exe render --sequence 2 --time 7.75 --samples 1 --breakdown cost.json -o trail.png
+.\dreamlight-cli.exe render --sequence 2 --time 7.75 --inspect 0.5 0.5 -o inspection.png
+.\dreamlight-cli.exe bake --apply
+```
+
+The [benchmark](../src/benchmark.rs) warms eight frames, traverses one sequence and waits for the GPU on each frame. The reported wall time includes submission and synchronization. GPU counters measure individual passes where supported. This test excludes asset loading, physics, UI, audio, presentation and image readback. Record the device, driver, resolution, quality, scene revision, camera and frame count with any result. A 60 Hz frame has 16.67 ms for the complete game.
+
+## Research background
+
+- Johan Andersson's [Terrain Rendering in Frostbite](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/chapter5-andersson-terrain-rendering-in-frostbite.pdf#page=19) describes generating undergrowth from terrain material masks and jittered placements.
+- [Terrain in Battlefield 3](https://www.gamedevs.org/uploads/battlefield-3-terrain.pdf#page=20) shows the relationship between density, terrain data and placement. [Frostbite's procedural authoring presentation](https://gdcvault.com/play/1029086/) discusses coupled shape, material and placement layers.
+- [Brown and Hamilton's Battlefront presentation](https://media.gdcvault.com/gdc2016/Presentations/Brown_Kenneth_Hamilton_Andrew_PhotogrammetryStarWars.pdf#page=108) illustrates the blend of scans, hand work and world-space terrain projection at asset boundaries.
+- [Moving Frostbite to PBR](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/course-notes-moving-frostbite-to-pbr-v2.pdf#page=11) discusses material response, physical units and diffuse models. Studio exposes both Lambert and Burley diffuse shading for inspection.
+
+These are public design references. Dreamlight uses its own code, data formats and original scene. The references do not establish what percentage of any single image was generated procedurally.

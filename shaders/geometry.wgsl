@@ -1,0 +1,779 @@
+@group(1) @binding(0) var base_map:texture_2d_array<f32>;
+@group(1) @binding(1) var normal_map:texture_2d_array<f32>;
+@group(1) @binding(2) var surface_map:texture_2d_array<f32>;
+@group(1) @binding(3) var glow_map:texture_2d_array<f32>;
+@group(1) @binding(4) var tex_sampler:sampler;
+
+struct Input {
+    @location(0) p:vec3f,
+    @location(1) n:vec3f,
+    @location(2) tangent:vec4f,
+    @location(3) uv:vec2f,
+    @location(4) color:vec4f,
+    @location(5) bones:vec4u,
+    @location(6) weights:vec4f,
+    @builtin(instance_index) instance:u32,
+}
+struct Raster {
+    @builtin(position) pos:vec4f,
+    @location(0) world:vec3f,
+    @location(1) normal:vec3f,
+    @location(2) tangent:vec4f,
+    @location(3) uv:vec2f,
+    @location(4) color:vec4f,
+    @location(5) @interpolate(flat) index:u32,
+    @location(6) last:vec4f,
+    @location(7) local:vec3f,
+    @location(8) elevation:f32,
+}
+struct GroundPoint {
+    height:f32,
+    slope:u32,
+    weights:u32,
+    tint:u32,
+    overlay:f32,
+}
+@group(0) @binding(6) var<storage, read> land:array<GroundPoint>;
+struct GroundVertex {
+    world:vec3f,
+    normal:vec3f,
+    weights:vec4f,
+    tint:vec3f,
+    masks:vec2f,
+    surface:f32,
+    macro_height:f32,
+    compact:f32,
+}
+
+fn ground_uvw(p:vec2f)->vec2f {
+    let large=vec2f(noise(p*0.112),noise(p*0.121+77.));
+    let mid=vec2f(noise(p*0.73+2.3),noise(p*0.63+4.3));
+    return p+large*0.48+mid*0.095;
+}
+fn layer_weights(p:vec2f,weights:vec4f)->vec4f {
+    let a=noise(p*1.42+vec2f(5.,3.))-0.5;
+    let b=noise(p*4.71+vec2f(8.,7.))-0.5;
+    let c=noise(p*0.41-2.3)-0.5;
+    let breakup=vec4f(a-b*0.55,-a+b*0.16,c+b*0.51,b*0.54-c);
+    let w=max(vec4f(0.),weights+breakup*weights*(1.-weights)*1.94);
+    return w/max(0.0001,dot(w,vec4f(1.)));
+}
+// Let projecting stones and bark survive a transition while fines fill the
+// gaps. Absent layers have no contribution, even with extreme scan heights.
+fn strata(weights:vec4f,relief:vec4f,contrast:f32)->vec4f{
+    let level=weights+clamp(relief,vec4f(-0.47),vec4f(0.47))*1.52;
+    let peak=max(max(level.x,level.y),max(level.z,level.w));
+    let h=weights*max(vec4f(0.),level-(peak-mix(1.3,0.145,contrast)));
+    let w=mix(weights,h,contrast);
+    return w/max(dot(w,vec4f(1.)),0.00001);
+}
+@group(2) @binding(0) var soil_color:texture_2d_array<f32>;
+@group(2) @binding(1) var soil_normal:texture_2d_array<f32>;
+@group(2) @binding(2) var soil_maps:texture_2d_array<f32>;
+@group(0) @binding(7) var imprints:texture_2d_array<f32>;
+// 1 m per virtual tile, with a three-pixel gutter. The page table packs
+// four texture indices into each word and reserves zero for untouched soil.
+fn pressure_at(p:vec2f)->vec4f{
+    if frame.land.w<2u {return vec4f(0.);}
+    let offset=p-frame.eye.xz;
+    let d2=dot(offset,offset);
+    if d2>=49. {return vec4f(0.);}
+    let local=vec2i(floor(p))-bitcast<vec2i>(frame.land.yz);
+    if any(local<vec2i(0)) || any(local>=vec2i(16)){return vec4f(0.);}
+    let packed=frame.pages[local.y][local.x>>2u];
+    let index=(packed>>((u32(local.x)&3u)*8u))&255u;
+    if index==0u {return vec4f(0.);}
+    let uv=(fract(p)*256.+3.)/262.;
+    let stamp=textureSampleLevel(imprints,tex_sampler,uv,i32(index-1u),0.);
+    let decoded=(stamp.xyz*255.-128.)*(vec3f(0.044,3.,3.)/127.);
+    return vec4f(decoded,stamp.a)*(1.-smoothstep(30.,49.,d2));
+}
+
+// Compression affects both the shape of large grains and the unresolved
+// detail left in the relief map. The tread and its rim remain independent.
+fn compaction(p:vec4f)->f32{
+    return max(0.84*smoothstep(0.025,0.58,p.w),smoothstep(0.0007,0.012,-p.x));
+}
+
+// Analytic noise derivatives keep highlights stable on centimetre-scale banks.
+// The last two octaves use rotated axes, so the breakup does not reveal the grid.
+fn soil_gradient(p:vec2f)->vec3f {
+    let base=floor(p);
+    let f=fract(p);
+    let t=f*f*(3.-2.*f);
+    let dt=6.*f*(1.-f);
+    let a=hash12(base);
+    let b=hash12(base+vec2f(1.,0.));
+    let c=hash12(base+vec2f(0.,1.));
+    let d=hash12(base+vec2f(1.));
+    let x=mix(b-a,d-c,t.y);
+    let y=mix(c-a,d-b,t.x);
+    return vec3f(a+(b-a)*t.x+y*t.y-0.5,vec2f(x,y)*dt);
+}
+fn soil_form(p:vec2f,w:vec4f,o:Object)->vec3f {
+    let gain=dot(w,o.model[3]);
+    if gain==0. {return vec3f(0.);}
+    let scale=o.model[2].w;
+    let rotation=mat2x2f(0.802,0.597,-0.597,0.802);
+    let sample_pos=rotation*(p/scale);
+    let large=soil_gradient(sample_pos*vec2f(0.61,0.94));
+    let small=soil_gradient((p/scale)*1.87+39.);
+    let fine=soil_gradient(rotation*sample_pos*3.35-7.);
+    let height=large.x+small.x*0.395+fine.x*0.129;
+    let slope=transpose(rotation)*(large.yz*vec2f(0.61,0.94))+
+        small.yz*0.739+transpose(rotation*rotation)*fine.yz*0.432;
+    return vec3f(height,slope/scale)*gain;
+}
+// A bicubic Hermite patch through the corner heights and their measured
+// X/Z tangents. Zero mixed derivatives keep its four edges independently
+// reproducible. This avoids lighting a smooth slope over a triangular lip.
+fn derivative(p:GroundPoint)->vec2f{
+    let s=unpack2x16snorm(p.slope);
+    return -s*inverseSqrt(max(0.001,1.-dot(s,s)));
+}
+fn patch_hermite(f:vec2f,step:f32,a:GroundPoint,b:GroundPoint,c:GroundPoint,d:GroundPoint)->vec3f {
+    let t=f*f*(3.-2.*f);
+    let dt=6.*f*(1.-f);
+    let left=f*(1.-f)*(1.-f);
+    let right=f*f*(f-1.);
+    let dl=(1.-f)*(1.-3.*f);
+    let dr=f*(3.*f-2.);
+    let x=vec4f(1.-t.x,t.x,left.x,right.x);
+    let z=vec4f(1.-t.y,t.y,left.y,right.y);
+    let dx=vec4f(-dt.x,dt.x,dl.x,dr.x);
+    let dz=vec4f(-dt.y,dt.y,dl.y,dr.y);
+    let ga=step*derivative(a);
+    let gb=step*derivative(b);
+    let gc=step*derivative(c);
+    let gd=step*derivative(d);
+    // The local origin avoids amplification of a large world Y in the derivative.
+    let u=vec4f(0.,b.height-a.height,ga.x,gb.x);
+    let v=vec4f(c.height-a.height,d.height-a.height,gc.x,gd.x);
+    let y0=vec2f(ga.y,gb.y);
+    let y1=vec2f(gc.y,gd.y);
+    let rows=vec4f(dot(x,u),dot(x,v),dot(x.xy,y0),dot(x.xy,y1));
+    let gx=vec4f(dot(dx,u),dot(dx,v),dot(dx.xy,y0),dot(dx.xy,y1));
+    return vec3f(a.height+dot(rows,z),vec2f(dot(gx,z),dot(rows,dz))/step);
+}
+fn ground_at(cell:vec2f,o:Object,embedded:bool)->GroundVertex {
+    let step=o.model[0].z;
+    let size=o.model[0].w;
+    let lod=o.model[1];
+    let point=(cell-0.5*size)*step;
+    let dist=length(vec3f(point-frame.eye.xz,lod.w));
+    let ij=min(vec2u(cell),vec2u(u32(size)-1u));
+    let stride=u32(size)+1u;
+    let id=ij.x+ij.y*stride;
+    let f=cell-vec2f(ij);
+    // Use the same triangle diagonal as sculpt, ray picks and collision.
+    let back=f.x+f.y>1.;
+    let a=land[id+select(0u,stride+1u,back)];
+    let b=land[id+1u];
+    let c=land[id+stride];
+    let wc=select(f,1.-f.yx,back);
+    let wa=1.-wc.x-wc.y;
+    let h=dot(vec3f(a.height,b.height,c.height),vec3f(wa,wc));
+    let slope=unpack2x16snorm(a.slope)*wa+unpack2x16snorm(b.slope)*wc.x+unpack2x16snorm(c.slope)*wc.y;
+    var n=vec3f(slope.x,sqrt(max(0.,1.-dot(slope,slope))),slope.y);
+    let weights=unpack4x8unorm(a.weights)*wa+unpack4x8unorm(b.weights)*wc.x+unpack4x8unorm(c.weights)*wc.y;
+    let tint=unpack4x8unorm(a.tint)*wa+unpack4x8unorm(b.tint)*wc.x+unpack4x8unorm(c.tint)*wc.y;
+    let mask=dot(vec3f(a.overlay,b.overlay,c.overlay),vec3f(wa,wc));
+    var displaced=0.;
+    var form=0.;
+    if dist<lod.z {
+        let fade=1.-smoothstep(lod.z*0.61,lod.z,dist);
+        if !embedded {form=soil_form(point,weights,o).x*fade;}
+        if o.emission.x>0. {
+            let curved=patch_hermite(f,step,land[id],b,c,land[id+stride+1u]);
+            let delta=curved.x-h;
+            let limit=min(0.054,step*0.26);
+            let weight=fade*o.emission.x*inverseSqrt(1.+sq(delta/limit));
+            form+=delta*weight;
+            n=safe_unit(mix(n,safe_unit(vec3f(-curved.y,1.,-curved.z)),weight));
+        }
+    }
+    if !embedded && lod.z>0. && dist<lod.z && o.surface.y>0. {
+        let center=ground_uvw(point);
+        let w=layer_weights(point,weights);
+        // Sample only spatial frequencies supported by the local lattice.
+        // The filter and displacement fade depend on distance, never on tile.
+        let diameter=step*max(1./32.,0.46*dist/lod.z);
+        let mips=log2(max(vec4f(1.),diameter*f32(textureDimensions(soil_maps,0).x)/o.detail));
+        var relief=vec4f(0.);
+        for(var i=0;i<4;i++){
+            if w[i]>0.001 {
+                let h0=textureSampleLevel(soil_maps,tex_sampler,center/o.detail[i],i,mips[i]).a;
+                relief[i]=(h0-o.previous[0][i])*o.previous[1][i];
+            }
+        }
+        let blend=strata(w,relief,o.model[2].x);
+        displaced=o.surface.y*dot(blend,relief)*(1.-smoothstep(lod.z*0.57,lod.z,dist));
+    }
+    var pressed=0.;
+    if !embedded && frame.land.w==2u {
+        let imprint=pressure_at(point);
+        let load=compaction(imprint);
+        // Crush peaks. Filling a hollow may only consume part of the sink,
+        // so a boot never pushes a pre-existing depression up into a lump.
+        form+=imprint.x-max(form*load*0.64,min(0.,imprint.x*0.24));
+        displaced-=max(displaced*load*0.72,min(0.,imprint.x*0.34));
+        pressed=imprint.w;
+    }
+    return GroundVertex(vec3f(point.x,h+displaced+form,point.y),n,weights,tint.rgb*2.,vec2f(mask,tint.a),displaced,form,pressed);
+}
+
+// The second row of the deformation Jacobian. The X and Z rows are
+// identity, so one extra vec3 transforms the full shading basis.
+struct Deformed { world:vec3f,dy:vec3f }
+fn unchanged(p:vec3f)->Deformed{return Deformed(p,vec3f(0.,1.,0.));}
+fn warp_axis(v:vec3f,dy:vec3f)->vec3f{return vec3f(v.x,dot(v,dy),v.z);}
+fn ground_contact(p:vec3f,m:mat4x4f,o:Object)->Deformed{
+    let mode=(o.flags.w>>18u)&3u;
+    if mode==0u || frame.land.w==0u {return unchanged(p);}
+    let surface=objects[frame.land.x];
+    let grid=surface.model[0];
+    let anchor=m[3].xyz;
+    let cell=clamp(select(p.xz,anchor.xz,mode==1u)/grid.z+grid.w*0.5,vec2f(0.),vec2f(grid.w));
+    let g=ground_at(cell,surface,mode==3u);
+    if mode==1u {
+        let flatten=select(0.,max(0.,p.y-anchor.y)*0.78*g.compact,o.detail.z>0.);
+        return unchanged(p+vec3f(0.,g.surface+g.macro_height-flatten,0.));
+    }
+    let up=safe_unit(m[1].xyz);
+    let above=dot(p-anchor,up)*(1.-g.compact*0.63);
+    let slope=-g.normal.xz/max(0.13,g.normal.y);
+    let dy=up+vec3f(slope.x,0.,slope.y);
+    return Deformed(vec3f(p.x,g.world.y+above+o.detail.w,p.z),dy);
+}
+fn landscape_vertex(v:Input,o:Object)->GroundVertex {
+    if o.flags.z==0u {
+        return GroundVertex(v.p,v.n,v.color,vec3f(v.bones.xyz)/16384.,v.uv,0.,0.,0.);
+    }
+    let data=o.model[0];
+    let step=data.z;
+    let size=data.w;
+    let lod=o.model[1];
+    var cell=data.xy+v.p.xz*lod.x;
+    // A corner can sit two bands farther away than the nearest tile edge.
+    // Walk every coarser lattice that corner traverses. A shared position
+    // experiences the same collapses regardless of the tile's starting level.
+    var span=lod.x;
+    var threshold=lod.y;
+    for(var i=0;i<5;i++){
+        if span>=1. || threshold<=0. {break;}
+        let before=(cell-0.5*size)*step;
+        let radius=length(vec3f(before-frame.eye.xz,lod.w));
+        let morph=smoothstep(0.69*threshold,threshold,radius);
+        cell-=vec2f(vec2u(round(cell/span))&vec2u(1u))*(span*morph);
+        if radius<threshold {break;}
+        span*=2.;
+        threshold*=2.;
+    }
+    return ground_at(cell,o,false);
+}
+fn transform(v:Input,m:mat4x4f,bone:u32)->mat4x4f {
+    var model=m;
+    if bone!=0u && dot(v.weights,vec4f(1.))>0.001 {
+        let skin=joints[bone+v.bones.x]*v.weights.x+joints[bone+v.bones.y]*v.weights.y+
+                 joints[bone+v.bones.z]*v.weights.z+joints[bone+v.bones.w]*v.weights.w;
+        model=model*skin;
+    }
+    return model;
+}
+fn position(p:vec3f,m:mat4x4f,o:Object,t:f32)->Deformed {
+    var w=(m*vec4f(p,1.)).xyz;
+    if o.flags.y!=1u && o.detail.z>0. {
+        let gust=sin(w.x*0.8+t*2.4+w.z*0.31)+0.5*sin(w.z*1.54+t*3.8);
+        let strength=frame.weather.x*o.detail.z*gust*clamp(p.y,0.,1.)*0.16;
+        w+=vec3f(1.,-0.06,0.55)*strength;
+    }
+    if (o.flags.w&786432u)!=0u {return ground_contact(w,m,o);}
+    return unchanged(w);
+}
+@vertex fn geometry_vs(v:Input)->Raster {
+    let object_id=visible_indices[v.instance];
+    let o=objects[object_id];
+    if o.flags.y==1u {
+        let g=landscape_vertex(v,o);
+        let tangent=safe_unit(vec3f(1.,0.,0.)-g.normal*g.normal.x);
+        let current=vec4f(g.world,1.);
+        return Raster(frame.vp*current,g.world,g.normal,vec4f(tangent,-1.),g.masks,g.weights,object_id,frame.prev_vp*current,g.tint,g.surface);
+    }
+    let model=transform(v,o.model,o.flags.z);
+    let point=position(v.p,model,o,frame.eye.w);
+    let p=point.world;
+    var last=vec4f(0.,0.,0.,1.);
+    if frame.temporal.w>0. {
+        let prev=transform(v,o.previous,select(0u,u32(o.detail.w),o.flags.z!=0u));
+        last=frame.prev_vp*vec4f(position(v.p,prev,o,frame.prev_eye.w).world,1.);
+    }
+    let a=warp_axis(model[0].xyz,point.dy);
+    let b=warp_axis(model[1].xyz,point.dy);
+    let c=warp_axis(model[2].xyz,point.dy);
+    let normal=safe_unit(mat3x3f(cross(b,c),cross(c,a),cross(a,b))*v.n);
+    let t=safe_unit(mat3x3f(a,b,c)*v.tangent.xyz);
+    return Raster(frame.vp*vec4f(p,1.),p,normal,vec4f(t,v.tangent.w),v.uv,v.color,object_id,last,v.p,0.);
+}
+struct ShadowRaster {
+    @builtin(position) pos:vec4f,
+    @location(0) uv:vec2f,
+    @location(1) alpha:vec2f,
+}
+fn shadow_vertex(v:Input,cascade:u32)->ShadowRaster {
+    let object_id=visible_indices[v.instance];
+    let o=objects[object_id];
+    if o.flags.y==1u {
+        let terrain_vertex=landscape_vertex(v,o);
+        return ShadowRaster(frame.cascades[cascade]*vec4f(terrain_vertex.world,1.),vec2f(0.),vec2f(0.,1.));
+    }
+    let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w).world;
+    return ShadowRaster(frame.cascades[cascade]*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
+}
+@vertex fn sun0(v:Input)->ShadowRaster {return shadow_vertex(v,0u);}
+@vertex fn sun1(v:Input)->ShadowRaster {return shadow_vertex(v,1u);}
+@vertex fn sun2(v:Input)->ShadowRaster {return shadow_vertex(v,2u);}
+@fragment fn shadow_fs(v:ShadowRaster) {
+    let dx=dpdx(v.uv);
+    let dy=dpdy(v.uv);
+    if v.alpha.x>0. && textureSampleGrad(base_map,tex_sampler,v.uv,0,dx,dy).a*v.alpha.y<v.alpha.x {discard;}
+}
+struct Surface {
+    base:vec4f,
+    normal:vec3f,
+    arm:vec3f,
+    glow:vec3f,
+}
+fn sampled(uv:vec2f,i:i32)->Surface {
+    let dx=dpdx(uv);
+    let dy=dpdy(uv);
+    return Surface(textureSampleGrad(base_map,tex_sampler,uv,i,dx,dy),
+        textureSampleGrad(normal_map,tex_sampler,uv,i,dx,dy).xyz*2.-1.,
+        textureSampleGrad(surface_map,tex_sampler,uv,i,dx,dy).xyz,
+        textureSampleGrad(glow_map,tex_sampler,uv,i,dx,dy).xyz);
+}
+// Residual parallax. The mesh has already displaced the surface. Trace
+// only the remaining height, with a footprint independent of the ray hit.
+struct HeightField {
+    pair: vec2i,
+    mix1: f32,
+    neutral: vec2f,
+    amplitude: vec2f,
+    freq: vec2f,
+    gx: vec2f,
+    gy: vec2f,
+}
+fn local_h(h:HeightField,p:vec2f)->f32 {
+    let a=(textureSampleGrad(soil_maps,tex_sampler,p*h.freq.x,h.pair.x,h.gx*h.freq.x,h.gy*h.freq.x).a-h.neutral.x)*h.amplitude.x;
+    if h.mix1<0.018 {return a;}
+    let b=(textureSampleGrad(soil_maps,tex_sampler,p*h.freq.y,h.pair.y,h.gx*h.freq.y,h.gy*h.freq.y).a-h.neutral.y)*h.amplitude.y;
+    return mix(a,b,h.mix1);
+}
+fn soil_ray(h:HeightField,origin:vec2f,slope:vec2f,center:f32,span:f32)->vec3f{
+    let count=select(6,12,frame.counts.y>=2u);
+    let dh=span*2./f32(count);
+    var level=center+span;
+    var previous=1.;
+    for(var i=0;i<=count;i++){
+        let hit=origin+slope*(level-center);
+        let value=level-local_h(h,hit);
+        if value<=0. {
+            if i==0 {return vec3f(hit,level);}
+            let root=level+dh*clamp(-value/max(0.00001,previous-value),0.,1.);
+            return vec3f(origin+slope*(root-center),root);
+        }
+        previous=value;
+        level-=dh;
+    }
+    return vec3f(origin-slope*span,center-span);
+}
+// Short horizon test inside the sun shadow texel. Use increasing distances
+// so contact is resolved at millimetre scale near a lip.
+fn soil_shadow(h:HeightField,p:vec2f,base:f32,n:vec3f,span:f32)->f32{
+    let light=frame.sun.xyz;
+    let rise=dot(n,light)/max(n.y,0.31);
+    let step=max(0.0015,span*0.125);
+    var block=0.;
+    for(var j=1;j<=6;j++){
+        let a=f32(j);
+        let d=step*a*(0.62+a*0.25);
+        let wall=local_h(h,p+light.xz*d)-base-d*rise;
+        block=max(block,(wall-step*0.45)/d);
+    }
+    return smoothstep(0.,0.47,block);
+}
+// The residual normal captures fine cracks while a short height trace
+// gives the silhouette-facing side of a trunk parallax. Lichen follows
+// vertical channels and moss accumulates in sheltered folds at the base.
+fn volume_noise(p:vec3f)->f32{
+    let k=floor(p.z);
+    let f=fract(p.z);
+    let st=p.xy+vec2f(43.,17.)*k;
+    return mix(noise(st),noise(st+vec2f(43.,17.)),f*f*(3.-2.*f));
+}
+fn bark(v:Raster,uv:vec2f,moss_amount:f32)->Surface {
+    let n=safe_unit(v.normal);
+    let t=safe_unit(v.tangent.xyz-n*dot(n,v.tangent.xyz));
+    let b=cross(n,t)*v.tangent.w;
+    let eye=frame.eye.xyz-v.world;
+    let fade=1.-smoothstep(4.5,26.,length(eye));
+    let dx=dpdx(uv);
+    let dy=dpdy(uv);
+    var st=uv;
+    if fade>0.01 && frame.counts.y>0u {
+        let ray=vec2f(dot(eye,t),dot(eye,b))/max(0.27*length(eye),dot(n,eye));
+        let reach=0.019*fade*ray;
+        var last=0.81;
+        var diff=1.;
+        for(var i=0;i<=10;i++){
+            let a=0.81-f32(i)*0.063;
+            let d=a-textureSampleGrad(surface_map,tex_sampler,uv+reach*(a-0.5),0,dx,dy).a;
+            if d<=0. || i==10 {
+                st=uv+reach*(mix(last,a,clamp(diff/max(diff-d,0.0001),0.,1.))-0.5);
+                break;
+            }
+            diff=d;
+            last=a;
+        }
+    }
+    let props=textureSampleGrad(surface_map,tex_sampler,st,0,dx,dy);
+    let p=v.local;
+    // The orientation of the surface varies through an entire revolution.
+    // Sample in 3D to avoid a collapsed projection along tangent directions.
+    let shift=p+vec3f(p.y*0.134,-0.16*p.z,0.133*p.x);
+    let coarse=volume_noise(shift*vec3f(1.37,0.71,1.27));
+    let bark_ridge=noise(uv*vec2f(33.,4.));
+    let grain=volume_noise(shift*48.+0.5*coarse);
+    let freckle=volume_noise(shift*12.+grain*0.7);
+    let lichen=fade*smoothstep(0.65,0.84,coarse*0.25+freckle*0.42+grain*0.29+0.067*bark_ridge)*moss_amount;
+    let damp=1.-smoothstep(-0.21,2.35,p.y-coarse*0.88);
+    let bed=coarse*0.39+freckle*0.36+grain*0.25+0.15*n.y+0.21*(0.5-props.a);
+    let moss=damp*smoothstep(0.52,0.68,bed)*moss_amount;
+    let base=textureSampleGrad(base_map,tex_sampler,st,0,dx,dy);
+    let grain_tint=0.73+0.25*coarse+0.21*bark_ridge;
+    let grooves=0.69+0.51*props.a+0.1*props.r;
+    let deposit=mix(vec3f(0.026,0.037,0.012),vec3f(0.133,0.163,0.039),grain)*grooves;
+    var color=mix(base.rgb*grain_tint*grooves,deposit,moss*0.93);
+    color=mix(color,vec3f(0.27,0.32,0.22)*grooves,lichen*0.67);
+    var tn=textureSampleGrad(normal_map,tex_sampler,st,0,dx,dy).xyz*2.-1.;
+    // Finer, independently scaled bark fibers keep local relief where the
+    // fluted base stretches the scan. Filter them out before they alias.
+    let scale=vec2f(4.,2.);
+    let fine=fade*(1.-smoothstep(0.004,0.019,max(length(dx),length(dy))));
+    if fine>0. {
+        let fb=st*scale+vec2f(0.374,0.794);
+        let fibers=textureSampleGrad(normal_map,tex_sampler,fb,0,dx*scale,dy*scale).xyz*2.-1.;
+        let fur=soil_gradient(st*vec2f(117.,9.)+bark_ridge*1.42);
+        let dotting=soil_gradient(st*vec2f(184.,226.)+grain*0.35);
+        let tuft=mix(vec2f(-fur.y,fur.z*0.22)*0.202,-dotting.yz*0.293,moss);
+        tn=safe_unit(tn+vec3f(fibers.xy*0.69+tuft,0.)*fine);
+        color*=1.+(fur.x*0.19+dotting.x*0.31)*fine;
+    }
+    return Surface(vec4f(color,base.a),tn,vec3f(props.r,mix(props.g,0.95,moss),props.b),vec3f(0.));
+}
+fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
+    let p=v.world.xz;
+    let src=ground_uvw(p);
+    let gx=dpdx(src);
+    let gy=dpdy(src);
+    let weights=layer_weights(p,v.color);
+    let scales=o.detail;
+    let relief=o.surface.y*(1.-0.72*load);
+    let settings=o.model[2];
+    let neutral=o.previous[0];
+    let height_scale=o.previous[1];
+    let strength=o.previous[2];
+    let reflectance=o.previous[3];
+    let view=frame.eye.xyz-v.world;
+    let d=length(view);
+    let eye=view/d;
+    let n=safe_unit(v.normal-vec3f(form.y,0.,form.z)*v.normal.y);
+    let near=1.-smoothstep(5.,21.,d);
+    var first=0;
+    var second=1;
+    if weights[1]>weights[0] {first=1;second=0;}
+    for(var i=2;i<4;i++){
+        if weights[i]>weights[first] {second=first;first=i;}
+        else if weights[i]>weights[second] {second=i;}
+    }
+    var shadow=0.;
+    var origin=src;
+    if near>0. && relief>0. && frame.counts.y!=0u && frame.counts.w==0u {
+        let mix1=weights[second]/max(0.001,weights[first]+weights[second]);
+        let h=HeightField(vec2i(first,second),mix1,vec2f(neutral[first],neutral[second]),
+            vec2f(height_scale[first],height_scale[second])*relief,1./vec2f(scales[first],scales[second]),gx,gy);
+        let span=clamp(mix(h.amplitude.x,h.amplitude.y,mix1)*select(0.48,0.215,o.flags.z!=0u),0.00001,0.038);
+        let slope=eye.xz*n.y/max(0.22,dot(n,eye));
+        let fade=near*smoothstep(0.035,0.28,dot(n,eye));
+        let hit=soil_ray(h,src,slope*fade,v.elevation,span);
+        origin=hit.xy;
+        if settings.z>0. && frame.counts.y>=2u {
+            let contact=local_h(h,origin);
+            shadow=soil_shadow(h,origin,contact,n,span)*near*settings.z;
+        }
+    }
+    var heights=vec4f(0.);
+    var channels:array<vec3f,4>;
+    for(var i=0;i<4;i++){
+        if weights[i]>0.0001 {
+            let arm=textureSampleGrad(soil_maps,tex_sampler,origin/scales[i],i,gx/scales[i],gy/scales[i]);
+            heights[i]=(arm.w-neutral[i])*height_scale[i];
+            channels[i]=arm.rgb;
+        }
+    }
+    let blend=strata(weights,heights,settings.x);
+    var result=Surface(vec4f(0.),vec3f(0.),vec3f(0.),vec3f(-shadow,0.,0.));
+    for(var i=0;i<4;i++){
+        let uv=origin/scales[i];
+        let dx=gx/scales[i];
+        let dy=gy/scales[i];
+        if blend[i]>0.0001 {
+            let base=textureSampleGrad(soil_color,tex_sampler,uv,i,dx,dy);
+            let normal=textureSampleGrad(soil_normal,tex_sampler,uv,i,dx,dy).xyz*2.-1.;
+            let weight=blend[i];
+            result.base+=base*weight*vec4f(vec3f(reflectance[i]),1.);
+            result.normal+=vec3f(normal.xy*strength[i],max(0.08,normal.z))*weight;
+            result.arm+=channels[i]*weight;
+        }
+    }
+    // A +V step walks toward +Z. OpenGL normal maps use +Y toward
+    // the top of the source image, in the direction of decreasing V.
+    result.normal.y=-result.normal.y;
+    let footprint=max(length(gx),length(gy));
+    let fine=settings.y*(1.-smoothstep(0.002,0.013,footprint))*(1.-load*0.31);
+    if fine>0.001 {
+        let s=5.69/scales[first];
+        let uv=vec2f(-origin.y,origin.x)*s;
+        let dx=vec2f(-gx.y,gx.x)*s;
+        let dy=vec2f(-gy.y,gy.x)*s;
+        let tooth=textureSampleGrad(soil_normal,tex_sampler,uv,first,dx,dy).xy*2.-1.;
+        let grain=textureSampleGrad(soil_maps,tex_sampler,uv,first,dx,dy);
+        result.normal+=vec3f(-tooth.y,-tooth.x,0.)*fine;
+        let ripple=clamp(grain.a-neutral[first],-0.33,0.33);
+        result.base*=vec4f(vec3f(1.+fine*ripple*1.46),1.);
+        result.arm.g=clamp(result.arm.g+fine*(0.48*ripple-0.044),0.,1.);
+    }
+    let macro_tint=0.65+noise(p*0.166)*0.38+0.25*noise(p*0.77);
+    let stain=noise(p*5.49+0.45*noise(p*24.))-0.5;
+    let buildup=clamp(1.+form.x*7.+stain*settings.y*0.71,0.53,1.49);
+    result.base*=vec4f(v.local*macro_tint*buildup,1.);
+    return result;
+}
+// Organic fibers, stone mineral grain and leaf veins are evaluated only
+// on generated litter. World-space speckling prevents identical repeats.
+fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
+    var m=s;
+    let size=max(length(dpdx(v.world)),length(dpdy(v.world)));
+    let p=vec2f(v.world.x+0.281*v.world.y,v.world.z-0.723*v.world.y);
+    let far=1.-smoothstep(0.003,0.018,size);
+    let grain=(noise(p*651.)-0.5)*(1.-smoothstep(0.0008,0.005,size));
+    let chips=(noise(p*167.)-0.5)*far;
+    let vein=(noise(v.uv*vec2f(13.,57.)+noise(p*59.)*0.61)-0.5)*far;
+    let pores=noise(p*48.+noise(p*137.)*0.4)-0.5;
+    var cavity=1.;
+    var reflectance=s.base.rgb;
+    var normal=vec2f(grain,chips);
+    if layer==3u {
+        let crystal=smoothstep(0.21,0.49,pores*0.58+chips+grain*0.39);
+        let soil=vec3f(0.082,0.042,0.019);
+        reflectance=mix(reflectance,soil,0.34-0.2*pores);
+        reflectance=reflectance*(0.86+chips*0.65+grain*0.76+pores*0.68)+vec3f(0.027,0.019,0.012)*crystal;
+        cavity=mix(0.24,1.,smoothstep(-0.002,0.007,v.local.y));
+        m.arm.g*=0.92-0.19*crystal;
+    }else if layer==4u {
+        let uv=v.uv;
+        let x=abs(uv.x-0.5);
+        let filaments=abs(fract((uv.y-x*0.25)*9.4+x*x*1.9)-0.5);
+        let rib=(1.-smoothstep(0.012,0.073,filaments))*(1.-x)*far;
+        let fleck=smoothstep(0.28,0.45,chips+pores*0.64);
+        reflectance*=0.84+grain*0.75+pores*0.34+0.33*rib-0.48*fleck;
+        normal=vec2f(grain*0.5,0.28*rib+chips*0.66);
+        cavity=mix(0.56,1.,smoothstep(-0.001,0.011,v.local.y));
+    }else if layer==6u || layer==7u {
+        // Live roots have long undulating cracks across a rough protective
+        // outer layer. Traffic exposes a smoother, lighter wood on the crown.
+        let warp=soil_gradient(v.uv*vec2f(27.,9.)+4.);
+        let crooked=v.uv+vec2f(warp.x*0.008,pores*0.001);
+        let split=soil_gradient(crooked*vec2f(179.,19.));
+        let fiber=soil_gradient(crooked*vec2f(563.,63.)+3.45);
+        let cut=smoothstep(0.16,0.45,-split.x+0.37*fiber.x)*far;
+        let above=smoothstep(-0.012,0.022,v.local.y);
+        let worn=smoothstep(0.53,0.91,v.normal.y+0.62*warp.x+0.38*pores)*above;
+        let surface_noise=0.85+pores*0.68+chips*0.72+grain*0.64;
+        let bark=surface_noise*max(0.11,1.+far*(0.76*split.x+0.84*fiber.x)-0.67*cut);
+        let dry=reflectance*vec3f(1.37,1.32,1.28)+vec3f(0.009,0.006,0.003);
+        reflectance=mix(reflectance*bark,dry*bark,worn*0.66);
+        cavity=mix(0.38,1.,above)*(1.-0.37*cut);
+        normal=vec2f(-split.y-0.6*fiber.y,split.z*0.14+fiber.z*0.24)*far*0.71+vec2f(chips,grain)*0.84;
+        m.arm.g*=1.08-worn*0.17+chips*0.094;
+        if layer==7u{
+            let k=soil_gradient(v.uv*vec2f(49.,17.)+vec2f(0.18*warp.x,0.72*pores));
+            let moss=smoothstep(0.24,0.61,pores*0.66+k.x*0.59+chips*0.39+grain*0.4+0.16*warp.x);
+            let packed_soil=1.-smoothstep(0.007,0.043,v.local.y+0.022*pores+0.009*chips);
+            let earth=vec3f(0.061,0.027,0.014)*surface_noise*max(0.12,1.+1.04*chips+0.71*pores+grain);
+            reflectance=mix(reflectance,earth,0.55*packed_soil);
+            reflectance=mix(reflectance,vec3f(0.078,0.094,0.024)*(1.+grain+chips),moss*(0.71-0.38*worn));
+            normal+=vec2f(-k.y,k.z*0.5)*0.27+vec2f(chips,pores)*packed_soil;
+            m.arm.g=mix(m.arm.g,0.87,max(moss,packed_soil));
+        }
+    }else{
+        let striation=select(vein,chips,layer==1u||layer==5u);
+        let wood=1.+grain*0.81+chips*0.47+striation*0.84+pores*0.48;
+        let wear=smoothstep(0.06,0.48,pores+chips*0.35);
+        reflectance=mix(reflectance,vec3f(0.099,0.062,0.032),wear*0.35)*max(0.07,wood);
+        cavity=mix(0.41,1.,smoothstep(-0.003,0.005,v.local.y));
+        normal=vec2f(chips*0.57+grain*0.76,striation*1.16);
+    }
+    m.base=vec4f(max(reflectance,vec3f(0.003))*mix(cavity,1.,0.56),m.base.a);
+    m.normal=safe_unit(m.normal+vec3f(normal*0.65,0.));
+    m.arm.r*=cavity;
+    return m;
+}
+struct GBuffer {
+    @location(0) color:vec4f,
+    @location(1) normal:vec4f,
+    @location(2) light:vec4f,
+    @location(3) id:u32,
+    @location(4) motion:vec2f,
+}
+@fragment fn geometry_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {
+    let o=objects[v.index];
+    var s:Surface;
+    let is_land=o.flags.y==1u;
+    var substrate=o;
+    var point=v;
+    var coat=select(0.,1.,is_land);
+    let width=1.5*sq(f32(o.flags.w>>25u)/127.);
+    if !is_land && width>0. && frame.land.w!=0u {
+        substrate=objects[frame.land.x];
+        let grid=substrate.model[0];
+        let p=v.world;
+        let uv=p.xz/grid.z+grid.w*0.5;
+        let range=dot(p-frame.eye.xyz,p-frame.eye.xyz);
+        if range<784. && all(uv>=vec2f(0.)) && all(uv<=vec2f(grid.w)) {
+            // Coarse rejection avoids evaluating height layers on the crown
+            // or the high side of a boulder. All remaining work is local.
+            let cell=vec2u(round(uv));
+            let h=land[cell.x+cell.y*(u32(grid.w)+1u)].height;
+            if p.y-h<width+grid.z*1.25+0.16 {
+                let g=ground_at(uv,substrate,false);
+                let gap=(p.y-g.world.y)*max(0.23,g.normal.y);
+                // Break the boundary into fine deposits. The edge follows
+                // the same displaced surface, including compression and rims.
+                let q=p.xz+p.y*vec2f(0.43,-0.85);
+                let grit=noise(q*91.+2.7);
+                let deposit=0.46+0.46*noise(q*11.)+0.23*grit;
+                let line=gap/width/deposit;
+                let film=(1.-smoothstep(-0.035,1.,line));
+                coat=film*(1.-smoothstep(282.,784.,range));
+                if coat>0. {
+                    point.world=g.world;
+                    point.normal=g.normal;
+                    point.color=g.weights;
+                    point.local=g.tint;
+                    point.uv=g.masks;
+                    point.elevation=g.surface;
+                }
+            }
+        }
+    }
+    var form=vec3f(0.);
+    var ground:Surface;
+    var pressure=vec4f(0.);
+    if coat>0. {
+        if substrate.flags.z!=0u && substrate.model[1].z>0. {
+            let dist=length(vec3f(point.world.xz-frame.eye.xz,substrate.model[1].w));
+            form=soil_form(point.world.xz,point.color,substrate)*(1.-smoothstep(0.61*substrate.model[1].z,substrate.model[1].z,dist));
+        }
+        pressure=pressure_at(point.world.xz);
+        let compact=compaction(pressure);
+        form=form*(1.-0.64*compact)+pressure.xyz;
+        ground=terrain(point,substrate,form,compact);
+        if pressure.w>0. {
+            let k=pressure.w;
+            ground.base*=vec4f(mix(vec3f(1.),vec3f(0.51,0.48,0.43),k),1.);
+            ground.normal=safe_unit(vec3f(ground.normal.xy*(1.-0.462*compact),ground.normal.z));
+            ground.arm.g=mix(ground.arm.g,0.638,0.49*k);
+            ground.arm.r*=1.-0.165*k;
+        }
+    }
+    if is_land {
+        s=ground;
+    } else {
+        if (o.flags.w&512u)!=0u {
+            s=bark(v,v.uv*o.detail.xy,f32((o.flags.w>>10u)&255u)/255.);
+        }else{s=sampled(v.uv*o.detail.xy,0);}
+        let debris=(o.flags.w>>20u)&15u;
+        if debris==7u && (o.flags.w&(1u<<24u))!=0u {
+            // A scan provides reflectance. Keep the procedural colour
+            // variation and cavity tint relative to the underlying wood.
+            let color=v.color.rgb/vec3f(0.089,0.043,0.018);
+            s.base*=vec4f(mix(color,vec3f(luma(color)),0.51),1.);
+        }else{s.base*=v.color;}
+        if debris!=0u {s=litter_material(v,debris,s);}
+    }
+    let base=s.base*o.base;
+    var n=safe_unit(v.normal-vec3f(form.y,0.,form.z)*select(0.,v.normal.y,is_land));
+    if !front && o.emission.w<0.01 { n=-n; }
+    let t=safe_unit(v.tangent.xyz-n*dot(n,v.tangent.xyz));
+    let b=cross(n,t)*v.tangent.w;
+    let tn=vec3f(s.normal.xy*o.surface.z,s.normal.z);
+    n=safe_unit(mat3x3f(t,b,n)*tn);
+    let variance=max(0.,1.-length(s.normal))*0.36+max(dot(dpdx(n),dpdx(n)),dot(dpdy(n),dpdy(n)))*0.27;
+    var rough=clamp(sqrt(sq(s.arm.g*o.surface.x)+variance),0.045,1.);
+    var metal=select(clamp(s.arm.b*o.surface.y,0.,1.),0.,o.flags.y==1u);
+    var albedo=base.rgb;
+    // Local-space stains stay anchored on moving panels. Fade the finest pitting
+    // at distance instead of sampling frequencies above the pixel footprint.
+    let wear=f32((o.flags.w>>1u)&255u)/255.;
+    let footprint=max(length(dpdx(v.local)),length(dpdy(v.local)));
+    if wear>0. && o.emission.w==0. && luma(o.emission.rgb)<0.01 && rough>0.22 {
+        let p=v.local;
+        let q=vec2f(p.x-p.z*0.73,p.y+0.13*p.z);
+        let stain=noise(q*vec2f(29.,2.9)+3.1*noise(q*vec2f(6.8,0.53)));
+        let patches=noise(q*vec2f(5.2,5.7)+noise(q*35.)*0.35);
+        let grain=(noise(q*202.)-0.5)*(1.-smoothstep(0.0035,0.019,footprint));
+        let pin=(noise(q*81.)-0.5)*(1.-smoothstep(0.01,0.046,footprint));
+        let patina=smoothstep(0.44,0.84,0.36*stain+0.55*patches+0.17*pin+0.22*(1.-v.color.x));
+        let erosion=smoothstep(0.6,0.84,0.65*stain+0.25*patches+pin*0.31+grain*0.28);
+        let iron=mix(vec3f(0.19,0.071,0.022),vec3f(0.048,0.024,0.016),stain);
+        let color=mix(albedo*(1.04+0.15*grain+0.09*pin-0.55*patina),iron,erosion*0.75);
+        albedo=mix(albedo,color,wear);
+        rough=clamp(rough+wear*(0.09+patina*0.21+grain*0.085+erosion*0.123),0.05,1.);
+        n=safe_unit(n+wear*(t*grain+b*pin)*0.091);
+    }
+    if !is_land && coat>0. {
+        let up=safe_unit(point.normal-vec3f(form.y,0.,form.z)*point.normal.y);
+        let planar=safe_unit(vec3f(1.,0.,0.)-point.normal*point.normal.x);
+        let tangent=safe_unit(planar-up*dot(up,planar));
+        let north=cross(tangent,up);
+        let contact_normal=safe_unit(mat3x3f(tangent,north,up)*ground.normal);
+        n=safe_unit(mix(n,contact_normal,coat*0.89));
+        albedo=mix(albedo,ground.base.rgb*substrate.base.rgb,coat);
+        s.arm.r=mix(s.arm.r,ground.arm.r,coat);
+        rough=mix(rough,ground.arm.g,coat);
+        metal*=1.-coat;
+    }
+    let wet=clamp(frame.weather.y+point.uv.y*coat+frame.water.x*(1.-smoothstep(-0.05,0.22,v.world.y-frame.water.y)),0.,1.);
+    albedo*=1.-0.37*wet;
+    rough=mix(rough,min(rough,0.18),wet);
+    if frame.weather.w>0.001 {
+        let amount=smoothstep(0.44,0.86,n.y+0.22*noise(v.world.xz*2.))*frame.weather.w;
+        albedo=mix(albedo,vec3f(0.76,0.82,0.9),amount);
+        rough=mix(rough,0.7,amount);
+    }
+    let bits=(u32(clamp(o.emission.w,0.,1.)*127.)<<24u)|(o.flags.w<<31u);
+    if base.a<o.surface.w {discard;}
+    let old_uv=v.last.xy/max(v.last.w,0.0001)*vec2f(0.5,-0.5)+0.5;
+    let motion=v.pos.xy*frame.resolution.zw-frame.temporal.xy-old_uv;
+    var glow=select(o.emission.rgb*s.glow,s.glow,o.flags.y==1u);
+    if o.flags.y==1u && v.uv.x>=0. {
+        let amount=clamp(v.uv.x,0.,1.);
+        let ramp=mix(vec3f(0.007,0.025,0.054),vec3f(0.026,0.39,0.45),smoothstep(0.,0.5,amount));
+        glow=mix(ramp,vec3f(0.98,0.76,0.094),smoothstep(0.5,1.,amount));
+        albedo=vec3f(luma(albedo))*0.15;
+        rough=1.;
+    }
+    if frame.modes.x==14u {glow=vec3f(select(coat,0.,is_land),select(0.,1.,is_land),0.);}
+    if frame.modes.x==15u {glow=vec3f(pressure.w,max(0.,-pressure.x)*32.,max(0.,pressure.x)*150.);}
+    return GBuffer(vec4f(albedo,metal),vec4f(n,rough),vec4f(glow,s.arm.r),(v.index+1u)|bits,clamp(motion,vec2f(-2.),vec2f(2.)));
+}

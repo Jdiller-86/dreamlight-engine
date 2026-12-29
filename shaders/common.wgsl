@@ -1,0 +1,103 @@
+// Right-handed world in metres, +Y up, zero-to-one depth. Lighting is scene-linear.
+struct Frame {
+    vp: mat4x4f,
+    inv_vp: mat4x4f,
+    view: mat4x4f,
+    cascades: array<mat4x4f,3>,
+    eye: vec4f,          // world position, time
+    sun: vec4f,          // towards sun, irradiance
+    sun_color: vec4f,    // RGB, sky strength
+    sky: vec4f,          // cos rotation, sin rotation, brightness, max mip
+    ground: vec4f,       // RGB, fog height falloff
+    fog: vec4f,          // RGB, density
+    water: vec4f,        // enabled, height, ripples, reflection
+    water_color: vec4f,  // RGB, shaft intensity
+    weather: vec4f,      // wind, wetness, rain, snow
+    resolution: vec4f,   // dimensions, reciprocal dimensions
+    post: vec4f,         // exposure, saturation, contrast, temperature
+    effects: vec4f,      // bloom, AO, vignette, sharpness
+    lens: vec4f,         // focus, aperture, FXAA, near
+    modes: vec4u,        // debug view, diffuse, tone curve, selected id
+    splits: vec4f,       // cascade radii and inverse shadow size
+    counts: vec4u,       // local lights, quality, grid, reserved
+    sh: array<vec4f,9>,
+    prev_vp: mat4x4f,
+    prev_eye: vec4f,
+    temporal: vec4f,     // UV jitter, sequence number, accumulated sample count (-1 disables)
+    atmosphere: vec4f,     // clear distance, phase anisotropy, sun angular radius tangent, probe bias
+    gi_origin: vec4f,
+    gi_step: vec4f,
+    gi_dims: vec4u,
+    land: vec4u,
+    pages: array<vec4u,16>,
+
+}
+struct Object {
+    model: mat4x4f,
+    previous: mat4x4f,
+    base: vec4f,
+    emission: vec4f,
+    surface: vec4f,
+    detail: vec4f,
+    flags: vec4u,
+}
+struct Lamp {
+    position: vec4f,
+    color: vec4f,
+    direction: vec4f,
+}
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var<storage, read> objects: array<Object>;
+@group(0) @binding(2) var<storage, read> joints: array<mat4x4f>;
+@group(0) @binding(3) var<storage, read> lights: array<Lamp>;
+@group(0) @binding(4) var<storage, read> visible_indices: array<u32>;
+struct LightSample{
+    position: vec4f,
+    sh: array<vec4f,4>,
+    positive: vec4f,
+    negative: vec4f,
+}
+@group(0) @binding(5) var<storage, read> probes: array<LightSample>;
+
+// The G-buffer points to the exact drawn instance. Zero is reserved for
+// an empty pixel. Keep the upper byte for transmission and unlit flags.
+fn entity_at(bits:u32)->u32{
+    let entry=bits&0xffffffu;
+    if entry==0u{return 0u;}
+    return objects[entry-1u].flags.x;
+}
+const PI: f32 = 3.14159265359;
+const TAU: f32 = 6.28318530718;
+fn sq(x:f32)->f32 {return x*x;}
+fn pow5(x:f32)->f32 {let y=x*x;return y*y*x;}
+fn luma(v:vec3f)->f32 {return dot(v,vec3f(0.2126,0.7152,0.0722));}
+fn safe_unit(x:vec3f)->vec3f {return x*inverseSqrt(max(dot(x,x),1.e-12));}
+fn hash12(p:vec2f)->f32 {
+    var p3=fract(vec3f(p.xyx)*0.1031);
+    p3+=dot(p3,p3.yzx+33.33);
+    return fract((p3.x+p3.y)*p3.z);
+}
+fn noise(p:vec2f)->f32 {
+    let i=floor(p);
+    let a=fract(p);
+    let f=a*a*(3.-2.*a);
+    return mix(mix(hash12(i),hash12(i+vec2f(1,0)),f.x),
+               mix(hash12(i+vec2f(0,1)),hash12(i+vec2f(1,1)),f.x),f.y);
+}
+fn reconstruct(uv:vec2f,z:f32)->vec3f {
+    let p=frame.inv_vp*vec4f(uv*vec2f(2.,-2.)+vec2f(-1.,1.),z,1.);
+    return p.xyz/p.w;
+}
+fn projected(p:vec3f)->vec3f {
+    let clip=frame.vp*vec4f(p,1.);
+    let q=clip.xyz/clip.w;
+    return vec3f(q.xy*vec2f(0.5,-0.5)+0.5,q.z);
+}
+struct Screen {
+    @builtin(position) pixel:vec4f,
+    @location(0) uv:vec2f,
+}
+@vertex fn screen_vs(@builtin(vertex_index) i:u32)->Screen {
+    let uv=vec2f(f32((i<<1u)&2u),f32(i&2u));
+    return Screen(vec4f(uv*vec2f(2.,-2.)+vec2f(-1.,1.),0.,1.),uv);
+}

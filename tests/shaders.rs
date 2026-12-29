@@ -1,0 +1,36 @@
+use naga::valid::{Capabilities, ValidationFlags, Validator};
+fn validate(text: String) {
+    let module = naga::front::wgsl::parse_str(&text).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+    Validator::new(ValidationFlags::all(), Capabilities::empty())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+}
+#[test]
+fn inspection() {
+    validate(include_str!("../shaders/inspect.wgsl").to_owned());
+}
+#[test]
+fn mesh_stages() {
+    validate(format!(
+        "{}\n{}",
+        include_str!("../shaders/common.wgsl"),
+        include_str!("../shaders/geometry.wgsl")
+    ));
+}
+#[test]
+fn effects_stages() {
+    validate(format!(
+        "{}\n{}",
+        include_str!("../shaders/common.wgsl"),
+        include_str!("../shaders/effects.wgsl")
+    ));
+}
+#[test]
+fn screen_stages() {
+    validate(format!(
+        "{}\n{}\n{}",
+        include_str!("../shaders/common.wgsl"),
+        include_str!("../shaders/lighting.wgsl"),
+        include_str!("../shaders/post.wgsl")
+    ));
+}

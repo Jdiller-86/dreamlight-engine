@@ -1,0 +1,74 @@
+# A first project in Dreamlight Studio
+
+Open `Dreamlight.exe` in the Windows distribution. A source build uses `target/release/dreamlight-studio.exe`. **F1** shows controls. **Ctrl+P** searches commands. Start with **File → Save as** and choose an empty, writable folder to make an independent copy of Canopy. Saving a sibling scene in the same folder shares the assets.
+
+## Find your way
+
+Hold the right mouse button and use **WASD** to fly. **Q** and **E** move down and up while you hold it. The wheel adjusts flying speed. Click an object, press **F** to frame it, then hold **Alt** and drag with the left button to orbit. Use the middle button to pan. Press **F11** to expand the viewport, then **Esc** to restore the panels.
+
+Outside fly mode, **Q W E R** select, move, rotate and scale. Drag an axis or type a number into an inspector field. **Ctrl+D** duplicates the current object. **Ctrl+Z** and **Ctrl+Y** step through edits. **Ctrl+S** saves the scene or the active edited script.
+
+## Change the trail
+
+1. Press **B**. Select **Trail tread** in the lower drawer. Enable **Mask** in the inspector. Gold shows the highest coverage. Toggle **Bare ground** to read the edge without plants in front of it.
+2. In **Rules**, increase the second distance value by about 0.25 m. This widens the area available to the small populations in the center column. Look at the instance counts and the coverage map. The seed keeps the distribution repeatable.
+3. In **Surface**, check the material response and sculpt controls. Select **Paint** and drag on the scene to add density or hold **Ctrl** to subtract it locally. Use **Export 16-bit mask** to inspect the evaluated layer outside Studio. Turn off both previews when finished.
+4. Select **Seepage** to inspect how water arriving from higher terrain creates a mask. **Root skirts** uses proximity to marked objects. Earlier masks can feed later ones. Use the stack in dependency order.
+5. **Shift-click** a plant or stone to inspect the rendered pixel and its source. If the object is generated, the sampler offers extraction to an individually editable entity. Compare the terrain layer weights at the edge and center of the path.
+
+**T** selects terrain tools. Under **Sculpt**, choose the brush and radius before dragging. The heightmap selector accepts imported project images. Use **Materials** to change the four layer sources and their physical scales. Set up the surface before authoring final footprints. A steep change to the path can also affect walking clearance and object positions.
+
+Under **Tracks**, choose a sole or animal print. Click once, or drag with alternating feet enabled. Hold **Ctrl** to erase. In the viewport's **Lit** menu, **Pressure** shows the contact response and **GroundBlend** shows how nearby props meet the surface. Return to **Lit** to judge the result. After structural changes use **Lighting** to bake a new probe volume, then save the scene.
+
+## Give an object a job
+
+Open the **Crown survey** hierarchy or search for **Connect lower relay**. Inspect the relay's body and open **Logic**. Follow its interaction rules, target objects and goal action. **F5** enters the simulation. **P** pauses, **F10** advances one tick and **Esc** returns to editing. A launch begins from the player spawn. Move the player start under **Player & camera** to try another location.
+
+For your own project, **Ctrl+N** creates a scene with a cube. Import assets with **Ctrl+I**. Use glTF or GLB for models and keep external buffers and textures beside the source file. A script runs once per fixed tick on each object that owns it. In the **Script** drawer, try a rotating object with a message on interaction.
+
+```rhai
+ry += dt * 30.0;
+if interact {
+    message = "Beacon active";
+    signal = "beacon";
+}
+```
+
+Read `time`, `dt`, `score`, `player_x`, `player_y`, `player_z`, `hit` or `interact`. Write local position `x y z`, rotation `rx ry rz` in degrees, `visible`, `impulse_x`, `impulse_y`, `impulse_z`, `message` or `signal`. Keep per-object data in `state`. A rule can react to a named signal. The [script host](../src/script.rs) applies an operation budget and reports script failures. Use trusted projects and assets.
+
+## Capture a walk
+
+**F8** starts a recording. Walk a few metres, turn to look down and press **Esc**. A new take appears in **Sequencer**. Scrub the camera path to check that each contact appears on time. A take stores camera and footfall data. Arbitrary gameplay changes such as breaking objects require separate tracks to reproduce in a movie.
+
+The bundled sequences are indexed from zero in the CLI.
+
+| Index | Take | Useful for |
+| --- | --- | --- |
+| 0 | Ridge walk | Forest composition, canopy movement and far detail |
+| 1 | Departure | An animated cable car, sound cue and moving camera |
+| 2 | Forest floor | Fine relief, small plants and trail edges |
+| 3 | Boot tracks | Timed impressions from a recorded first-person walk |
+
+The following commands run in the extracted Studio folder. In a source checkout replace `.\dreamlight-cli.exe` with `.\target\release\dreamlight.exe`. An output folder without an MP4 extension stores numbered frames and audio. Encoding a movie requires `ffmpeg` on your path.
+
+```powershell
+.\dreamlight-cli.exe render --sequence 2 --time 7.75 --width 1920 --height 1080 -o trail.png
+.\dreamlight-cli.exe render --sequence 3 --time 8.7 --view Pressure -o contacts.png
+.\dreamlight-cli.exe record --sequence 1 --fps 60 -o departure.mp4
+.\dreamlight-cli.exe record --sequence 1 --fps 24 -o departure-frames
+```
+
+## Check and share a game
+
+In **Profiler → Objects**, select an expensive row to find its settings. The shadow columns show work on the current frame. A reused shadow map costs zero submissions that frame. Frame timing includes GPU counters on devices that expose timestamps.
+
+Choose **Build** and select a parent folder. Studio saves the scene, gathers reachable files, verifies the packed project and makes a new folder with a player, a matching `.dlpak` and license files. Copy the entire folder. Keep the executable and package stems identical. The player unpacks to a temporary directory while running. Plan for free space for the expanded content.
+
+```powershell
+.\dreamlight-cli.exe check projects/Stillwater/Canopy.dream
+.\dreamlight-cli.exe export projects/Stillwater/Canopy.dream -o MyBuild
+.\dreamlight-cli.exe check MyBuild/Game.dlpak
+.\MyBuild\Game.exe
+```
+
+Include the notices and rights for assets you add. Source builds can generate the dependency notices with `python tools/notices.py -o target/release/THIRD-PARTY.txt` before exporting. A project can be edited entirely offline after the tools and content are on disk.

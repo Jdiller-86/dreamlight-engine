@@ -1,0 +1,483 @@
+use anyhow::{Result, ensure};
+use clap::{Parser, Subcommand};
+use dreamlight::{
+    desktop::{self, SAMPLE, bundled},
+    editor::{Drawer, Editor, Selection, Tool, studio::Offscreen},
+    project::{self, root_of},
+    render::{Gpu, Options, Renderer},
+    scene::*,
+};
+use std::{path::PathBuf, time::Instant};
+
+#[derive(Parser)]
+#[command(version, about = "Dreamlight native 3D engine and editor")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+#[derive(Subcommand)]
+enum Command {
+    /// Launch the authoring environment.
+    Edit {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        #[arg(long)]
+        mute: bool,
+        #[arg(long, default_value_t = 0)]
+        smoke_frames: u64,
+    },
+    /// Run a scene or .dlpak directly in the standalone player.
+    Play {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        #[arg(long)]
+        mute: bool,
+        #[arg(long, default_value_t = 0)]
+        smoke_frames: u64,
+    },
+    /// Capture the native editor or gameplay HUD in a reproducible headless session.
+    Snapshot {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(short, long, default_value = "artifacts/studio.png")]
+        output: PathBuf,
+        #[arg(long, default_value_t = 1600)]
+        width: u32,
+        #[arg(long, default_value_t = 960)]
+        height: u32,
+        #[arg(long, default_value_t = 20)]
+        frames: usize,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        #[arg(long, default_value = "Assets")]
+        panel: String,
+        #[arg(long)]
+        play: bool,
+        #[arg(long)]
+        terrain: bool,
+        #[arg(long)]
+        tracks: bool,
+        #[arg(long)]
+        probes: bool,
+        #[arg(long)]
+        mask: Option<u32>,
+        #[arg(long)]
+        bare: bool,
+        #[arg(long)]
+        select: Option<u32>,
+        #[arg(long, num_args = 2)]
+        probe: Vec<f32>,
+        #[arg(long)]
+        sequence: Option<usize>,
+        #[arg(long, default_value_t = 0.)]
+        time: f32,
+        #[arg(long)]
+        movie: bool,
+    },
+    /// Compress the assets reachable from this scene.
+    Pack {
+        scene: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Build a self-contained game in a new folder.
+    Export {
+        scene: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Render a scene through the same GPU path as the editor.
+    Render {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(short, long, default_value = "artifacts/frame.png")]
+        output: PathBuf,
+        #[arg(long, default_value_t = 1600)]
+        width: u32,
+        #[arg(long, default_value_t = 900)]
+        height: u32,
+        #[arg(long, default_value_t = 1.2)]
+        time: f32,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        #[arg(long, default_value = "Lit")]
+        view: String,
+        #[arg(long)]
+        diffuse: Option<String>,
+        /// Write triangle counts by object, LOD and cascade to a JSON file.
+        #[arg(long)]
+        breakdown: Option<PathBuf>,
+        /// Print the material, object, world position and underlying layers at normalized x,y.
+        #[arg(long,num_args=2,action=clap::ArgAction::Append)]
+        inspect: Vec<f32>,
+        /// Temporal samples at the requested time. Use one to inspect the first unaccumulated frame.
+        #[arg(long,value_parser=clap::value_parser!(u32).range(1..=64))]
+        samples: Option<u32>,
+        #[arg(long)]
+        sequence: Option<usize>,
+    },
+    /// Export a sequence to MP4 via FFmpeg, or to a new folder as PNG + WAV.
+    Record {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(short, long, default_value = "artifacts/movie.mp4")]
+        output: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        sequence: usize,
+        #[arg(long, default_value_t = 1920)]
+        width: u32,
+        #[arg(long, default_value_t = 1080)]
+        height: u32,
+        #[arg(long, default_value_t = 60)]
+        fps: u32,
+        #[arg(long, default_value_t = 0.)]
+        start: f32,
+        #[arg(long)]
+        end: Option<f32>,
+        #[arg(long, default_value_t = 1)]
+        samples: u32,
+        #[arg(long, default_value_t = 16)]
+        crf: u32,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        #[arg(long)]
+        mute: bool,
+    },
+    /// Measure a warmed-up, GPU-synchronized render loop and output JSON.
+    Bench {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(long, default_value_t = 1920)]
+        width: u32,
+        #[arg(long, default_value_t = 1080)]
+        height: u32,
+        #[arg(long, default_value_t = 120)]
+        frames: usize,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        #[arg(long)]
+        sequence: Option<usize>,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Bake directional sky visibility and one diffuse light bounce.
+    Bake {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        /// Write the resulting lighting reference to the scene.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Test sampled track bounds against authored and generated geometry.
+    Clearance {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        sequence: usize,
+        #[arg(long, default_value_t = 0)]
+        track: usize,
+        #[arg(long, default_value_t = 120)]
+        samples: usize,
+        #[arg(long, default_value_t = 0.)]
+        padding: f32,
+        #[arg(long)]
+        fail_on_contact: bool,
+    },
+    /// Check a scene document and its references.
+    Check {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+    },
+}
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Some(Command::Edit { scene, quality, mute, smoke_frames }) => {
+            desktop::launch(Some(scene), false, serde_json::from_value(quality.into())?, smoke_frames, mute)?
+        }
+        Some(Command::Play { scene, quality, mute, smoke_frames }) => {
+            desktop::launch(Some(scene), true, serde_json::from_value(quality.into())?, smoke_frames, mute)?
+        }
+        Some(Command::Pack { scene, output }) => {
+            println!("Packed {} files into {}", project::pack(&scene, &output)?, output.display());
+        }
+        Some(Command::Export { scene, output }) => {
+            let exe = std::env::current_exe()?;
+            let gui =
+                root_of(&exe).join(if cfg!(windows) { "dreamlight-studio.exe" } else { "dreamlight-studio" });
+            let studio = root_of(&exe).join(if cfg!(windows) { "Dreamlight.exe" } else { "Dreamlight" });
+            let player = if gui.is_file() {
+                gui
+            } else if studio.is_file() {
+                studio
+            } else {
+                exe
+            };
+            let path = project::export(&scene, &output, &player)?;
+            println!("Built {}", path.display());
+        }
+        Some(Command::Snapshot {
+            scene,
+            output,
+            width,
+            height,
+            frames,
+            quality,
+            panel,
+            play,
+            terrain,
+            tracks,
+            probes,
+            mask,
+            bare,
+            select,
+            probe,
+            sequence,
+            time,
+            movie,
+        }) => {
+            let path = bundled(&scene);
+            let package = if project::ext(&path.to_string_lossy()) == "dlpak" {
+                Some(project::unpack(&path)?)
+            } else {
+                None
+            };
+            let scene = package.as_ref().map_or(path, |m| m.path.clone());
+            let world = Scene::load(&scene)?;
+            let mut e = Editor::new(scene, world, play);
+            e.options.quality = serde_json::from_value(quality.into())?;
+            e.drawer = match panel.to_ascii_lowercase().as_str() {
+                "assets" => Drawer::Assets,
+                "biomes" => Drawer::Biomes,
+                "timeline" | "sequencer" => Drawer::Timeline,
+                "logic" => Drawer::Logic,
+                "mixer" | "audio" => Drawer::Mixer,
+                "profiler" | "objects" => Drawer::Profiler,
+                "console" => Drawer::Console,
+                "script" => Drawer::Script,
+                _ => anyhow::bail!("Unknown tools panel {panel}"),
+            };
+            if panel.eq_ignore_ascii_case("objects") {
+                e.geometry_costs = true;
+            }
+            if e.drawer == Drawer::Biomes {
+                e.show_biomes(0);
+            }
+            if let Some(id) = mask {
+                e.preview_biome(id, bare);
+            }
+            if terrain {
+                e.selection = Selection::Terrain;
+                e.tool = Tool::Sculpt;
+            }
+            if tracks {
+                e.show_tracks();
+            }
+            if probes {
+                e.selection = Selection::Lighting;
+                e.show_probes = true;
+            }
+            if let Some(id) = select {
+                ensure!(e.scene.get(id).is_some(), "No object #{id}");
+                e.selection = Selection::Object(id);
+            }
+            if let Some(index) = sequence {
+                e.seek(index, time)?;
+            }
+            if movie {
+                e.show_recording();
+            }
+            let mut app = Offscreen::new(e, [width, height])?;
+            app.run(frames.max(1))?;
+            if probe.len() == 2 {
+                app.studio.editor.sample_surface(&app.studio.renderer, glam::Vec2::from_slice(&probe))?;
+                app.run(16)?;
+            }
+            app.save(&output)?;
+            println!(
+                "{}   {:?}   {} visible instances",
+                output.display(),
+                app.studio.editor.viewport,
+                app.studio.renderer.stats.visible
+            );
+        }
+        Some(Command::Render {
+            scene,
+            output,
+            width,
+            height,
+            time,
+            quality,
+            view,
+            diffuse,
+            breakdown,
+            sequence,
+            samples,
+            inspect,
+        }) => {
+            let scene = bundled(&scene);
+            let mut world = Scene::load(&scene)?;
+            let root = root_of(&scene);
+            let quality: Quality = serde_json::from_value(quality.into())?;
+            let view: ViewMode = serde_json::from_value(view.into())?;
+            if let Some(name) = diffuse {
+                world.post.diffuse = serde_json::from_value(name.into())?;
+            }
+            if let Some(i) = sequence {
+                let seq = world.sequences.get(i).ok_or_else(|| anyhow::anyhow!("Missing sequence {i}"))?;
+                seq.apply(time, &mut world.camera, &mut world.entities);
+                seq.seek_contacts(time, world.impressions.len(), &mut world.impressions);
+            }
+            ensure!(width > 0 && height > 0 && width <= 8192 && height <= 8192, "Invalid resolution");
+            let gpu = Gpu::headless()?;
+            println!("{} / {:?}", gpu.info.name, gpu.info.backend);
+            let start = Instant::now();
+            let mut renderer = Renderer::new(gpu, root, [width, height], quality, &world.environment.sky)?;
+            let count =
+                samples.unwrap_or(if world.post.temporal && quality != Quality::Low && view == ViewMode::Lit {
+                    16
+                } else {
+                    1
+                });
+            if breakdown.is_some() {
+                renderer.geometry_costs = Some(Vec::new());
+            }
+            for sample in 0..count {
+                renderer.render(
+                    &world,
+                    &world.camera,
+                    &Options { time, view, quality, ..Default::default() },
+                )?;
+                if sample == 0
+                    && let Some(path) = &breakdown
+                {
+                    atomic_write(path, &serde_json::to_vec_pretty(&renderer.geometry_costs.take().unwrap())?)?;
+                }
+            }
+            renderer.gpu.wait()?;
+            let first_frame = start.elapsed();
+            renderer.save(&output)?;
+            for pair in inspect.as_chunks::<2>().0 {
+                let pixel = renderer.inspect(glam::Vec2::from_slice(pair))?;
+                let name = world
+                    .get(pixel.id)
+                    .map_or(if pixel.world.is_some() { "Terrain" } else { "Sky" }, |e| e.name.as_str());
+                println!("{}", serde_json::json!({"object":name,"uv":pair,"sample":pixel}));
+            }
+            println!(
+                "{}  {}×{}  cold capture ({count} samples) {:.3}s\n{:?}",
+                output.display(),
+                width,
+                height,
+                first_frame.as_secs_f32(),
+                renderer.stats
+            );
+        }
+        Some(Command::Record {
+            scene,
+            output,
+            sequence,
+            width,
+            height,
+            fps,
+            start,
+            end,
+            samples,
+            crf,
+            quality,
+            mute,
+        }) => {
+            use dreamlight::capture::{self, Settings};
+            let path = bundled(&scene);
+            let package = if project::ext(&path.to_string_lossy()) == "dlpak" {
+                Some(project::unpack(&path)?)
+            } else {
+                None
+            };
+            let path = package.as_ref().map_or(path, |m| m.path.clone());
+            let world = Scene::load(&path)?;
+            let settings = Settings {
+                output,
+                sequence,
+                size: [width, height],
+                fps,
+                start,
+                end,
+                samples,
+                crf,
+                audio: !mute,
+                quality: serde_json::from_value(quality.into())?,
+            };
+            let count = settings.frames(&world)?;
+            println!(
+                "Recording {} at {width}x{height}, {count} frames at {fps} fps",
+                world.sequences[sequence].name
+            );
+            let clock = Instant::now();
+            capture::record(&world, root_of(&path), &settings, &Default::default())?;
+            println!("Saved {} in {:.2}s", settings.output.display(), clock.elapsed().as_secs_f32());
+        }
+        Some(Command::Bench { scene, width, height, frames, quality, sequence, output }) => {
+            let quality = serde_json::from_value(quality.into())?;
+            let value =
+                dreamlight::benchmark::run(&bundled(&scene), [width, height], quality, frames, sequence)?;
+            let text = serde_json::to_string_pretty(&value)?;
+            println!("{text}");
+            if let Some(path) = output {
+                atomic_write(&path, text.as_bytes())?;
+            }
+        }
+        Some(Command::Bake { scene, apply }) => {
+            use dreamlight::render::volume;
+            let path = bundled(&scene);
+            let root = root_of(&path);
+            let mut world = Scene::load(&path)?;
+            let start = Instant::now();
+            let count = world.illumination.grid.count();
+            println!("Baking {} light probes ({} HDR faces)", count, count * 6);
+            let data = volume::bake(&world, root, &volume::Progress::default())?;
+            let file = data.save(root)?;
+            println!("{}   {:.2}s", file, start.elapsed().as_secs_f32());
+            if apply {
+                world.illumination.file = file;
+                world.illumination.enabled = true;
+                world.save(&path)?;
+            }
+        }
+        Some(Command::Clearance { scene, sequence, track, samples, padding, fail_on_contact }) => {
+            let path = bundled(&scene);
+            let world = Scene::load(&path)?;
+            let mut renderer = Renderer::new(
+                Gpu::headless()?,
+                root_of(&path),
+                [16, 16],
+                Quality::Low,
+                &world.environment.sky,
+            )?;
+            renderer.prepare(&world)?;
+            let hits =
+                dreamlight::clearance::check(&world, &renderer.resources, sequence, track, samples, padding)?;
+            println!("{}", serde_json::to_string_pretty(&hits)?);
+            ensure!(!fail_on_contact || hits.is_empty(), "Found {} obstructions", hits.len());
+        }
+        Some(Command::Check { scene }) => {
+            let entry = bundled(&scene);
+            let mounted = if project::ext(&entry.to_string_lossy()) == "dlpak" {
+                Some(project::unpack(&entry)?)
+            } else {
+                None
+            };
+            let path = mounted.as_ref().map_or(entry, |p| p.path.clone());
+            let world = Scene::load(&path)?;
+            let deps = project::Dependencies::gather(&path)?;
+            println!("{}  {} entities, {} reachable files", world.name, world.entities.len(), deps.files.len());
+            ensure!(deps.warnings.is_empty(), "{}", deps.warnings.join("\n"));
+        }
+        None => desktop::launch(None, false, Quality::High, 0, false)?,
+    }
+    Ok(())
+}

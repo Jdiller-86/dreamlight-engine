@@ -1,0 +1,1250 @@
+{
+  "camera": {
+    "far": 900.0,
+    "fov": 57.0,
+    "near": 0.05999999865889549,
+    "pitch": -2.179154396057129,
+    "position": [
+      -1.2999999523162842,
+      2.0399999618530273,
+      12.850000381469727
+    ],
+    "yaw": 4.05233097076416
+  },
+  "entities": [
+    {
+      "id": 1,
+      "name": "Forest"
+    },
+    {
+      "id": 2,
+      "name": "Banks & outcrops"
+    },
+    {
+      "id": 3,
+      "name": "Ground cover"
+    },
+    {
+      "id": 4,
+      "name": "Survey camp"
+    },
+    {
+      "id": 5,
+      "name": "Atmosphere"
+    },
+    {
+      "id": 10,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "conifer",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.8600000143051147,
+            0.9200000166893005,
+            0.8299999833106995
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Old growth",
+      "parent": 1,
+      "scatter": {
+        "align": 0.0,
+        "avoid_path": 2.299999952316284,
+        "clumping": 0.0,
+        "count": 241,
+        "distance": 136.0,
+        "elevation": [
+          0.5400000214576721,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": -0.09000000357627869,
+        "radius": 79.0,
+        "scale": [
+          0.41999998688697815,
+          1.1200000047683716
+        ],
+        "seed": 1661,
+        "slope": 41.0,
+        "spacing": 5.300000190734863,
+        "tint_variance": 0.10000000149011612,
+        "variants": 3
+      }
+    },
+    {
+      "id": 11,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "bush",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.9300000071525574,
+            1.1799999475479126,
+            0.7799999713897705
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Young firs",
+      "parent": 1,
+      "scatter": {
+        "align": 0.0,
+        "avoid_path": 1.649999976158142,
+        "clumping": 0.5199999809265137,
+        "count": 185,
+        "distance": 84.0,
+        "elevation": [
+          0.33000001311302185,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": -0.05000000074505806,
+        "radius": 57.0,
+        "scale": [
+          0.4099999964237213,
+          1.7400000095367432
+        ],
+        "seed": 1688,
+        "slope": 45.0,
+        "spacing": 1.399999976158142,
+        "tint_variance": 0.10000000149011612,
+        "variants": 3
+      }
+    },
+    {
+      "id": 12,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/dead_tree_trunk_02/dead_tree_trunk_02.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": 1.0,
+          "tint": [
+            0.7099999785423279,
+            0.7099999785423279,
+            0.7099999785423279
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Fallen logs",
+      "parent": 1,
+      "scatter": {
+        "align": 0.800000011920929,
+        "avoid_path": 2.0,
+        "clumping": 0.0,
+        "count": 18,
+        "distance": 65.0,
+        "elevation": [
+          0.47999998927116394,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": 0.09000000357627869,
+        "radius": 46.0,
+        "scale": [
+          0.5199999809265137,
+          1.2000000476837158
+        ],
+        "seed": 1715,
+        "slope": 45.0,
+        "spacing": 4.0,
+        "tint_variance": 0.10000000149011612,
+        "variants": 1
+      }
+    },
+    {
+      "id": 13,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/tree_stump_01/tree_stump_01.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.8100000023841858,
+            0.8199999928474426,
+            0.6499999761581421
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Stumps",
+      "parent": 1,
+      "scatter": {
+        "align": 0.3499999940395355,
+        "avoid_path": 1.4500000476837158,
+        "clumping": 0.0,
+        "count": 30,
+        "distance": 55.0,
+        "elevation": [
+          0.25,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": -0.07999999821186066,
+        "radius": 41.0,
+        "scale": [
+          0.44999998807907104,
+          1.25
+        ],
+        "seed": 1742,
+        "slope": 45.0,
+        "spacing": 0.0,
+        "tint_variance": 0.10000000149011612,
+        "variants": 1
+      }
+    },
+    {
+      "id": 14,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/pine_roots/pine_roots.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.7200000286102295,
+            0.7200000286102295,
+            0.7200000286102295
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Exposed roots",
+      "parent": 1,
+      "scatter": {
+        "align": 0.9300000071525574,
+        "avoid_path": 0.0,
+        "clumping": 0.0,
+        "count": 42,
+        "distance": 34.0,
+        "elevation": [
+          0.28999999165534973,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": -0.004999999888241291,
+        "radius": 28.0,
+        "scale": [
+          0.5400000214576721,
+          1.399999976158142
+        ],
+        "seed": 1769,
+        "slope": 45.0,
+        "spacing": 0.0,
+        "tint_variance": 0.10000000149011612,
+        "variants": 2
+      }
+    },
+    {
+      "id": 20,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/rock_moss_set_01/rock_moss_set_01.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.6200000047683716,
+            0.7799999713897705,
+            0.5199999809265137
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Lichen boulders",
+      "parent": 2,
+      "scatter": {
+        "align": 0.5699999928474426,
+        "avoid_path": 2.200000047683716,
+        "clumping": 0.0,
+        "count": 69,
+        "distance": 83.0,
+        "elevation": [
+          0.2199999988079071,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": -0.07000000029802322,
+        "radius": 48.0,
+        "scale": [
+          0.3400000035762787,
+          1.100000023841858
+        ],
+        "seed": 1931,
+        "slope": 45.0,
+        "spacing": 1.6799999475479126,
+        "tint_variance": 0.10000000149011612,
+        "variants": 6
+      }
+    },
+    {
+      "id": 21,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/rock_moss_set_01/rock_moss_set_01.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.7099999785423279,
+            0.7599999904632568,
+            0.6299999952316284
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "River stones",
+      "parent": 2,
+      "scatter": {
+        "align": 0.3499999940395355,
+        "avoid_path": 0.0,
+        "clumping": 0.0,
+        "count": 189,
+        "distance": 59.0,
+        "elevation": [
+          -0.5099999904632568,
+          0.3499999940395355
+        ],
+        "inner": 0.0,
+        "offset": -0.03500000014901161,
+        "radius": 44.0,
+        "scale": [
+          0.09000000357627869,
+          0.6800000071525574
+        ],
+        "seed": 1958,
+        "slope": 45.0,
+        "spacing": 0.0,
+        "tint_variance": 0.10000000149011612,
+        "variants": 6
+      }
+    },
+    {
+      "id": 22,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/rock_face_02/rock_face_02.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.46000000834465027,
+            0.47999998927116394,
+            0.38999998569488525
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Basalt walls",
+      "parent": 2,
+      "scatter": {
+        "align": 0.2800000011920929,
+        "avoid_path": 0.0,
+        "clumping": 0.0,
+        "count": 42,
+        "distance": 140.0,
+        "elevation": [
+          3.5999999046325684,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": -2.890000104904175,
+        "radius": 74.0,
+        "scale": [
+          1.399999976158142,
+          3.0999999046325684
+        ],
+        "seed": 1985,
+        "slope": 45.0,
+        "spacing": 5.099999904632568,
+        "tint_variance": 0.10000000149011612,
+        "variants": 1
+      }
+    },
+    {
+      "id": 23,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/rock_09/rock_09.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.47999998927116394,
+            0.47999998927116394,
+            0.47999998927116394
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Gravel",
+      "parent": 2,
+      "scatter": {
+        "align": 1.0,
+        "avoid_path": 0.0,
+        "clumping": 0.0,
+        "count": 512,
+        "distance": 26.0,
+        "elevation": [
+          -0.20000000298023224,
+          1.75
+        ],
+        "inner": 0.0,
+        "offset": -0.009999999776482582,
+        "radius": 27.0,
+        "scale": [
+          0.5299999713897705,
+          2.950000047683716
+        ],
+        "seed": 2012,
+        "slope": 45.0,
+        "spacing": 0.0,
+        "tint_variance": 0.10000000149011612,
+        "variants": 1
+      }
+    },
+    {
+      "id": 30,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/fern_02/fern_02.gltf",
+        "surface": {
+          "cutoff": 0.41999998688697815,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.7200000286102295,
+            1.090000033378601,
+            0.5099999904632568
+          ],
+          "transmission": 0.6499999761581421,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.28999999165534973
+        }
+      },
+      "name": "Sword ferns",
+      "parent": 3,
+      "scatter": {
+        "align": 0.4300000071525574,
+        "avoid_path": 0.9800000190734863,
+        "clumping": 0.8100000023841858,
+        "count": 4000,
+        "distance": 57.0,
+        "elevation": [
+          0.11999999731779099,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": -0.029999999329447746,
+        "radius": 39.0,
+        "scale": [
+          0.8399999737739563,
+          2.5
+        ],
+        "seed": 2201,
+        "slope": 45.0,
+        "spacing": 0.41999998688697815,
+        "tint_variance": 0.10000000149011612,
+        "variants": 4
+      }
+    },
+    {
+      "id": 31,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/periwinkle_plant/periwinkle_plant.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.6200000047683716,
+            1.1200000047683716,
+            0.4099999964237213
+          ],
+          "transmission": 0.5,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.30000001192092896
+        }
+      },
+      "name": "Periwinkle",
+      "parent": 3,
+      "scatter": {
+        "align": 0.6600000262260437,
+        "avoid_path": 0.7699999809265137,
+        "clumping": 0.7400000095367432,
+        "count": 320,
+        "distance": 34.0,
+        "elevation": [
+          0.1899999976158142,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": -0.02500000037252903,
+        "radius": 29.0,
+        "scale": [
+          0.6000000238418579,
+          2.0
+        ],
+        "seed": 2228,
+        "slope": 45.0,
+        "spacing": 0.0,
+        "tint_variance": 0.10000000149011612,
+        "variants": 6
+      }
+    },
+    {
+      "id": 32,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "grass",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.5699999928474426,
+            0.7900000214576721,
+            0.5199999809265137
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Woodland sedge",
+      "parent": 3,
+      "scatter": {
+        "align": 0.550000011920929,
+        "avoid_path": 0.7200000286102295,
+        "clumping": 0.6600000262260437,
+        "count": 9200,
+        "distance": 36.0,
+        "elevation": [
+          0.09000000357627869,
+          500.0
+        ],
+        "inner": 0.0,
+        "offset": 0.0,
+        "radius": 29.0,
+        "scale": [
+          0.5,
+          1.159999966621399
+        ],
+        "seed": 2255,
+        "slope": 45.0,
+        "spacing": 0.0,
+        "tint_variance": 0.10000000149011612,
+        "variants": 3
+      }
+    },
+    {
+      "id": 40,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": 0,
+        "source": "conifer",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Redwood 01",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5.25,
+          1.2837212085723877,
+          9.0
+        ],
+        "rotation": [
+          0.0,
+          14.0,
+          0.0
+        ],
+        "scale": [
+          1.2999999523162842,
+          1.2999999523162842,
+          1.2999999523162842
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": 1,
+        "source": "conifer",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Redwood 02",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6.800000190734863,
+          0.5563946962356567,
+          6.0
+        ],
+        "rotation": [
+          0.0,
+          235.0,
+          0.0
+        ],
+        "scale": [
+          1.5199999809265137,
+          1.5199999809265137,
+          1.5199999809265137
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": 2,
+        "source": "conifer",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Redwood 03",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -4.800000190734863,
+          1.4489951133728027,
+          2.5
+        ],
+        "rotation": [
+          0.0,
+          15.0,
+          0.0
+        ],
+        "scale": [
+          1.350000023841858,
+          1.350000023841858,
+          1.350000023841858
+        ]
+      }
+    },
+    {
+      "id": 43,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": 0,
+        "source": "conifer",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Redwood 04",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -7.199999809265137,
+          1.1306086778640747,
+          -6.0
+        ],
+        "rotation": [
+          0.0,
+          123.0,
+          0.0
+        ],
+        "scale": [
+          1.1399999856948853,
+          1.1399999856948853,
+          1.1399999856948853
+        ]
+      }
+    },
+    {
+      "id": 44,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": 1,
+        "source": "conifer",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "wind": 0.0
+        }
+      },
+      "name": "Redwood 05",
+      "parent": 1,
+      "transform": {
+        "position": [
+          3.4000000953674316,
+          0.9863805174827576,
+          -9.199999809265137
+        ],
+        "rotation": [
+          0.0,
+          110.0,
+          0.0
+        ],
+        "scale": [
+          0.949999988079071,
+          0.949999988079071,
+          0.949999988079071
+        ]
+      }
+    }
+  ],
+  "environment": {
+    "day_minutes": 0.0,
+    "fog_color": [
+      0.41999998688697815,
+      0.5699999928474426,
+      0.6499999761581421
+    ],
+    "fog_density": 0.012000000104308128,
+    "fog_falloff": 0.08500000089406967,
+    "ground_color": [
+      0.17000000178813934,
+      0.20000000298023224,
+      0.10499999672174454
+    ],
+    "rain": 0.0,
+    "reflection": 1.0,
+    "shadow_distance": 135.0,
+    "shafts": 1.2799999713897705,
+    "sky": "assets/sky/rocky_ridge_puresky.hdr",
+    "sky_brightness": 1.0499999523162842,
+    "sky_light": 0.49000000953674316,
+    "sky_rotation": 0.0,
+    "snow": 0.0,
+    "sun_altitude": 39.0,
+    "sun_azimuth": 19.0,
+    "sun_color": [
+      1.0,
+      0.8130000233650208,
+      0.5479999780654907
+    ],
+    "sun_strength": 13.5,
+    "water": true,
+    "water_color": [
+      0.027000000700354576,
+      0.09600000083446503,
+      0.0860000029206276
+    ],
+    "water_height": 0.0,
+    "wave_strength": 0.2199999988079071,
+    "wetness": 0.0,
+    "wind": 0.550000011920929
+  },
+  "format": 1,
+  "mixer": {
+    "buses": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "master": 0.800000011920929
+  },
+  "name": "Stillwater",
+  "player": {
+    "allow_flight": true,
+    "damage": 12.0,
+    "eye_height": 1.649999976158142,
+    "fly": false,
+    "goal": 0,
+    "gravity": 14.0,
+    "jump": 5.5,
+    "objective": "",
+    "radius": 0.33000001311302185,
+    "reach": 4.0,
+    "speed": 5.0
+  },
+  "post": {
+    "ao": 1.2200000286102295,
+    "aperture": 0.0,
+    "bloom": 0.08500000089406967,
+    "contrast": 1.093000054359436,
+    "diffuse": "Burley",
+    "exposure": 0.4699999988079071,
+    "focus": 8.0,
+    "fxaa": true,
+    "saturation": 1.1100000143051147,
+    "sharpness": 0.17000000178813934,
+    "temperature": 0.0,
+    "tonemap": "Natural",
+    "vignette": 0.18000000715255737
+  },
+  "sequences": [
+    {
+      "autoplay": false,
+      "duration": 18.0,
+      "looping": false,
+      "name": "Creek passage",
+      "tracks": [
+        {
+          "keys": [
+            {
+              "fov": 57.0,
+              "time": 0.0,
+              "transform": {
+                "position": [
+                  -1.2999999523162842,
+                  2.0399999618530273,
+                  12.850000381469727
+                ],
+                "rotation": [
+                  -2.179154396057129,
+                  4.05233097076416,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "fov": 53.0,
+              "time": 5.0,
+              "transform": {
+                "position": [
+                  3.427253246307373,
+                  1.0299999713897705,
+                  8.0
+                ],
+                "rotation": [
+                  1.9950803518295288,
+                  -12.09024429321289,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "fov": 62.0,
+              "time": 10.0,
+              "transform": {
+                "position": [
+                  3.6029887199401855,
+                  0.6800000071525574,
+                  1.0
+                ],
+                "rotation": [
+                  5.467446327209473,
+                  -19.497835159301758,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "fov": 48.0,
+              "time": 14.0,
+              "transform": {
+                "position": [
+                  -0.26176053285598755,
+                  2.700000047683716,
+                  -6.0
+                ],
+                "rotation": [
+                  -4.887183666229248,
+                  -12.258681297302246,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "fov": 57.0,
+              "time": 18.0,
+              "transform": {
+                "position": [
+                  0.0,
+                  8.0,
+                  -11.0
+                ],
+                "rotation": [
+                  -34.858211517333984,
+                  -5.710593223571777,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "target": 0
+        }
+      ]
+    }
+  ],
+  "spawn": {
+    "far": 900.0,
+    "fov": 57.0,
+    "near": 0.05999999865889549,
+    "pitch": -2.179154396057129,
+    "position": [
+      -1.2999999523162842,
+      2.0399999618530273,
+      12.850000381469727
+    ],
+    "yaw": 4.05233097076416
+  },
+  "terrain": {
+    "amplitude": 12.0,
+    "base": 0.0,
+    "frequency": 1.0,
+    "heightmap": "",
+    "layers": [
+      "assets/materials/forest_leaves_02",
+      "assets/materials/mud_forest",
+      "assets/materials/river_small_rocks",
+      "assets/materials/mossy_rock"
+    ],
+    "resolution": 512,
+    "seed": 120,
+    "shape": "Ravine",
+    "size": 168.0,
+    "strokes": [],
+    "tile_size": [
+      3.0,
+      2.3499999046325684,
+      2.9000000953674316,
+      3.5
+    ],
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ]
+  }
+}

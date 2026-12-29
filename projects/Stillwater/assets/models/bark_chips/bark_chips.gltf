@@ -1,0 +1,436 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "Dreamlight forest cooker",
+    "copyright": "CC0, Poly Haven contributors"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0,
+      "name": "bark_debris_01_a",
+      "translation": [
+        -0.49778616428375244,
+        -0.002197584370151162,
+        -0.0007379353046417236
+      ]
+    },
+    {
+      "mesh": 1,
+      "name": "bark_debris_01_b",
+      "translation": [
+        -0.15528124570846558,
+        -0.002197584370151162,
+        -0.00043623149394989014
+      ]
+    },
+    {
+      "mesh": 2,
+      "name": "bark_debris_01_c",
+      "translation": [
+        0.18027877807617188,
+        -0.002197584370151162,
+        -0.0007379315793514252
+      ]
+    },
+    {
+      "mesh": 3,
+      "name": "bark_debris_01_d",
+      "translation": [
+        0.5297286510467529,
+        -0.002197584370151162,
+        -0.0065628476440906525
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "doubleSided": true,
+      "name": "bark_debris_01",
+      "normalTexture": {
+        "index": 0
+      },
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 1
+        },
+        "metallicFactor": 0,
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Bark_Chips 1",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
+          },
+          "indices": 3,
+          "material": 0
+        }
+      ]
+    },
+    {
+      "name": "Bark_Chips 2",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 4,
+            "NORMAL": 5,
+            "TEXCOORD_0": 6
+          },
+          "indices": 7,
+          "material": 0
+        }
+      ]
+    },
+    {
+      "name": "Bark_Chips 3",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 8,
+            "NORMAL": 9,
+            "TEXCOORD_0": 10
+          },
+          "indices": 11,
+          "material": 0
+        }
+      ]
+    },
+    {
+      "name": "Bark_Chips 4",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 12,
+            "NORMAL": 13,
+            "TEXCOORD_0": 14
+          },
+          "indices": 15,
+          "material": 0
+        }
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "source": 0
+    },
+    {
+      "sampler": 0,
+      "source": 1
+    },
+    {
+      "sampler": 0,
+      "source": 2
+    }
+  ],
+  "images": [
+    {
+      "mimeType": "image/jpeg",
+      "name": "bark_debris_01_nor_gl",
+      "uri": "textures/bark_debris_01_nor_gl_1k.jpg"
+    },
+    {
+      "mimeType": "image/jpeg",
+      "name": "bark_debris_01_diff",
+      "uri": "textures/bark_debris_01_diff_1k.jpg"
+    },
+    {
+      "mimeType": "image/jpeg",
+      "name": "bark_debris_01_rough",
+      "uri": "textures/bark_debris_01_arm_1k.jpg"
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "type": "VEC3",
+      "count": 1251,
+      "componentType": 5126,
+      "min": [
+        -0.10886847972869873,
+        -0.01649359241127968,
+        -0.19897618889808655
+      ],
+      "max": [
+        0.07684093713760376,
+        0.048008523881435394,
+        0.19715595245361328
+      ]
+    },
+    {
+      "bufferView": 1,
+      "type": "VEC3",
+      "count": 1251,
+      "componentType": 5126,
+      "min": [
+        -0.999181866645813,
+        -0.9995682835578918,
+        -0.9934252500534058
+      ],
+      "max": [
+        0.9842315912246704,
+        0.9998121857643127,
+        0.994880199432373
+      ]
+    },
+    {
+      "bufferView": 2,
+      "type": "VEC2",
+      "count": 1251,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 3,
+      "type": "SCALAR",
+      "count": 3300,
+      "componentType": 5125
+    },
+    {
+      "bufferView": 4,
+      "type": "VEC3",
+      "count": 1267,
+      "componentType": 5126,
+      "min": [
+        -0.06382191181182861,
+        -0.03539710491895676,
+        -0.2750605344772339
+      ],
+      "max": [
+        0.13300460577011108,
+        0.04844880849123001,
+        0.18756769597530365
+      ]
+    },
+    {
+      "bufferView": 5,
+      "type": "VEC3",
+      "count": 1267,
+      "componentType": 5126,
+      "min": [
+        -0.9990322589874268,
+        -0.9952681064605713,
+        -0.9987429976463318
+      ],
+      "max": [
+        0.9998382925987244,
+        0.9928872585296631,
+        0.9970816969871521
+      ]
+    },
+    {
+      "bufferView": 6,
+      "type": "VEC2",
+      "count": 1267,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 7,
+      "type": "SCALAR",
+      "count": 3291,
+      "componentType": 5125
+    },
+    {
+      "bufferView": 8,
+      "type": "VEC3",
+      "count": 2179,
+      "componentType": 5126,
+      "min": [
+        -0.07097738981246948,
+        -0.04074391350150108,
+        -0.38142335414886475
+      ],
+      "max": [
+        0.0745856761932373,
+        0.05494825541973114,
+        0.18909889459609985
+      ]
+    },
+    {
+      "bufferView": 9,
+      "type": "VEC3",
+      "count": 2179,
+      "componentType": 5126,
+      "min": [
+        -0.9978575706481934,
+        -0.9997605681419373,
+        -0.99386066198349
+      ],
+      "max": [
+        0.9992740154266357,
+        0.9987424612045288,
+        0.9993407130241394
+      ]
+    },
+    {
+      "bufferView": 10,
+      "type": "VEC2",
+      "count": 2179,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 11,
+      "type": "SCALAR",
+      "count": 5277,
+      "componentType": 5125
+    },
+    {
+      "bufferView": 12,
+      "type": "VEC3",
+      "count": 1250,
+      "componentType": 5126,
+      "min": [
+        -0.06348001956939697,
+        -0.05514410138130188,
+        -0.3070991039276123
+      ],
+      "max": [
+        0.07159718871116638,
+        0.05048685520887375,
+        0.2979227304458618
+      ]
+    },
+    {
+      "bufferView": 13,
+      "type": "VEC3",
+      "count": 1250,
+      "componentType": 5126,
+      "min": [
+        -0.9996513724327087,
+        -0.9997110962867737,
+        -0.989205539226532
+      ],
+      "max": [
+        0.9998071193695068,
+        0.9999991655349731,
+        0.995495617389679
+      ]
+    },
+    {
+      "bufferView": 14,
+      "type": "VEC2",
+      "count": 1250,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 15,
+      "type": "SCALAR",
+      "count": 3297,
+      "componentType": 5125
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteLength": 15012,
+      "byteOffset": 0
+    },
+    {
+      "buffer": 0,
+      "byteLength": 15012,
+      "byteOffset": 15012
+    },
+    {
+      "buffer": 0,
+      "byteLength": 10008,
+      "byteOffset": 30024
+    },
+    {
+      "buffer": 0,
+      "byteLength": 13200,
+      "byteOffset": 40032
+    },
+    {
+      "buffer": 0,
+      "byteLength": 15204,
+      "byteOffset": 53232
+    },
+    {
+      "buffer": 0,
+      "byteLength": 15204,
+      "byteOffset": 68436
+    },
+    {
+      "buffer": 0,
+      "byteLength": 10136,
+      "byteOffset": 83640
+    },
+    {
+      "buffer": 0,
+      "byteLength": 13164,
+      "byteOffset": 93776
+    },
+    {
+      "buffer": 0,
+      "byteLength": 26148,
+      "byteOffset": 106940
+    },
+    {
+      "buffer": 0,
+      "byteLength": 26148,
+      "byteOffset": 133088
+    },
+    {
+      "buffer": 0,
+      "byteLength": 17432,
+      "byteOffset": 159236
+    },
+    {
+      "buffer": 0,
+      "byteLength": 21108,
+      "byteOffset": 176668
+    },
+    {
+      "buffer": 0,
+      "byteLength": 15000,
+      "byteOffset": 197776
+    },
+    {
+      "buffer": 0,
+      "byteLength": 15000,
+      "byteOffset": 212776
+    },
+    {
+      "buffer": 0,
+      "byteLength": 10000,
+      "byteOffset": 227776
+    },
+    {
+      "buffer": 0,
+      "byteLength": 13188,
+      "byteOffset": 237776
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 250964,
+      "uri": "bark_chips.bin"
+    }
+  ]
+}

@@ -1,0 +1,380 @@
+//! Replays egui input through the real GPU and the same Editor::draw that the window uses.
+use anyhow::Result;
+use dreamlight::{
+    editor::{Command, Drawer, Editor, Selection, Tool, studio::Offscreen},
+    scene::*,
+};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
+use glam::Vec3;
+
+const DT: f32 = 1. / 60.;
+fn mouse(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+}
+fn click(app: &mut Offscreen, p: Pos2) -> Result<()> {
+    app.tick(vec![Event::PointerMoved(p)], DT)?;
+    app.tick(vec![mouse(p, true)], DT)?;
+    app.tick(vec![mouse(p, false)], DT)
+}
+fn key(app: &mut Offscreen, k: Key, ctrl: bool) -> Result<()> {
+    let modifiers = Modifiers { ctrl, command: ctrl, ..Default::default() };
+    let event = |pressed| Event::Key { key: k, physical_key: Some(k), pressed, repeat: false, modifiers };
+    app.tick(vec![Event::ModifiersChanged(modifiers), event(true)], DT)?;
+    app.tick(vec![event(false), Event::ModifiersChanged(Modifiers::NONE)], DT)
+}
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn select_move_undo_sculpt_save_and_play() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Input.dream");
+    let mut scene = Scene::default();
+    let start = Vec3::new(0., 0.55, 0.);
+    scene.camera.position = Vec3::new(0., 2., 5.);
+    scene.camera.aim(start);
+    scene.spawn = scene.camera.clone();
+    scene.terrain = Some(Terrain { resolution: 64, size: 24., tint: Vec3::splat(0.25), ..Default::default() });
+    let mut cube = Entity::new(1, "Pick me", start).with_mesh("cube");
+    cube.body = Some(Body { motion: MotionType::Dynamic, ..Default::default() });
+    scene.entities.push(cube);
+    scene.save(&path)?;
+    let mut editor = Editor::new(path.clone(), scene.clone(), false);
+    editor.options.quality = Quality::Low;
+    editor.drawer = Drawer::Profiler;
+    let mut app = Offscreen::new(editor, [1280, 800])?;
+    app.run(4)?;
+    let viewport = app.studio.editor.viewport;
+    let center = viewport.center();
+    assert!(viewport.width() > 650. && viewport.height() > 400.);
+    assert_eq!(app.studio.renderer.pick(glam::Vec2::splat(0.5))?, 1);
+    assert!(!app.studio.editor.dirty(), "Loading the UI must leave the scene clean");
+    let pixels = app.read()?;
+    assert_ne!(pixels.get_pixel(4, 4), pixels.get_pixel(center.x as u32, center.y as u32));
+    click(&mut app, center)?;
+    assert_eq!(app.studio.editor.selection, Selection::Object(1));
+    let a = center + vec2(47., 0.);
+    let b = a + vec2(50., 0.);
+    app.tick(vec![Event::PointerMoved(a)], DT)?;
+    app.tick(vec![mouse(a, true)], DT)?;
+    for i in 1..=4 {
+        app.tick(vec![Event::PointerMoved(a + (b - a) * i as f32 / 4.)], DT)?;
+    }
+    app.tick(vec![mouse(b, false)], DT)?;
+    let moved = app.studio.editor.scene.get(1).unwrap().transform.position;
+    assert!(moved.x > 0.4 && moved.y == start.y && moved.z == start.z, "Gizmo {moved:?}");
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene, scene, "One drag must undo as one transaction");
+    key(&mut app, Key::Y, true)?;
+    assert_eq!(app.studio.editor.scene.get(1).unwrap().transform.position, moved);
+    key(&mut app, Key::D, true)?;
+    assert_eq!(app.studio.editor.scene.entities.len(), 2);
+    key(&mut app, Key::Delete, false)?;
+    assert_eq!(app.studio.editor.scene.entities.len(), 1);
+    key(&mut app, Key::T, false)?;
+    assert_eq!(app.studio.editor.tool, Tool::Sculpt);
+    click(&mut app, center + vec2(-25., 80.))?;
+    let edited = &app.studio.editor.scene.terrain.as_ref().unwrap().strokes;
+    assert_eq!(edited.len(), 1);
+    let hit = edited[0].center;
+    assert!(app.studio.renderer.resources.field.as_ref().unwrap().height(hit) > 0.2);
+    key(&mut app, Key::S, true)?;
+    assert!(!app.studio.editor.dirty());
+    let saved = Scene::load(&path)?;
+    assert_eq!(saved, app.studio.editor.scene);
+    key(&mut app, Key::F5, false)?;
+    app.run(10)?;
+    assert!(app.studio.editor.game.as_ref().unwrap().ticks >= 10);
+    key(&mut app, Key::P, false)?;
+    let ticks = app.studio.editor.game.as_ref().unwrap().ticks;
+    app.run(4)?;
+    assert_eq!(ticks, app.studio.editor.game.as_ref().unwrap().ticks);
+    key(&mut app, Key::F10, false)?;
+    assert_eq!(ticks + 1, app.studio.editor.game.as_ref().unwrap().ticks);
+    key(&mut app, Key::Escape, false)?;
+    assert!(app.studio.editor.game.is_none());
+    assert_eq!(saved, app.studio.editor.scene);
+    app.studio.editor.requested = Some(Command::Add("sphere".into()));
+    app.run(2)?;
+    assert_eq!(app.studio.editor.scene.entities.len(), 2);
+    app.studio.editor.requested = Some(Command::Load(path));
+    app.run(2)?;
+    assert_eq!(saved, app.studio.editor.scene);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn paint_mask_preview_and_runtime_agree() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Habitat.dream");
+    let mut s = Scene::default();
+    s.camera.position = Vec3::new(0., 4., 6.);
+    s.camera.aim(Vec3::ZERO);
+    s.terrain = Some(Terrain {
+        resolution: 64,
+        size: 18.,
+        biomes: vec![Biome { domain: Domain::Painted, material: Some(3), height: 0.5, ..Default::default() }],
+        ..Default::default()
+    });
+    let mut foliage = Entity::new(3, "Tufts", Vec3::ZERO).with_mesh("grass");
+    foliage.scatter = Some(Scatter { biome: 1, density: 19., radius: 9., ..Default::default() });
+    s.entities.push(foliage);
+    s.save(&path)?;
+    let mut editor = Editor::new(path.clone(), s, false);
+    editor.options.quality = Quality::Low;
+    let mut app = Offscreen::new(editor, [1360, 820])?;
+    app.run(4)?;
+    key(&mut app, Key::B, false)?;
+    app.run(3)?;
+    assert_eq!(app.studio.editor.drawer, Drawer::Biomes);
+    assert_eq!(app.studio.editor.selection, Selection::Biomes);
+    assert!(!app.studio.editor.dirty());
+    let center = app.studio.editor.viewport.center();
+    let count = |app: &Offscreen| app.studio.renderer.resources.placements(3).unwrap().len();
+    assert_eq!(count(&app), 0);
+    click(&mut app, center)?;
+    let painted = count(&app);
+    assert!(painted > 30);
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(count(&app), 0);
+    key(&mut app, Key::Y, true)?;
+    assert_eq!(count(&app), painted);
+    app.studio.editor.preview_biome(1, true);
+    app.run(4)?;
+    let bare = app.studio.renderer.stats.visible;
+    let before = app.read()?;
+    app.studio.editor.preview_biome(1, false);
+    app.run(4)?;
+    assert!(app.studio.renderer.stats.visible > bare);
+    assert_ne!(app.read()?, before);
+    key(&mut app, Key::S, true)?;
+    let saved = Scene::load(&path)?;
+    assert_eq!(saved.terrain.as_ref().unwrap().biomes[0].paint.len(), 1);
+    key(&mut app, Key::F5, false)?;
+    app.run(3)?;
+    let game = app.studio.editor.game.as_ref().unwrap();
+    assert!(game.field.as_ref().unwrap().height(glam::Vec2::ZERO) > 0.15);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn probe_extract_undo_and_erase_in_a_population() -> Result<()> {
+    use dreamlight::{
+        clearance,
+        terrain::{Field, scatter},
+    };
+    use glam::{Mat4, Vec2};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Survey.dream");
+    let mut scene = Scene::default();
+    let spec = Terrain { size: 24., resolution: 64, biomes: vec![Biome::default()], ..Default::default() };
+    let field = Field::load(&spec, dir.path())?;
+    scene.terrain = Some(spec);
+    let s = Scatter {
+        count: 32,
+        seed: 61,
+        variants: 1,
+        scale: Vec2::splat(0.7),
+        contact: Contact::Settle,
+        spacing: 1.5,
+        offset: 0.35,
+        radius: 7.,
+        biome: 1,
+        ..Default::default()
+    };
+    let points = scatter(&s, Mat4::IDENTITY, Some(&field));
+    let source = points[3];
+    let pt = source.model.w_axis.truncate();
+    scene.camera.position = pt + Vec3::new(0., 2., 0.18);
+    scene.camera.aim(pt);
+    let mut layer = Entity::new(12, "Stones", Vec3::ZERO).with_mesh("cube");
+    layer.scatter = Some(s);
+    scene.entities.push(layer);
+    let mut actor = Entity::new(20, "Track", pt + Vec3::X * 2.);
+    actor.body = Some(Body { extents: Vec3::splat(0.15), ..Default::default() });
+    scene.entities.push(actor);
+    scene.sequences.push(Sequence {
+        duration: 2.,
+        tracks: vec![Track {
+            target: 20,
+            keys: [-0.84, 0.84]
+                .into_iter()
+                .enumerate()
+                .map(|(i, x)| Keyframe {
+                    time: i as f32 * 2.,
+                    transform: Transform::at(pt + Vec3::X * x),
+                    ..Default::default()
+                })
+                .collect(),
+        }],
+        ..Default::default()
+    });
+    scene.save(&path)?;
+    let mut editor = Editor::new(path.clone(), scene, false);
+    editor.options.quality = Quality::Balanced;
+    editor.drawer = Drawer::Profiler;
+    editor.tool = Tool::Select;
+    let mut app = Offscreen::new(editor, [1300, 820])?;
+    app.run(4)?;
+    let p = app.studio.editor.viewport.center();
+    let mods = Modifiers { shift: true, ..Default::default() };
+    let button =
+        |pressed| Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: mods };
+    app.tick(vec![Event::PointerMoved(p), Event::ModifiersChanged(mods)], DT)?;
+    app.tick(vec![button(true)], DT)?;
+    app.tick(vec![button(false)], DT)?;
+    let hit =
+        app.studio.editor.sampled_surface().expect("Shift-click must inspect the original visible instance");
+    assert_eq!(hit.id, 12);
+    assert_eq!(hit.instance, Some(3));
+    assert_eq!(hit.site, Some(source.site));
+    assert_eq!(hit.ground.as_ref().unwrap().biomes[0].0, 1);
+    assert!(hit.world.unwrap().distance(pt + Vec3::Y * 0.35) < 0.11);
+    let verify = |app: &Offscreen| {
+        clearance::check(&app.studio.editor.scene, &app.studio.renderer.resources, 0, 0, 64, 0.)
+    };
+    assert!(verify(&app)?.iter().any(|h| h.id == 12 && h.instance == Some(3)));
+    app.studio.editor.requested = Some(Command::Extract { keep: true });
+    app.tick(vec![Event::ModifiersChanged(Modifiers::NONE)], DT)?;
+    app.run(3)?;
+    assert_eq!(app.studio.editor.selection, Selection::Object(21));
+    let actor = app.studio.editor.scene.get(21).unwrap();
+    assert!(actor.transform.matrix().abs_diff_eq(source.model, 0.0001));
+    assert_eq!(actor.mesh.as_ref().unwrap().surface.tint, source.tint);
+    assert_eq!(actor.mesh.as_ref().unwrap().contact, Contact::Settle);
+    assert_eq!(app.studio.renderer.pick(Vec2::splat(0.5))?, 21);
+    assert!(verify(&app)?.iter().any(|h| h.id == 21 && h.instance.is_none()));
+    key(&mut app, Key::Z, true)?;
+    assert!(app.studio.editor.scene.get(21).is_none());
+    assert_eq!(app.studio.renderer.resources.placements(12).unwrap(), points);
+    app.studio.editor.sample_surface(&app.studio.renderer, Vec2::splat(0.5))?;
+    app.studio.editor.requested = Some(Command::Extract { keep: false });
+    app.run(3)?;
+    assert!(verify(&app)?.is_empty());
+    let mut remaining = points;
+    remaining.remove(3);
+    assert_eq!(app.studio.renderer.resources.placements(12).unwrap(), remaining);
+    app.studio.editor.save()?;
+    let loaded = Scene::load(&path)?;
+    assert_eq!(
+        scatter(loaded.get(12).unwrap().scatter.as_ref().unwrap(), Mat4::IDENTITY, Some(&field)),
+        remaining
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn tracks_drag_undo_save_reload_and_erase() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Proof.dream");
+    let mut scene = Scene::default();
+    scene.camera.position = Vec3::new(0., 4., 2.);
+    scene.camera.aim(Vec3::ZERO);
+    scene.terrain = Some(Terrain {
+        resolution: 64,
+        size: 16.,
+        detail: GroundDetail { geometry: true, ..Default::default() },
+        ..Default::default()
+    });
+    scene.save(&path)?;
+    let mut editor = Editor::new(path.clone(), scene.clone(), false);
+    editor.options.quality = Quality::Low;
+    editor.show_tracks();
+    let mut app = Offscreen::new(editor, [1376, 856])?;
+    app.run(5)?;
+    assert_eq!(app.studio.editor.tool, Tool::Sculpt);
+    assert!(!app.studio.editor.dirty());
+    let center = app.studio.editor.viewport.center();
+    let rev = app.studio.renderer.resources.terrain_revision;
+    let point = |s: f32| center + vec2(0., 125. - 270. * s);
+    app.tick(vec![Event::PointerMoved(point(0.))], DT)?;
+    app.tick(vec![mouse(point(0.), true)], DT)?;
+    for i in 1..=14 {
+        app.tick(vec![Event::PointerMoved(point(i as f32 / 14.))], DT)?;
+    }
+    app.tick(vec![mouse(point(1.), false)], DT)?;
+    app.run(2)?;
+    let count = app.studio.editor.scene.impressions.len();
+    assert!(count >= 3, "Only {count} impressions");
+    assert!(app.studio.renderer.stats.soil_pages > 0);
+    assert_eq!(app.studio.renderer.stats.soil_uploads, 0);
+    assert_eq!(app.studio.renderer.resources.terrain_revision, rev);
+    assert_eq!(app.studio.editor.scene.terrain, scene.terrain);
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene, scene);
+    key(&mut app, Key::Y, true)?;
+    key(&mut app, Key::S, true)?;
+    let saved = Scene::load(&path)?;
+    assert_eq!(saved.impressions.len(), count);
+    let ctrl = Modifiers { ctrl: true, command: true, ..Default::default() };
+    app.tick(vec![Event::ModifiersChanged(ctrl), Event::PointerMoved(point(0.))], DT)?;
+    for pressed in [true, false] {
+        app.tick(
+            vec![Event::PointerButton {
+                pos: point(0.),
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: ctrl,
+            }],
+            DT,
+        )?;
+    }
+    assert_eq!(app.studio.editor.scene.impressions.len(), count - 1);
+    assert_eq!(app.studio.editor.scene.terrain, scene.terrain);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn walk_recorder_is_one_edit_and_keeps_the_original_ground() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Walking.dream");
+    let mut scene = Scene {
+        terrain: Some(Terrain {
+            resolution: 64,
+            size: 24.,
+            detail: GroundDetail { geometry: true, ..Default::default() },
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    scene.spawn.position = Vec3::new(0., 1.66, 4.);
+    scene.soil.footsteps = true;
+    scene.save(&path)?;
+    let mut editor = Editor::new(path.clone(), scene.clone(), false);
+    editor.options.quality = Quality::Low;
+    let mut app = Offscreen::new(editor, [1120, 710])?;
+    app.run(3)?;
+    key(&mut app, Key::F8, false)?;
+    assert!(app.studio.editor.game.as_ref().unwrap().walk_take_time().is_some());
+    let move_key = |pressed| Event::Key {
+        key: Key::W,
+        physical_key: Some(Key::W),
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    app.tick(vec![move_key(true)], DT)?;
+    app.run(42)?;
+    app.tick(vec![move_key(false)], DT)?;
+    key(&mut app, Key::Escape, false)?;
+    app.run(3)?;
+    let editor = &app.studio.editor;
+    assert!(editor.game.is_none() && editor.dirty());
+    assert_eq!(editor.drawer, Drawer::Timeline);
+    assert!(editor.scene.impressions.is_empty());
+    let seq = editor.scene.sequences.last().unwrap();
+    assert!(seq.contacts.len() >= 2, "{} contacts", seq.contacts.len());
+    let end = seq.duration;
+    app.studio.editor.seek(0, end)?;
+    app.run(3)?;
+    assert!(app.studio.renderer.stats.soil_pages > 0);
+    app.studio.editor.seek(0, 0.)?;
+    app.run(3)?;
+    assert_eq!(app.studio.renderer.stats.soil_pages, 0);
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene, scene);
+    Ok(())
+}
