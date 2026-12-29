@@ -487,6 +487,27 @@ impl Editor {
             combo(ui, "Diffuse", &mut post.diffuse, Diffuse::ALL);
             quiet(ui, "Split compares Lambert and energy-normalized Burley.");
             slider(ui, "Occlusion", &mut post.ao, 0.0..=3.);
+            let light = &mut post.contact_light;
+            ui.checkbox(&mut light.enabled, "Screen-space bounce")
+                .on_hover_text("Trace light from nearby surfaces lit by sunlight or emission.");
+            if !light.enabled && self.options.view == ViewMode::ScreenBounce {
+                self.options.view = ViewMode::Lit;
+            }
+            if light.enabled {
+                if self.options.quality.rank() < 2 {
+                    quiet(ui, "Select High or Ultra to see this effect.");
+                }
+                value(ui, "Radius (m)", &mut light.radius, 0.01..=5., 0.01);
+                value(ui, "Thickness (m)", &mut light.thickness, 0.001..=3., 0.003);
+                slider(ui, "Bounce gain", &mut light.strength, 0.0..=5.);
+                if flat(ui, "Preview bounce", self.options.view == ViewMode::ScreenBounce).clicked() {
+                    self.options.view = if self.options.view == ViewMode::ScreenBounce {
+                        ViewMode::Lit
+                    } else {
+                        ViewMode::ScreenBounce
+                    };
+                }
+            }
             slider(ui, "Sharpen", &mut post.sharpness, 0.0..=1.);
             ui.checkbox(&mut post.temporal, "Temporal AA");
             ui.checkbox(&mut post.fxaa, "FXAA fallback");

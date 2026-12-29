@@ -26,6 +26,16 @@ For a cut bank with fine gravel, open **Material layers** and try these steps.
 
 Under **Tracks**, choose a sole or animal print. Click once, or drag with alternating feet enabled. Hold **Ctrl** to erase. In the viewport's **Lit** menu, **Pressure** shows the contact response and **GroundBlend** shows how nearby props meet the surface. Return to **Lit** to judge the result. After structural changes use **Lighting** to bake a new probe volume, then save the scene.
 
+## Light the ground under foliage
+
+Choose **High** or **Ultra** and go to **Environment → Rendering → Screen-space bounce**. Use **Preview bounce** to isolate light returned from visible sunlit or emissive surfaces. In Canopy, look under a fern near the edge of a sun patch. The leaves return green light and soil returns brown. Press **Preview bounce** again to see the combined result.
+
+- **Radius** controls how far the shader searches in metres. Begin around one metre for a wooded trail.
+- **Thickness** estimates the depth behind the visible face of a solid object. Increase it if a thin wall leaks light. Translucent leaves use a smaller limit.
+- **Bounce gain** changes the returned color. Zero keeps nearby occlusion. **Occlusion** changes the shadowing separately.
+
+The effect uses surfaces visible to the camera. Keep a diffuse probe bake for offscreen surfaces. Low and Balanced use a simpler occlusion pass. Turning the effect off preserves the sliders.
+
 ## Capture reflections
 
 Open **Lighting → Local reflections**. Fly the camera to an open space near a reflective object and choose **Add at camera**. Enable **Show influence boxes** to see which surfaces use that capture. Adjust the half size to match the distance to nearby walls, trees or rock faces. Overlap neighboring boxes along a moving object’s path. **Fade** is the width of the transition inside each box, in metres.
@@ -43,6 +53,7 @@ To save a larger comparison, use the command line from the Studio folder.
 ```powershell
 .\dreamlight-cli.exe study --columns 5 --rows 5 --dx 4 --dy 3 -o sun.png
 .\dreamlight-cli.exe study --sequence 2 --time 7.75 --x grain-size --y bank-slope --dx 0.12 --dy 6 -o ground.png
+.\dreamlight-cli.exe study --sequence 2 --time 2.1 --x bounce-radius --y bounce --dx 0.35 --dy 0.6 -o light.png
 ```
 
 Each PNG has a matching JSON file with the camera, time and values for every tile. Higher values for the vertical control appear at the top. The current baked light stays fixed during comparison. After choosing a new sun position or changing a surface, open **Lighting** and rebake.

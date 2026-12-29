@@ -30,6 +30,9 @@ pub enum Axis {
     BankBlend,
     HeightBlend,
     Wetness,
+    Occlusion,
+    Bounce,
+    BounceRadius,
 }
 impl Axis {
     pub fn name(self) -> &'static str {
@@ -59,6 +62,9 @@ impl Axis {
             BankBlend => ("Bank blend", 0.15, 0., 1.),
             HeightBlend => ("Height blend", 0.13, 0., 1.),
             Wetness => ("Wetness", 0.12, 0., 1.),
+            Occlusion => ("Occlusion", 0.25, 0., 3.),
+            Bounce => ("Bounce gain", 0.35, 0., 5.),
+            BounceRadius => ("Bounce radius", 0.25, 0.01, 5.),
         }
     }
     fn field(self, s: &mut Scene) -> Result<&mut f32> {
@@ -76,6 +82,9 @@ impl Axis {
             Contrast => &mut s.post.contrast,
             Saturation => &mut s.post.saturation,
             Wetness => &mut s.environment.wetness,
+            Occlusion => &mut s.post.ao,
+            Bounce => &mut s.post.contact_light.strength,
+            BounceRadius => &mut s.post.contact_light.radius,
             axis => {
                 let t = s.terrain.as_mut().context("Select a scene with terrain to compare ground settings")?;
                 match axis {
@@ -157,6 +166,12 @@ impl Study {
                 && self.size[1] * self.rows <= 8192,
             "Study must fit in 8192 × 8192 pixels"
         );
+        if [self.x, self.y].iter().any(|axis| matches!(axis, Axis::Bounce | Axis::BounceRadius)) {
+            ensure!(
+                scene.post.contact_light.enabled && self.quality.rank() >= 2,
+                "Enable screen-space bounce in World and choose High or Ultra to compare bounced light"
+            );
+        }
         let mut probe = scene.clone();
         let xs = self.x.samples(&mut probe, self.columns, self.step_x)?;
         let ys = self.y.samples(&mut probe, self.rows, self.step_y)?;
@@ -236,6 +251,25 @@ impl Study {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn screen_lighting_studies_only_offer_observable_changes() -> Result<()> {
+        let mut s = Scene::default();
+        let mut spec =
+            Study { x: Axis::Bounce, y: Axis::BounceRadius, step_x: 0.5, step_y: 0.35, ..Study::default() };
+        assert!(spec.tiles(&s).is_err());
+        s.post.contact_light.enabled = true;
+        spec.quality = Quality::Balanced;
+        assert!(spec.tiles(&s).is_err());
+        spec.quality = Quality::High;
+        let values = spec.tiles(&s)?;
+        for value in values {
+            spec.apply(&mut s, value)?;
+            s.validate()?;
+        }
+        s.post.contact_light.thickness = 0.;
+        assert!(s.validate().is_err());
+        Ok(())
+    }
     #[test]
     fn compares_a_fixed_frame_and_changes_only_the_chosen_pair() -> Result<()> {
         let mut s = Scene::default();

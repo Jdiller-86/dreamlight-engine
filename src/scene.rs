@@ -144,7 +144,8 @@ choices!(ViewMode {
     Pressure,
     Banks,
     TerrainLayers,
-    Reflections
+    Reflections,
+    ScreenBounce
 });
 record!(Environment {
     sun_azimuth: f32 = -36.,
@@ -182,7 +183,10 @@ impl Environment {
         Vec3::new(x * h, y, -z * h)
     }
 }
+record!(ContactLight { enabled: bool = false, radius: f32 = 0.68, thickness: f32 = 0.11, strength: f32 = 1. });
 record!(Post {
+    #[serde(skip_serializing_if = "unchanged")]
+    contact_light: ContactLight = ContactLight::default(),
     exposure: f32 = 0.,
     contrast: f32 = 1.05,
     saturation: f32 = 1.,
@@ -1089,6 +1093,13 @@ impl Scene {
         Ok(())
     }
     pub fn validate(&self) -> Result<()> {
+        let c = &self.post.contact_light;
+        ensure!(
+            (0.01..=5.).contains(&c.radius)
+                && (0.001..=3.).contains(&c.thickness)
+                && (0.0..=5.).contains(&c.strength),
+            "Invalid contact lighting settings"
+        );
         self.illumination.grid.validate()?;
         ensure!(
             self.illumination.reflections.len() <= MAX_REFLECTIONS

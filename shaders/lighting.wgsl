@@ -138,9 +138,115 @@ fn fine_shadow(p:vec3f,dist:f32,px:vec2f)->f32{
     }
     return 1.-(1.-smoothstep(8.,15.,dist))*shadowing*0.895;
 }
+// Adapted from the visibility bitmask idea of Therrien, Levesque & Gilet
+// (2023, arXiv:2301.11376). A slice holds 32 visibility sectors. The coordinate is a cheap monotone
+// approximation of the projected cosine integral. With a face-on normal,
+// the sine-squared term accounts for the growth of the rings toward the rim.
+fn sector_edge(v:vec2f,n:vec2f)->u32 {
+    var t=v.x*n.y-v.y*n.x;
+    if dot(v,n)<=0.{t=select(-1.,1.,v.x>=0.);}
+    let c=mix(t,t*abs(t),0.86*clamp(n.y,0.,1.));
+    return u32(clamp(round(c*16.+16.),0.,32.));
+}
+fn sector_mask(v:vec2f,n:vec2f,thickness:f32)->u32{
+    let a=sector_edge(normalize(v),n);
+    let b=sector_edge(normalize(v-vec2f(0.,thickness)),n);
+    let low=min(a,b);
+    let span=max(a,b)-low;
+    if span==0u{return 0u;}
+    return (0xffffffffu>>(32u-span))<<low;
+}
+fn direct_radiance(q:vec3f,id:vec2i,out_dir:vec3f,flags:u32)->vec3f{
+    let n=textureLoad(g_normal,id,0).xyz;
+    let trans=f32((flags>>24u)&127u)/127.;
+    let cosine=dot(n,out_dir);
+    if cosine<=0. && trans<0.01{return vec3f(0.);}
+    let base=textureLoad(g_color,id,0);
+    let gl=textureLoad(g_extra,id,0);
+    let lit=max(dot(n,frame.sun.xyz),0.)+trans*max(dot(-n,frame.sun.xyz),0.)*0.46;
+    var source_color=base.rgb;
+    if (flags>>31u)==0u{
+        let direct=lit*sun_filter(q,n,choose_cascade(q),false)*(1.+clamp(gl.x,-1.,0.));
+        source_color*=(1.-base.a)*frame.sun_color.rgb*(frame.sun.w*direct/PI);
+    }
+    let beam=source_color+max(gl.rgb,vec3f(0.));
+    let alignment=smoothstep(0.,0.4,abs(cosine))*select(trans,1.,cosine>0.);
+    return beam*alignment*min(1.,6./max(0.01,luma(beam)));
+}
+fn visible_light(uv:vec2f,p:vec3f,n:vec3f,eye:vec3f,d:f32,angle:f32)->vec4f {
+    // Prefer the tangent on the same side of a depth discontinuity. Detail
+    // normal maps shade the final surface, but cannot occlude a flat plane.
+    let sx=vec2f(frame.resolution.z,0.);
+    let sy=vec2f(0.,frame.resolution.w);
+    let a=point_at(uv+sx)-p;
+    let b=p-point_at(uv-sx);
+    let c=point_at(uv+sy)-p;
+    let e=p-point_at(uv-sy);
+    let dx=select(a,b,dot(a,a)>dot(b,b));
+    let dy=select(c,e,dot(c,c)>dot(e,e));
+    let geometric=safe_unit(cross(dy,dx));
+    let geom_weight=0.85*smoothstep(0.18,0.62,dot(n,geometric));
+    let normal=safe_unit(mix(n,geometric,geom_weight));
+    let right=vec3f(frame.view[0].x,frame.view[1].x,frame.view[2].x);
+    let up=vec3f(frame.view[0].y,frame.view[1].y,frame.view[2].y);
+    let focal=length(vec3f(frame.vp[0].y,frame.vp[1].y,frame.vp[2].y))*0.5*frame.resolution.y;
+    let radius=frame.contact.x;
+    let span=clamp(radius*focal/d,4.,224.);
+    let slices=select(2,3,frame.counts.y>2u);
+    let steps=select(5,7,frame.counts.y>2u);
+    var total_light=vec3f(0.);
+    var total_block=0.;
+    var total_weight=0.;
+    for(var j=0;j<slices;j++){
+        let t=(angle+f32(j)/f32(slices))*PI;
+        let dir=vec2f(cos(t),sin(t));
+        let axis=right*dir.x-up*dir.y;
+        let tangent=safe_unit(axis-eye*dot(axis,eye));
+        let nn=vec2f(dot(normal,tangent),max(0.025,dot(normal,eye)));
+        let slice_weight=length(nn);
+        let sn=nn/slice_weight;
+        total_weight+=slice_weight;
+        var mask=0u;
+        let jitter=fract(angle*4.757+f32(j)*0.618);
+        for(var k=0;k<steps;k++) {
+            let r=(f32(k)+jitter+0.28)/f32(steps);
+            let delta=dir*frame.resolution.zw*(1.3+span*r*r);
+            for(var side=0;side<2;side++){
+                let coord=uv+select(delta,-delta,side==0);
+                if any(coord<vec2f(0.)) || any(coord>vec2f(1.)){continue;}
+                let q=point_at(coord);
+                let v=q-p;
+                let distance2=dot(v,v);
+                if distance2>radius*radius || distance2<0.00000025 {continue;}
+                let id=pixel(coord);
+                let flags=textureLoad(g_id,id,0).x;
+                let plant=(flags&0x7f000000u)!=0u;
+                let h=select(frame.contact.y,min(0.016,frame.contact.y),plant);
+                let sample_plane=vec2f(dot(v,tangent),dot(v,eye))-sn*max(0.0013,0.18*d/focal);
+                if abs(sample_plane.x)<0.00001{continue;}
+                let fresh=sector_mask(sample_plane,sn,h)&(~mask);
+                if fresh!=0u {
+                    mask|=fresh;
+                    let fade=1.-smoothstep(0.09,1.,distance2/(radius*radius));
+                    let weight=f32(countOneBits(fresh))*fade*slice_weight;
+                    total_block+=weight;
+                    if frame.contact.z>0. {
+                        total_light+=direct_radiance(q,id,-v*inverseSqrt(distance2),flags)*weight;
+                    }
+                }
+            }
+        }
+    }
+    let norm=1./max(0.001,total_weight*32.);
+    return vec4f(total_light*(norm*frame.contact.z),clamp(1.-total_block*norm*frame.effects.y,0.12,1.));
+}
+struct Ambient {
+    @location(0) visibility:vec4f,
+    @location(1) bounce:vec4f,
+}
 // Low-resolution visibility and in-scattering. Reconstruction below is depth aware.
-@fragment fn ambient_fs(s:Screen)->@location(0) vec4f {
-    let uv=s.uv;
+@fragment fn ambient_fs(s:Screen)->Ambient {
+    let uv=(vec2f(pixel(s.uv))+0.5)*frame.resolution.zw;
     let z=depth_at(uv);
     let p=point_at(uv);
     let offset=p-frame.eye.xyz;
@@ -150,7 +256,13 @@ fn fine_shadow(p:vec3f,dist:f32,px:vec2f)->f32{
     let samples=select(12,6,frame.counts.y<2u);
     let rnd=fract(hash12(floor(s.pixel.xy))+frame.temporal.z*0.618034);
     var occ=0.;
-    if z<1. && frame.effects.y>0. && dist<95. {
+    var bounce=vec3f(0.);
+    if z<1. && frame.contact.x>0. && dist<65. {
+        let incoming=visible_light(uv,p,n,-dir,dist,rnd);
+        let fade=1.-smoothstep(40.,65.,dist);
+        bounce=incoming.rgb*fade;
+        occ=mix(1.,incoming.w,fade);
+    }else if z<1. && frame.contact.x==0. && frame.effects.y>0. && dist<95. {
         let radius=min(0.75,0.21+dist*0.055);
         let size=clamp(radius*frame.resolution.y/max(dist,0.1),5.,115.);
         for(var i=0;i<samples;i++){
@@ -179,21 +291,25 @@ fn fine_shadow(p:vec3f,dist:f32,px:vec2f)->f32{
             lit+=v*exp(-frame.fog.w*(d-start))*ramp*density*ds;
         }
     }
-    return vec4f(occ,lit,min(dist,60000.),1.);
+    return Ambient(vec4f(occ,lit,min(dist,60000.),1.),vec4f(bounce,0.));
 }
-fn occlusion_and_shafts(uv:vec2f,dist:f32)->vec2f {
+struct Nearby { data:vec2f, color:vec3f }
+fn occlusion_and_shafts(uv:vec2f,dist:f32)->Nearby {
     let dims=vec2f(textureDimensions(source));
     let texel=1./dims;
     let center=(floor(uv*dims)+0.5)*texel;
     var sum=vec3f(0.);
+    var gathered=vec3f(0.);
     for(var j=-1;j<=1;j++){for(var i=-1;i<=1;i++){
         let p=center+vec2f(f32(i),f32(j))*texel;
         let v=fetch(p);
         let delta=(p-uv)*dims;
         let w=1./(1.+dot(delta,delta)*1.55+sq((v.z-dist)*8./max(1.,dist*0.13)));
         sum+=vec3f(v.xy,1.)*w;
+        if frame.contact.x>0. {gathered+=textureSampleLevel(second,bilinear,p,0.).rgb*w;}
     }}
-    return sum.xy/max(sum.z,0.000001);
+    let inv=1./max(sum.z,0.000001);
+    return Nearby(sum.xy*inv,gathered*inv);
 }
 fn fogged(color:vec3f,p:vec3f,dir:vec3f,shafts:f32)->vec3f {
     let trans=transmittance(frame.eye.xyz,p);
@@ -304,7 +420,12 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     let v=(frame.eye.xyz-p)/dist;
     let baking=frame.counts.w==1u;
     var ambient=vec2f(1.,0.);
-    if !baking{ambient=occlusion_and_shafts(s.uv,dist);}
+    var contact=vec3f(0.);
+    if !baking{
+        let nearby=occlusion_and_shafts(s.uv,dist);
+        ambient=nearby.data;
+        contact=nearby.color;
+    }
     let mode=frame.modes.x;
     if depth_value>=1. {
         if baking{return vec4f(0.,0.,0.,-1.);}
@@ -345,6 +466,7 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
         let hue=mix(vec3f(0.04,0.42,0.82),vec3f(1.,0.48,0.032),smoothstep(0.02,0.42,extra.x+extra.y));
         return vec4f(mix(neutral,hue,clamp(extra.x+extra.y+extra.z,0.,1.)),1.);
     }
+    if mode==19u {return vec4f(sqrt(contact/(contact+vec3f(0.12))),1.);}
     if mode==1u { return vec4f(base.rgb,1.); }
     if mode==2u { return vec4f(n*0.5+0.5,1.); }
     if mode==3u { return vec4f(vec3f(rough),1.); }
@@ -382,7 +504,7 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     if mode==12u{return vec4f(bounce.rgb,1.);}
     if mode==13u{return vec4f(vec3f(bounce.w),1.);}
     let diffuse_env=sky*frame.sun_color.w*bounce.w+bounce.rgb;
-    var color=diffuse_env*diffuse*ao+sky_spec*spec_ao*mix(1.,bounce.w,rough);
+    var color=(diffuse_env*ao+contact*extra.a)*diffuse+sky_spec*spec_ao*mix(1.,bounce.w,rough);
     color+=brdf(material,frame.sun.xyz)*frame.sun_color.xyz*frame.sun.w*sun_vis;
     for(var i=0u;i<frame.counts.x;i++){
         let light=lights[i];

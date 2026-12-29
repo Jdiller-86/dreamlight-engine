@@ -113,3 +113,43 @@ fn lighting_survives_save_and_export_but_discards_stale_results() -> Result<()> 
     assert!(app.studio.editor.scene.illumination.file.is_empty());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn nearby_emissive_surface_returns_light_to_diffuse_ground() -> Result<()> {
+    use dreamlight::render::{Gpu, Options, Renderer};
+    let root = tempfile::tempdir()?;
+    let mut scene = Scene { terrain: None, ..Default::default() };
+    scene.camera.position = Vec3::new(0., 1.25, 1.65);
+    scene.camera.aim(Vec3::new(0., 0., -0.29));
+    scene.environment.sun_strength = 0.;
+    scene.environment.sky_light = 0.;
+    scene.environment.water = false;
+    scene.environment.fog_density = 0.;
+    scene.post.temporal = false;
+    scene.post.contact_light = ContactLight { enabled: true, radius: 0.97, thickness: 0.28, strength: 1. };
+    let mut floor = Entity::new(1, "Floor", Vec3::new(0., -0.1, 0.)).with_mesh("cube");
+    floor.transform.scale = Vec3::new(6., 0.2, 6.);
+    floor.mesh.as_mut().unwrap().surface.roughness = 1.;
+    let mut panel = Entity::new(2, "Luminous panel", Vec3::new(0., 0.62, -0.58)).with_mesh("cube");
+    panel.transform.scale = Vec3::new(2.8, 1.24, 0.16);
+    panel.mesh.as_mut().unwrap().surface.emission = Vec3::X * 2.;
+    scene.entities.extend([floor, panel]);
+    let options = Options { quality: Quality::High, ..Default::default() };
+    let mut renderer =
+        Renderer::new(Gpu::headless()?, root.path(), [512, 320], options.quality, &scene.environment.sky)?;
+    let mut sample = |scene: &Scene| -> Result<Vec3> {
+        renderer.render(scene, &scene.camera, &options)?;
+        let hit = renderer.inspect(glam::Vec2::splat(0.5))?;
+        assert_eq!(hit.id, 1);
+        Ok(hit.radiance)
+    };
+    let color = sample(&scene)?;
+    assert!(color.x > 0.018 && color.y < 0.001 && color.z < 0.001, "{color:?}");
+    scene.post.contact_light.strength = 0.;
+    assert!(sample(&scene)?.max_element() < 0.001);
+    scene.post.contact_light.strength = 1.;
+    scene.entities[1].transform.position.z -= 2.;
+    assert!(sample(&scene)?.max_element() < 0.001);
+    Ok(())
+}

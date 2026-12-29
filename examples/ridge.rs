@@ -73,7 +73,7 @@ fn main() -> Result<()> {
             sun_radius: 0.37,
             sun_color: Vec3::new(1., 0.859, 0.697),
             sun_strength: 34.,
-            sky_light: 0.448,
+            sky_light: 0.575,
             sky_brightness: 1.2,
             fog_density: 0.0205,
             fog_falloff: 0.04,
@@ -88,11 +88,12 @@ fn main() -> Result<()> {
         },
         post: Post {
             exposure: 0.74,
-            contrast: 1.142,
+            contrast: 1.106,
             bloom: 0.043,
-            temperature: 0.179,
-            saturation: 0.986,
+            temperature: 0.265,
+            saturation: 0.91,
             ao: 1.12,
+            contact_light: ContactLight { enabled: true, radius: 1.04, thickness: 0.119, strength: 1.28 },
             sharpness: 0.332,
             tonemap: Tone::Filmic,
             focus: 7.29,
@@ -1692,8 +1693,8 @@ fn main() -> Result<()> {
     }
     let walk_take = footpath(&scene, path.parent().unwrap(), &finished)?;
     scene.sequences.push(walk_take);
-    scene.illumination.sky_occlusion = 0.55;
-    scene.illumination.bounce = 1.605;
+    scene.illumination.sky_occlusion = 0.5;
+    scene.illumination.bounce = 1.76;
     scene.illumination.grid = ProbeGrid {
         origin: Vec3::new(-11.5, 0.61, -29.),
         step: Vec3::new(2.5, 2.72, 2.5),

@@ -103,6 +103,7 @@ pub struct Uniform {
     gi_dims: [u32; 4],
     land: [u32; 4],
     pages: [[u32; 4]; 16],
+    contact: V,
 }
 impl Uniform {
     pub(super) fn set_volume(&mut self, light: &Illumination, grid: &ProbeGrid) {
@@ -186,6 +187,20 @@ impl Uniform {
                 if options.capture { 2 } else { options.baking as u32 },
             ],
             sh: sky.sh,
+            contact: [
+                if post.contact_light.enabled
+                    && options.quality.rank() >= 2
+                    && !options.capture
+                    && !options.baking
+                {
+                    post.contact_light.radius
+                } else {
+                    0.
+                },
+                post.contact_light.thickness,
+                post.contact_light.strength,
+                0.,
+            ],
             gi_origin: [0.; 4],
             gi_step: [1.; 4],
             gi_dims: [0; 4],
@@ -541,7 +556,15 @@ impl Pipelines {
             }
             .build(gpu, "screen_vs", Some(fs))
         };
-        let ambient = fullscreen("ambient_fs", HDR);
+        let ambient = Pipeline {
+            module: &light,
+            layouts: &[&frame, &screen, &inputs, &reflections],
+            vertices: &[],
+            colors: &[HDR, HDR],
+            depth: None,
+            blend: None,
+        }
+        .build(gpu, "screen_vs", Some("ambient_fs"));
         let lighting = fullscreen("lighting_fs", HDR);
         let surface = fullscreen("surface_fs", HDR);
         let lens = fullscreen("lens_fs", F::R16Float);
@@ -583,6 +606,7 @@ pub struct Targets {
     pub screen: w::BindGroup,
     pub(super) reflections: super::reflections::Bindings,
     ambient: Target,
+    bounce: Target,
     pub(super) lit: Target,
     pub composite: Target,
     coc: Target,
@@ -651,7 +675,9 @@ impl Targets {
             ],
         );
         let smaller = |n: u32| size.map(|d| d.div_ceil(n).max(1));
-        let ambient = Target::new(gpu, "Visibility", smaller(if quality == Quality::Low { 3 } else { 2 }), HDR);
+        let low = smaller(if quality == Quality::Low { 3 } else { 2 });
+        let ambient = Target::new(gpu, "Visibility", low, HDR);
+        let bounce = Target::new(gpu, "Screen diffuse bounce", low, HDR);
         let lit = Target::new(gpu, "Radiance", size, HDR);
         let composite = Target::new(gpu, "Reflections", size, HDR);
         let bloom = [2, 4, 8].map(|n| Target::new(gpu, "Bloom", smaller(n), HDR));
@@ -664,7 +690,7 @@ impl Targets {
         let input = |[a, b, c, d]: [&Target; 4]| bind_input([a, b, c, d, a]);
         let inputs = [
             input([&colors[0]; 4]),
-            input([&ambient; 4]),
+            input([&ambient, &bounce, &ambient, &ambient]),
             input([&lit; 4]),
             input([&composite; 4]),
             input([&bloom[0]; 4]),
@@ -686,6 +712,7 @@ impl Targets {
             screen,
             reflections: super::reflections::Bindings::empty(gpu, &pipes.reflections, sky),
             ambient,
+            bounce,
             lit,
             composite,
             coc,
@@ -776,6 +803,7 @@ impl Targets {
         pipeline: &w::RenderPipeline,
         target: &Target,
     ) {
+        let outputs = [target.color(true), self.bounce.color(true)];
         let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
             label: Some(
                 [
@@ -793,7 +821,7 @@ impl Targets {
                     "Finish B",
                 ][i],
             ),
-            color_attachments: &[target.color(true)],
+            color_attachments: &outputs[..if i == 0 { 2 } else { 1 }],
             ..Default::default()
         });
         pass.set_pipeline(pipeline);
