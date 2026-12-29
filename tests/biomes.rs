@@ -219,3 +219,48 @@ fn runoff_and_terraces_survive_serialization_and_feed_material_and_physics() -> 
     assert!(checked);
     Ok(())
 }
+
+#[test]
+fn refill_one_clearing_preserves_other_clearances_paint_and_omissions() -> Result<()> {
+    let mut t = world();
+    t.strokes = vec![Stroke {
+        tool: Brush::Exclude,
+        center: Vec2::new(3., 0.),
+        hardness: 0.75,
+        amount: 1.,
+        radius: 2.,
+        ..Default::default()
+    }];
+    let road = Biome { id: 15, clear: 1., ..Default::default() };
+    let shoulder = Biome {
+        id: 9,
+        clear: 0.83,
+        domain: Domain::Corridor,
+        points: vec![Vec2::new(-4., -13.), Vec2::new(-2., 7.)],
+        band: Vec2::new(0., 1.5),
+        feather: 0.57,
+        ..Default::default()
+    };
+    let mut rule = Scatter { seed: 459, density: 6., spacing: 0.143, radius: 9., ..Default::default() };
+    let place = |t: &Terrain, s: &Scatter| -> Result<Vec<_>> {
+        let f = Field::load(t, Path::new("."))?;
+        Ok(scatter(s, Mat4::IDENTITY, Some(&f)))
+    };
+    t.biomes = vec![shoulder.clone()];
+    let mut expected = place(&t, &rule)?;
+    assert!(expected.len() > 720);
+    assert!(expected.iter().all(|p| p.model.w_axis.truncate().xz().distance(Vec2::new(3., 0.)) > 1.2));
+    t.biomes.insert(0, road);
+    assert!(place(&t, &rule)?.is_empty());
+    rule.keep_in = vec![15];
+    assert_eq!(expected, place(&t, &rule)?);
+    rule.excluded.push(expected.remove(155).site);
+    let reloaded: Scatter = serde_json::from_slice(&serde_json::to_vec(&rule)?)?;
+    assert_eq!(expected, place(&t, &reloaded)?);
+    rule.keep_in.insert(0, 9);
+    let all = place(&t, &rule)?;
+    assert!(all.len() > expected.len() + 100);
+    t.biomes.clear();
+    assert_eq!(all, place(&t, &rule)?);
+    Ok(())
+}

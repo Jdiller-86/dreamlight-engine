@@ -420,6 +420,26 @@ fn placement(
         slider(ui, "Growth", &mut s.growth, 0.0..=1.);
         slider(ui, "Ground tint", &mut s.ground_tint, 0.0..=1.);
     }
+    if let Some(f) = &r.resources.field
+        && (!s.keep_in.is_empty() || f.spec.biomes.iter().any(|b| b.clear > 0.))
+    {
+        let caption = if s.keep_in.is_empty() {
+            "Keep in clearings".to_owned()
+        } else {
+            format!("Keep in clearings ({})", s.keep_in.len())
+        };
+        ui.push_id("clearings",|ui|egui::CollapsingHeader::new(caption).id_salt("refill").show(ui,|ui|{
+            quiet(ui,"Check a layer to keep this population where it clears others. Painted exclusions still apply.");
+            for b in &f.spec.biomes{
+                let mut keep=s.keep_in.contains(&b.id);
+                if (b.clear>0. || keep) && ui.push_id(b.id,|ui|ui.checkbox(&mut keep,&b.name)).inner.changed(){
+                    if keep {s.keep_in.push(b.id);s.keep_in.sort_unstable();}
+                    else{s.keep_in.retain(|&id|id!=b.id);}
+                }
+            }
+            if !s.keep_in.is_empty() && ui.button("Respect all clearings").clicked(){s.keep_in.clear();}
+        }));
+    }
     scatter(ui, s, mesh);
 }
 fn scatter(ui: &mut Ui, s: &mut Scatter, mesh: bool) {

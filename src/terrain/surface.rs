@@ -161,6 +161,7 @@ pub fn scatter(rule: &Scatter, transform: Mat4, field: Option<&Field>, host: Hos
     let (sin, cos) = surface.aspect.to_radians().sin_cos();
     let preferred = Vec3::new(sin, 0., -cos);
     let center = transform.w_axis.truncate();
+    let clearings = super::Clearings::for_rule(field, rule);
     let exclusions: HashSet<_> = rule.excluded.iter().copied().collect();
     let mut grid = HashMap::<glam::IVec3, Vec<Vec3>>::new();
     let mut cumulative = 0.;
@@ -222,7 +223,7 @@ pub fn scatter(rule: &Scatter, transform: Mat4, field: Option<&Field>, host: Hos
                     suitability = if rule.invert { 1. - v } else { v };
                     coverage = (suitability * rule.influence).clamp(0., 1.);
                 }
-                coverage *= 1. - sample.excluded;
+                coverage *= 1. - clearings.as_ref().map_or(sample.excluded, |c| c.at(p.xz()));
                 ground = ground.lerp(sample.tint, rule.ground_tint);
             } else if rule.biome != 0 {
                 continue;

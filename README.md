@@ -4,7 +4,7 @@ Dreamlight is an open 3D engine for building and playing detailed outdoor scenes
 
 ![Canopy, rendered by Dreamlight. Three survey relays lead up a redwood trail to a cable car.](docs/canopy.png)
 
-[Download builds](https://github.com/Jdiller-86/dreamlight-engine/releases) · [First project](docs/guide.md) · [Rendering notes](docs/rendering.md) · [MIT license](LICENSE)
+[Download the Windows alpha](https://github.com/Jdiller-86/dreamlight-engine/releases/tag/v0.1.0-alpha.1) · [First project](docs/guide.md) · [Rendering notes](docs/rendering.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)
 
 ## Play Canopy
 

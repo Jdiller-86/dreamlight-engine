@@ -595,14 +595,17 @@ impl Editor {
                         });
                         if let Some(i) = current {
                             let linked = t.biomes.iter().any(|b| b.input == t.biomes[i].id)
-                                || self
-                                    .scene
-                                    .entities
-                                    .iter()
-                                    .any(|e| e.scatter.as_ref().is_some_and(|s| s.biome == t.biomes[i].id));
+                                || self.scene.entities.iter().any(|e| {
+                                    e.scatter.as_ref().is_some_and(|s| {
+                                        s.biome == t.biomes[i].id || s.keep_in.contains(&t.biomes[i].id)
+                                    })
+                                });
                             if icon(ui, ic::TRASH, "Remove unlinked layer", false).clicked() {
                                 if linked {
-                                    message = Some("Detach the layer’s populations and inputs first".into());
+                                    message = Some(
+                                        "Detach the layer’s populations, clearing exceptions and inputs first"
+                                            .into(),
+                                    );
                                 } else {
                                     t.biomes.remove(i);
                                     self.layers.map = None;

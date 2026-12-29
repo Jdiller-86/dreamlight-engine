@@ -28,7 +28,7 @@ enum Command {
         #[arg(long, default_value_t = 0., allow_hyphen_values = true)]
         azimuth: f32,
     },
-    /// Compare rigid foot meshes with displaced terrain and pressure grooves at each landing.
+    /// Compare a stand or walking rig with displaced terrain and pressure grooves.
     Footing {
         #[arg(default_value=SAMPLE)]
         scene: PathBuf,

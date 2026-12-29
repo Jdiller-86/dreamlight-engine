@@ -180,12 +180,13 @@ pub(crate) fn bearing_patch(key: IVec2, marks: &[Stamp], area: Area, terrain: &F
                 if q.length_squared() > 0.395 {
                     continue;
                 }
-                let (edge, _) = profile(Print::Pad, Vec2::new(q.dot(right), q.dot(forward)));
+                let (edge, _) = profile(m.kind, Vec2::new(q.dot(right), q.dot(forward)));
                 let cover = smooth(-0.126, -0.047, edge);
                 if cover <= 0. {
                     continue;
                 }
-                let recess = 0.0018 * (1. - smooth(0.18, 0.27, q.length()));
+                let recess =
+                    if m.kind == Print::Pad { 0.0018 * (1. - smooth(0.18, 0.27, q.length())) } else { 0. };
                 let clearance = recess + 0.009 * (1. - smooth(-0.083, -0.031, edge));
                 let delta = (bed.y + dy + clearance - 0.00118 - terrain.height(p)).clamp(-0.088, 0.088);
                 let out = &mut pixels[((y - area.lo.y) * size.x + (x - area.lo.x)) as usize];

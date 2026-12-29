@@ -522,11 +522,47 @@ fn mask_direction(rule: &Scatter, field: Option<&Field>, p: Vec2) -> Vec2 {
     }
     Vec2::ZERO
 }
+// Composite only the layers that clear this population. Re-evaluate the
+// three vertex values before interpolation. A fully cleared area cannot
+// be recovered by dividing the combined coverage by (1 - mask).
+struct Clearings<'a> {
+    field: &'a Field,
+    layers: Vec<(f32, &'a [f32])>,
+}
+impl<'a> Clearings<'a> {
+    fn for_rule(field: Option<&'a Field>, rule: &Scatter) -> Option<Self> {
+        let f = field?;
+        if rule.keep_in.is_empty() || f.bare.len() != f.cells.len() {
+            return None;
+        }
+        let layers = f
+            .spec
+            .biomes
+            .iter()
+            .zip(&f.masks)
+            .filter(|(b, _)| b.enabled && b.clear > 0. && !rule.keep_in.contains(&b.id))
+            .map(|(b, m)| (b.clear, m.data.as_slice()))
+            .collect();
+        Some(Self { field: f, layers })
+    }
+    fn at(&self, p: Vec2) -> f32 {
+        let (a, b, c, x, z) = self.field.triangle(p);
+        let vertex = |i: usize| {
+            let mut value = self.field.bare[i].excluded;
+            for (strength, mask) in &self.layers {
+                value += (1. - value) * (strength * mask[i]).clamp(0., 1.);
+            }
+            value
+        };
+        vertex(a) * (1. - x - z) + vertex(b) * x + vertex(c) * z
+    }
+}
 pub fn scatter(s: &Scatter, model: Mat4, field: Option<&Field>) -> Vec<Placement> {
     if s.on_mesh.is_some() {
         // A missing host must never spill its population onto the ground.
         return Vec::new();
     }
+    let clearings = Clearings::for_rule(field, s);
     let mut out = Vec::with_capacity(s.count.min(65536) as usize);
     let mut grid = HashMap::<(i32, i32), Vec<Vec2>>::new();
     let cell = s.spacing.max(0.05);
@@ -583,7 +619,7 @@ pub fn scatter(s: &Scatter, model: Mat4, field: Option<&Field>) -> Vec<Placement
             if sample.height < s.elevation.x || sample.height > s.elevation.y {
                 continue;
             }
-            masked = sample.excluded > rng.unit();
+            masked = clearings.as_ref().map_or(sample.excluded, |c| c.at(xy)) > rng.unit();
             if s.biome != 0 {
                 if f.mask(s.biome).is_none() {
                     return Vec::new();

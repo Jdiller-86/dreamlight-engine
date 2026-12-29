@@ -483,6 +483,9 @@ impl Dependencies {
                     self.material(&assets::read_binding(&self.root, &slot.material, &slot.surface)?.maps)?;
                 }
                 let model = &mesh.source;
+                if let Some(setup) = &e.mount {
+                    setup.bind(&assets::load(&self.root, model)?)?;
+                }
                 if let Some(walk) = &e.walker {
                     walk.validate(e)?;
                     for clip in &walk.clips {

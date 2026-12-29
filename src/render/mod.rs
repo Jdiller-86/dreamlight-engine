@@ -189,6 +189,7 @@ impl Renderer {
         self.resources.hide_scatter = options.hide_scatter;
         let mut walker_marks = Vec::new();
         let mut taps = vec![];
+        self.resources.seat_stands(scene, &poses, &mut walker_marks);
         if scene.soil.footsteps && !options.baking && !options.capture {
             crate::walker::resting_prints(scene, &poses, self.resources.field.as_deref(), &mut walker_marks);
             crate::walker::preview_landings(

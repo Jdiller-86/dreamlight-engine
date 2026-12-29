@@ -180,30 +180,59 @@ def save(key, animated=False):
     ops.object.delete()
 
 def beacon():
-    # Folding tripod and two-part dampers. Each foot has a separate cleat and pivot.
-    for a in (-pi/6, pi/2, 7*pi/6):
+    # Three independent top pivots, sliding pistons and flat swivel pads.
+    # The node origins are the mechanical joints read by the mount solver.
+    for i, a in enumerate((-pi/6, pi/2, 7*pi/6)):
         d = Vector((cos(a),sin(a),0))
         tangent = Z.cross(d)
         top = d*0.135 + Z*1.08
-        floor = d*0.56 + Z*0.072
-        mix = lambda f: floor.lerp(top,f)
-        box(d*0.58 + Z*0.028,(0.245,0.154,0.062),coal,0.016,(0,0,a))
-        box(d*0.565 + Z*0.063,(0.181,0.116,0.051),dark,0.012,(0,0,a))
-        disc(floor+Z*0.027,tangent,0.051,0.163,steel,0.005,16)
-        rod(mix(0.055),mix(0.72),0.033,steel,0.003)
-        rod(mix(0.24),mix(0.93),0.055,orange,0.006,12,0.066)
-        for t,w in [(0.225,0.055),(0.33,0.063),(0.884,0.073)]:
-            rod(mix(t-0.025),mix(t+0.025),w,dark,0.004,16)
-        for t in (0.58,0.635):
-            rod(mix(t),mix(t+0.028),0.062,ivory,0,16)
+        bottom = d*0.56
+        pivot = bottom+Z*0.104
+        mix = lambda f: pivot.lerp(top,f)
+        key = str(i+1)
+        for h, radius, width, material in [
+                (.014, .108, .028, coal), (.025, .112, .013, dark),
+                (.036, .106, .013, steel), (.047, .092, .014, orange),
+                (.054, .071, .012, dark), (.066, .054, .024, steel),
+                (.076, .052, .012, coal)]:
+            disc(bottom+Z*h, Z, radius, width, material, .002, 32)
+        for j in range(6):
+            angle = a+tau*j/6
+            at = bottom+X*(.082*cos(angle))+Y*(.082*sin(angle))
+            disc(at+Z*.054,Z,.008,.012,dark,.001,6)
+            disc(at+Z*.061,Z,.004,.003,steel,.0007,6)
+        assembly("Shoe."+key,bottom)
+        # Rounded trunnion and safety rings on the polished lower rod.
+        rod(mix(.0),mix(.628),.031,steel,.003)
+        disc(pivot,tangent,.043,.086,dark,.007,24)
         for side in (-1,1):
-            rod(mix(0.35)+tangent*(0.061*side),mix(0.9)+tangent*(0.061*side),0.011,dark,0,10)
-            disc(top+tangent*(side*0.082),tangent,0.068,0.025,coal,0.004,20)
-            disc(top+tangent*(side*0.10),tangent,0.035,0.014,steel,0.0015,6)
-        rod(mix(0.47),d*0.06+Z*0.67,0.016,dark,0.001,12)
-        disc(mix(0.47),tangent,0.033,0.15,steel,0.002,12)
-        box(top,(0.175,0.139,0.185),dark,0.016,(0,0,a))
-        disc(d*0.645+Z*0.08,Z,0.019,0.029,steel,0.002,6)
+            disc(pivot+tangent*(side*.044),tangent,.029,.013,steel,.002,16)
+            disc(pivot+tangent*(side*.053),tangent,.018,.011,coal,.002,6)
+        rod(mix(.044),mix(.091),.037,dark,.003,20)
+        for t in [.051,.073,.095]:
+            rod(mix(t),mix(t+.007),.038,steel,.001,16)
+        for j in range(21):
+            t=.128+.022*j
+            r=.032 if j%5 else .033
+            rod(mix(t),mix(t+.0028),r,dark,0,16)
+        assembly("Slide."+key,pivot)
+        # The upper outer barrel never stretches. The inner rod moves in it.
+        rod(mix(.345),mix(.968),.054,orange,.006,16,.066)
+        rod(mix(.332),mix(.364),.052,dark,.002,20)
+        rod(mix(.327),mix(.337),.044,steel,.001,20)
+        for t,w in [(.373,.059),(.464,.064),(.886,.072)]:
+            rod(mix(t-.019),mix(t+.019),w,coal,.004,20)
+        for t in (.61,.66):
+            rod(mix(t),mix(t+.026),.062,ivory,0,20)
+        for side in (-1,1):
+            rod(mix(.465)+tangent*(.059*side),mix(.881)+tangent*(.059*side),.009,dark,0,10)
+            disc(top+tangent*(side*.082),tangent,.068,.025,coal,.004,20)
+            disc(top+tangent*(side*.10),tangent,.035,.014,steel,.0015,6)
+            disc(top+tangent*(side*.11),tangent,.014,.011,dark,.001,6)
+            disc(mix(.47)+tangent*(side*.069),tangent,.027,.02,steel,.002,14)
+            disc(mix(.47)+tangent*(side*.083),tangent,.014,.009,dark,.001,6)
+        box(top,(.175,.139,.185),dark,.016,(0,0,a))
+        assembly("Sleeve."+key,top)
     rod((0,0,0.46),(0,0,1.25),0.063,dark,0.008)
     for height,radius,depth,mat in [
         (0.495,0.087,0.11,coal),(0.67,0.096,0.066,steel),(0.78,0.083,0.095,orange),
@@ -336,6 +365,8 @@ def drone():
     save("survey_drone", True)
 
 if __name__ == "__main__":
+    import sys
     beacon()
-    cargo()
-    drone()
+    if '--receiver-only' not in sys.argv:
+        cargo()
+        drone()

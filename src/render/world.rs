@@ -20,6 +20,7 @@ mod photometry;
 mod pressure;
 mod sectors;
 mod stains;
+mod supports;
 use anyhow::{Result, ensure};
 use bytemuck::{Pod, Zeroable};
 use frustum::{Frustum, Passes};
@@ -334,6 +335,7 @@ pub struct Resources {
     pub use_blocks: bool,
     pub shadows_dirty: bool,
     pub terrain_revision: u64,
+    mounts: HashMap<Id, supports::Mounted>,
     pub(super) hide_scatter: bool,
     pub field: Option<Arc<Field>>,
     patches: Patches,
@@ -377,6 +379,7 @@ impl Resources {
             webs: Default::default(),
             hide_scatter: false,
             terrain_revision: 0,
+            mounts: Default::default(),
             root: root.to_owned(),
             field: None,
             patches: Default::default(),
@@ -706,6 +709,7 @@ impl Resources {
                 || self.field.as_ref().is_none_or(|f| &f.spec != t || f.anchors != stamps)
             {
                 self.sync_terrain(gpu, t, stamps, preview)?;
+                self.mounts.clear();
             }
         } else if self.field.take().is_some() {
             self.stamps.clear();
@@ -715,6 +719,7 @@ impl Resources {
         }
         self.webs.sync(gpu, &self.root, scene)?;
         self.sync_objects(gpu, scene, poses)?;
+        self.fit_stands(scene, poses)?;
         self.stains.sync(gpu, scene, poses, &self.placements, self.residents.dirty)?;
         self.update_residents(scene);
         Ok(())
@@ -1102,7 +1107,10 @@ impl Resources {
             let previous = history.and_then(|h| h.poses.get(&e.id)).copied().unwrap_or(pose);
             let prior =
                 history.filter(|h| h.time != time).and_then(|h| motion.map(|a| model.rig.evaluate(a, h.time)));
-            let globals = walked.or(sampled.as_ref()).unwrap_or(&model.rest);
+            let globals = walked
+                .or(sampled.as_ref())
+                .or_else(|| e.mount.as_ref().and_then(|_| self.stand(e.id)).map(|fit| &fit.globals))
+                .unwrap_or(&model.rest);
             let old = history
                 .and_then(|h| h.walkers.get(&e.id))
                 .filter(|v| walked.is_some() && v.len() == globals.len())

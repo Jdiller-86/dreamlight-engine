@@ -520,6 +520,10 @@ record!(Scatter {
     bearing: Bearing = Bearing::default(),
     #[serde(skip_serializing_if="Vec::is_empty")]
     excluded: Vec<Site> = vec![],
+    // Refill selected procedural clearings. Painted exclusion and individual
+    // site omissions still apply.
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    keep_in: Vec<Id> = vec![],
     contact: Contact = Contact::Rigid,
     biome: Id = 0,
     invert: bool = false,
@@ -1346,6 +1350,8 @@ record!(Entity {
     animation: Option<Animation> = None,
     #[serde(skip_serializing_if="Option::is_none")]
     walker: Option<crate::walker::Walker> = None,
+    #[serde(skip_serializing_if="Option::is_none")]
+    mount: Option<crate::supports::Mount> = None,
     agent: Option<Agent> = None,
     #[serde(skip_serializing_if="Option::is_none")]
     plant_volume:Option<PlantVolume> = None,
@@ -1497,9 +1503,9 @@ impl Imprint {
             && self.yaw.is_finite()
             && (0.025..=1.6).contains(&self.length)
             && (0.01..=4.).contains(&self.pressure)
-            && self
-                .bearing
-                .is_none_or(|b| self.kind == Print::Pad && b.is_finite() && b.abs().max_element() < 1e6)
+            && self.bearing.is_none_or(|b| {
+                matches!(self.kind, Print::Pad | Print::Impact) && b.is_finite() && b.abs().max_element() < 1e6
+            })
     }
 }
 record!(SoilLayer {
@@ -1778,6 +1784,19 @@ impl Scene {
                 "Invalid transform on {}",
                 e.name
             );
+            if let Some(s) = &e.mount {
+                s.validate()?;
+                ensure!(
+                    e.walker.is_none()
+                        && e.animation.is_none()
+                        && e.breakable.is_none()
+                        && e.scatter.is_none()
+                        && e.mesh.as_ref().is_some_and(|m| m.part < 0 && m.contact == Contact::Rigid)
+                        && e.body.as_ref().is_none_or(|b| b.motion == MotionType::Static),
+                    "Adjustable supports need a whole, rigid static model on {}",
+                    e.name
+                );
+            }
             if let Some(w) = &e.walker {
                 w.validate(e)?;
             }
@@ -1884,6 +1903,11 @@ impl Scene {
                         e.name
                     );
                 }
+                ensure!(
+                    !s.keep_in.contains(&0) && s.keep_in.windows(2).all(|w| w[0] < w[1]),
+                    "Clearing IDs on {} must be unique, positive and sorted",
+                    e.name
+                );
                 ensure!(
                     s.density.is_finite()
                         && s.density >= 0.

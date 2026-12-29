@@ -1,6 +1,6 @@
 [package]
 name = "dreamlight"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 edition = "2024"
 license = "MIT"
 description = "Native 3D game engine, player and scene authoring tools"
