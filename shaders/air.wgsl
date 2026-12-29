@@ -68,15 +68,25 @@ fn lamp_air(lamp:Lamp,center:vec3f,dir:vec3f,half:f32,g:f32)->f32 {
     }
     return sum/f32(k);
 }
-fn illuminate(p:vec3f,dir:vec3f,dist:f32,center:vec3f,half:f32)->vec3f {
+fn illuminate(p:vec3f,dir:vec3f,dist:f32,center:vec3f,half:f32,uv:vec2f,z:vec2f)->vec3f {
     let ambient=frame.fog.rgb*(0.22+frame.sun_color.w*0.73);
     let g=frame.atmosphere.y;
     let sun=directional(p,dist)*frame.sun.w*frame.water_color.w*henyey(g,dot(dir,frame.sun.xyz));
     var light=ambient+frame.sun_color.rgb*sun;
     if frame.air.w>0. {
-        for(var i=0u;i<frame.counts.x;i++) {
-            let lamp=lights[i];
-            light+=lamp.color.rgb*(lamp.color.w*lamp_air(lamp,center,dir,half,g)*frame.air.w);
+        if frame.cluster.z==0u {
+            for(var i=0u;i<frame.counts.x;i++){
+                let lamp=lights.lamps[i];
+                light+=lamp.color.rgb*(lamp.color.w*lamp_air(lamp,center,dir,half,g)*frame.air.w);
+            }
+        }else{
+            var local=light_list(uv,z);
+            loop {
+                let i=next_light(&local);
+                if i>=frame.counts.x {break;}
+                let lamp=lights.lamps[i];
+                light+=lamp.color.rgb*(lamp.color.w*lamp_air(lamp,center,dir,half,g)*frame.air.w);
+            }
         }
     }
     return light;
@@ -127,7 +137,8 @@ fn scatter_air(@builtin(global_invocation_id) cell:vec3u){
     if frame.temporal.w>=0. {
         jitter=fract(vec3f(id)+frame.temporal.z*vec3f(0.75487766,0.56984029,0.61803399))-0.5;
     }
-    let sample_ray=fog_ray((center.xy+jitter.xy*0.88)/vec2f(dims.xy));
+    let sample_uv=(center.xy+jitter.xy*0.88)/vec2f(dims.xy);
+    let sample_ray=fog_ray(sample_uv);
     let offset=sample_ray*(frame.air.x*sq((center.z+jitter.z)/f32(dims.z)));
     let dist=length(offset);
     let p=origin+offset;
@@ -138,7 +149,8 @@ fn scatter_air(@builtin(global_invocation_id) cell:vec3u){
     }
     let segment=frame.air.x/sq(f32(dims.z));
     let middle=origin+sample_ray*(segment*(sq(center.z)+0.25));
-    var light=vec4f(value.rgb*illuminate(p,safe_unit(offset),dist,middle,length(sample_ray)*segment*center.z),value.a);
+    let bounds=segment*vec2f(sq(center.z-0.5),sq(center.z+0.5));
+    var light=vec4f(value.rgb*illuminate(p,safe_unit(offset),dist,middle,length(sample_ray)*segment*center.z,sample_uv+frame.temporal.xy,bounds),value.a);
     if frame.temporal.w>0. && layers.controls.y>0. {
         // Previous clip.w is forward distance, independent of the FOV.
         let h=frame.prev_vp*vec4f(position,1.);

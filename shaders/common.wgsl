@@ -19,7 +19,7 @@ struct Frame {
     lens: vec4f,         // focus, aperture, FXAA, near
     modes: vec4u,        // debug view, diffuse, tone curve, selected id
     splits: vec4f,       // cascade radii and inverse shadow size
-    counts: vec4u,       // local lights, quality, grid, reserved
+    counts: vec4u,       // local lights, quality, grid, baking mode
     sh: array<vec4f,9>,
     prev_vp: mat4x4f,
     prev_eye: vec4f,
@@ -38,6 +38,7 @@ struct Frame {
     ripples:array<vec4f,16>, // surface XYZ, age / pressure, length, speed, lifetime
     lamps:array<mat4x4f,12>,
     tiles:array<vec4f,12>,  // normalized offset, side, texel size
+    cluster:vec4u, // screen columns, rows, words per mask, depth slices
 }
 // Fissured bark uses the same byte for a different purpose.
 fn flexibility(bits:u32)->f32{
@@ -115,7 +116,59 @@ fn lamp_visibility(lamp:Lamp,p:vec3f,n:vec3f,l:vec3f,dist:f32,atlas:texture_dept
 
 @group(0) @binding(1) var<storage, read> objects: array<Object>;
 @group(0) @binding(2) var<storage, read> joints: array<mat4x4f>;
-@group(0) @binding(3) var<storage, read> lights: array<Lamp>;
+// Sorted bitsets keep the same floating point addition order as a
+// direct traversal. The two depth masks span a volume sample. Wider
+// segments keep every depth along that ray, never just its midpoint.
+struct LightTable {
+    lamps: array<Lamp,1024>,
+    bins: array<u32>,
+}
+@group(0) @binding(3) var<storage, read> lights: LightTable;
+struct LightList {
+    tile: u32,
+    first: u32,
+    last: u32,
+    groups: u32,
+    offset: u32,
+    remaining: u32,
+}
+fn bin_mask(list:LightList,k:u32)->u32 {
+    let screen = lights.bins[list.tile+k];
+    if list.first==list.last {return screen & lights.bins[list.first+k];}
+    if list.last>list.first+frame.cluster.z {return screen;}
+    return screen & (lights.bins[list.first+k] | lights.bins[list.last+k]);
+}
+fn light_list(uv:vec2f,span:vec2f)->LightList {
+    let size=frame.cluster;
+    var list=LightList();
+    if size.z>0u {
+        let cell=min(vec2u(max(uv,vec2f(0.))*vec2f(size.xy)),size.xy-1u);
+        let depth=min(vec2u(log2(max(vec2f(0.),span)+1.)*8.),vec2u(size.w-1u));
+        list.tile=(cell.x+cell.y*size.x)*size.z;
+        list.first=(size.x*size.y+depth.x)*size.z;
+        list.last=(size.x*size.y+depth.y)*size.z;
+        list.groups=bin_mask(list,0u);
+    }
+    return list;
+}
+fn next_light(list:ptr<function,LightList>)->u32 {
+    if frame.cluster.z==0u {
+        let i=(*list).offset;
+        (*list).offset=i+1u;
+        return i;
+    }
+    while (*list).remaining==0u {
+        let groups=(*list).groups;
+        if groups==0u {return frame.counts.x;}
+        (*list).groups=groups & (groups-1u);
+        let group=firstTrailingBit(groups);
+        (*list).offset=32u*group;
+        (*list).remaining=bin_mask(*list,group+1u);
+    }
+    let members=(*list).remaining;
+    (*list).remaining=members & (members-1u);
+    return (*list).offset+firstTrailingBit(members);
+}
 @group(0) @binding(4) var<storage, read> visible_indices: array<u32>;
 struct LightSample{
     position: vec4f,

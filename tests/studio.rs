@@ -1044,3 +1044,67 @@ fn aim_inspect_design_and_undo_a_spotlight() -> Result<()> {
     assert!(resolve(dir.path(), &beam)?.is_file());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn trace_lamps_from_a_sampled_wall() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Wall.dream");
+    let mut s = Scene { terrain: None, ..Default::default() };
+    s.camera.position = Vec3::new(0., 1., 6.);
+    s.camera.aim(Vec3::new(0., 1., 0.));
+    s.environment.sun_strength = 0.15;
+    let mut wall = Entity::new(1, "Receiver", Vec3::new(0., 1., -0.1)).with_mesh("cube");
+    wall.transform.scale = Vec3::new(15., 8., 0.2);
+    s.entities.push(wall);
+    for i in 0..91 {
+        let pos = Vec3::new((i % 13) as f32 - 6., (i / 13) as f32 - 2., 0.62);
+        let mut lamp = Entity::new(i + 2, format!("Cell {i:02}"), pos);
+        lamp.light = Some(Light {
+            intensity: 0.52,
+            range: 1.23,
+            color: Vec3::new(1., 0.55, 0.15),
+            ..Default::default()
+        });
+        s.entities.push(lamp);
+    }
+    s.save(&path)?;
+    let mut e = Editor::new(path, s, false);
+    e.selection = Selection::Object(2);
+    e.options.quality = Quality::Balanced;
+    e.show_lamps(0.);
+    let mut app = Offscreen::new(e, [1780, 1030])?;
+    let save = |app: &Offscreen, name: &str| -> Result<()> {
+        if let Some(folder) = std::env::var_os("DREAMLIGHT_LAMP_CAPTURES") {
+            let root = std::path::PathBuf::from(folder);
+            std::fs::create_dir_all(&root)?;
+            app.save(&root.join(format!("{name}.png")))?;
+        }
+        Ok(())
+    };
+    app.run(6)?;
+    save(&app, "Meters")?;
+    click(&mut app, egui::pos2(1305., 755.))?;
+    app.run(2)?;
+    assert_eq!(app.studio.editor.options.view, ViewMode::LightDensity);
+    let p = app.studio.editor.viewport.center();
+    let mods = Modifiers { shift: true, ..Default::default() };
+    let button =
+        |pressed| Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: mods };
+    app.tick(vec![Event::PointerMoved(p), Event::ModifiersChanged(mods)], DT)?;
+    app.tick(vec![button(true)], DT)?;
+    app.tick(vec![button(false), Event::ModifiersChanged(Modifiers::default())], DT)?;
+    app.run(6)?;
+    save(&app, "WallTest")?;
+    let sample = app.studio.editor.sampled_surface().unwrap().lights.as_ref().unwrap();
+    assert_eq!(sample.in_range[0].0, 47);
+    assert!(sample.candidates < sample.visible / 2);
+    click(&mut app, egui::pos2(298., 430.))?;
+    app.run(14)?;
+    save(&app, "ListTest")?;
+    click(&mut app, egui::pos2(338., 483.))?;
+    app.run(4)?;
+    save(&app, "Revealed")?;
+    assert!(app.studio.editor.selection == Selection::Object(47));
+    Ok(())
+}

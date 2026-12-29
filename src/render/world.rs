@@ -9,6 +9,7 @@ use crate::{
     scene::*,
     terrain::{self, Field, Placement},
 };
+pub(super) mod clusters;
 mod frustum;
 mod lamps;
 mod landscape;
@@ -55,6 +56,8 @@ pub struct Lamp {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LightUse {
     pub id: Id,
+    pub position: Vec3,
+    pub range: f32,
     pub faces: u32,
     pub side: u32,
     pub over_budget: bool,
@@ -70,6 +73,8 @@ pub struct RenderStats {
     pub shadow_draws: u32,
     pub local_faces: u32,
     pub light_usage: Vec<LightUse>,
+    pub light_grid: [u32; 3],
+    pub light_index_bytes: u64,
     pub unshadowed_lamps: u32,
     pub local_triangles: u64,
     pub shadow_triangles: u64,

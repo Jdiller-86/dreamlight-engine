@@ -175,3 +175,75 @@ fn angular_seams_preserve_power_and_distinguish_shadowed_mist() -> Result<()> {
     assert!(open > blocked.saturating_add(35));
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn clustered_and_direct_lights_match_on_surfaces_and_through_the_fog() -> Result<()> {
+    let mut s = studio();
+    s.camera.position = Vec3::new(-0.4, 0.1, 0.3);
+    s.camera.aim(Vec3::new(0., 0., -6.));
+    s.camera.roll = -13.8;
+    s.camera.fov = 75.;
+    s.environment.air.enabled = true;
+    s.environment.air.range = 26.;
+    s.environment.air.lights = 1.;
+    s.environment.fog_density = 0.04;
+    s.environment.fog_color = Vec3::ZERO;
+    let mut receiver = Entity::new(1, "Wall", Vec3::new(0., 0., -6.25)).with_mesh("cube");
+    receiver.transform.scale = Vec3::new(41., 20., 0.5);
+    s.entities.push(receiver);
+    let mut r =
+        Renderer::new(Gpu::headless()?, Path::new("projects/Stillwater"), [335, 205], Quality::High, "")?;
+    let mut rng = dreamlight::terrain::Rng(0x4118);
+    for i in 0..285 {
+        let pos = Vec3::new(rng.range(-6., 6.), rng.range(-4., 4.), rng.range(-6.15, 0.6));
+        let mut b = lamp(if i % 5 == 1 { LightKind::Spot } else { LightKind::Point }, i + 2, pos);
+        let l = b.light.as_mut().unwrap();
+        l.range = rng.range(0.09, 3.4);
+        l.cast_shadows = i < 3;
+        l.color = Vec3::new(rng.range(0.01, 0.15), rng.range(0.05, 0.45), rng.range(0.1, 0.7));
+        l.intensity = rng.range(0.04, 0.54);
+        if i % 4 == 0 {
+            l.profile = "assets/lighting/sedge_fan.ies".into();
+        }
+        s.entities.push(b);
+    }
+    for (view, temporal) in [
+        (ViewMode::Lit, false),
+        (ViewMode::Lit, true),
+        (ViewMode::Illuminance, false),
+        (ViewMode::Scattering, false),
+    ] {
+        s.post.temporal = temporal;
+        let mut samples = Vec::new();
+        for clustered_lights in [false, true] {
+            r.reset_history();
+            for i in 0..if temporal { 6 } else { 1 } {
+                r.render(
+                    &s,
+                    &s.camera,
+                    &Options { view, clustered_lights, time: i as f32 / 60., ..Default::default() },
+                )?;
+            }
+            let sample = r.inspect(glam::Vec2::new(0.51, 0.46))?.lights.unwrap();
+            assert_eq!(sample.visible, r.stats.lights);
+            assert!(sample.visible > 80);
+            assert_eq!(clustered_lights, r.stats.light_index_bytes > 0);
+            if clustered_lights {
+                assert!(sample.candidates < sample.visible / 2);
+            } else {
+                assert_eq!(sample.visible, sample.candidates);
+            }
+            assert!(!sample.in_range.is_empty());
+            samples.push((sample.in_range, r.capture()?.into_raw()));
+        }
+        assert_eq!(samples[0].0, samples[1].0);
+        let changed = samples[0].1.iter().zip(&samples[1].1).filter(|(a, b)| a != b).count();
+        assert_eq!(changed, 0, "{view:?}, temporal {temporal}");
+    }
+    s.entities.truncate(3);
+    r.render(&s, &s.camera, &Options::default())?;
+    assert_eq!(r.stats.light_index_bytes, 0);
+    assert_eq!(r.stats.light_grid, [0; 3]);
+    Ok(())
+}

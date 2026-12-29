@@ -31,6 +31,8 @@ pub struct Options {
     pub hide_scatter: bool,
     /// Restrict local illumination to one lamp while editing.
     pub solo_light: Option<Id>,
+    /// Cull lists of many local lights by screen position and view depth.
+    pub clustered_lights: bool,
     pub baking: bool,
     pub capture: bool,
     pub grid: bool,
@@ -52,6 +54,7 @@ impl Default for Options {
             grade_split: false,
             occlusion: false,
             spatial_cutouts: true,
+            clustered_lights: true,
             terrain_prepass: true,
             time: 0.,
             passage: None,
@@ -134,6 +137,7 @@ pub struct Uniform {
     ripples: [[V; 2]; 8],
     lamps: [Matrix; MAX_FACES],
     tiles: [V; MAX_FACES],
+    cluster: [u32; 4],
 }
 impl Uniform {
     pub(super) fn water_contacts(
@@ -301,6 +305,7 @@ impl Uniform {
             ripples: Default::default(),
             lamps: Default::default(),
             tiles: Default::default(),
+            cluster: [options.clustered_lights as u32, 0, 0, 0],
             atmosphere: [
                 env.fog_start.max(0.),
                 env.anisotropy.clamp(-0.85, 0.95),
@@ -457,6 +462,7 @@ pub struct FrameBuffers {
     pub(super) instances: w::Buffer,
     joints: w::Buffer,
     lights: w::Buffer,
+    pub(super) clusters: clusters::Clusters,
     profiles: Option<w::TextureView>,
     pub(super) visible: w::Buffer,
     cached: std::sync::Weak<Vec<Instance>>,
@@ -480,7 +486,7 @@ impl FrameBuffers {
         let probes =
             gpu.alloc("Diffuse probe table", storage, 32768 * size_of::<super::volume::Probe>() as u64);
         let joints = gpu.alloc("Skin palettes", storage, 64 * 65536);
-        let lights = gpu.alloc("Local lights", storage, 1024 * size_of::<Lamp>() as u64);
+        let lights = gpu.alloc("Local lights", storage, clusters::TABLE_BYTES);
         let ground = gpu.alloc("Empty landscape", storage, 32);
         let blank_stains = gpu.alloc("No contact stains", storage, 16);
         let ground_surface = gpu
@@ -525,6 +531,7 @@ impl FrameBuffers {
             instances,
             joints,
             lights,
+            clusters: Default::default(),
             ground,
             fallback: ground_surface,
             stains: None,
@@ -557,10 +564,22 @@ impl FrameBuffers {
             *self = Self::new(gpu, &pipes.frame, size.next_power_of_two().min(limit));
         }
         anyhow::ensure!(
-            draws.joints.len() <= 65536 && draws.lights.len() <= 1024,
+            draws.joints.len() <= 65536 && draws.lights.len() <= clusters::MAX_LIGHTS,
             "Too many visible skin matrices or lights"
         );
         data.counts[0] = draws.lights.len() as u32;
+        if data.cluster[0] != 0 && draws.lights.len() > 12 {
+            data.cluster =
+                self.clusters.build(&draws.lights, Mat4::from_cols_array_2d(&data.vp), draws.stats.size);
+            gpu.queue.write_buffer(
+                &self.lights,
+                clusters::LAMP_BYTES,
+                bytemuck::cast_slice(&self.clusters.masks),
+            );
+        } else {
+            data.cluster = [0; 4];
+            self.clusters.clear();
+        }
         for (i, face) in draws.local.iter().enumerate() {
             let [x, y, size] = face.tile.map(|v| v as f32);
             let pitch = 1. / draws.lamp_pixels as f32;

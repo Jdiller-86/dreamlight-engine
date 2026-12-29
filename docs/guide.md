@@ -164,6 +164,21 @@ Select a point or spot light and open **Lamps** in the lower workspace. Click **
 
 Try `sedge_fan.ies`, `station_hood.ies` and `lock_gate.ies` from the sample's lighting folder. All three are [synthetic examples](../tools/lights.py). To inspect a different file without starting Studio, use `dreamlight photometry lamp.ies --polar 15 --azimuth 90`. The reported flux integrates the profile before tint, cone clipping or attenuation.
 
+### Find overlapping lamps
+
+Choose **Density** in **Lamps** to see the number of light tests the renderer performs at each visible surface. Dark slate means zero. Blue is one, green is eight, gold is 32 and red is 128 or more. A hot tile can still be dark in **Lit**, since the shader checks beam shape and shadowing after this first filter.
+
+Shift-click a surface, then expand **Lights** in the sample. The header shows how many lights were tested there out of all lights in the camera view. Click any lamp within range to inspect it in **Lamps**. The distances are measured to each source. Try reducing the range of distant fixtures before changing peak brightness. **Solo** is useful for tracing a particular reflection or pool of light.
+
+To try a larger example from a source checkout, use the [Viaduct generator](../examples/viaduct.rs). It builds a hall from Studio primitives and includes a moving camera. Choose a new output file and any count from one to 1,024. The last two commands compare the same warm camera run on the same device.
+
+```powershell
+cargo run --release --example viaduct -- Viaduct.dream 512
+.\target\release\dreamlight.exe render Viaduct.dream --view LightDensity --inspect 0.24 0.79 -o Density.png
+.\target\release\dreamlight.exe bench Viaduct.dream --sequence 0 --frames 120 -o Clusters.json
+.\target\release\dreamlight.exe bench Viaduct.dream --sequence 0 --frames 120 --all-lights -o Direct.json
+```
+
 ## Shape light in the air
 
 In **Environment → Volumetric light**, enable **Light fog in 3D**. Set **Range** to cover the region you can see. In **Atmosphere**, adjust the overall density, clear distance and falloff. Try a low sun angle and increase **Light shafts** to make openings between the trees visible. In Canopy the large valley bank sits behind the tram, keeping the cabin clear. **Isolate scattering** shows the contribution from the air at each visible surface.

@@ -447,11 +447,29 @@ fn lux_color(value:f32)->vec3f {
     let k=min(5u,u32(x));
     return mix(colors[k],colors[k+1u],x-f32(k));
 }
-fn lamp_debug(mode:u32,p:vec3f,n:vec3f,base:vec3f)->vec4f {
+fn lamp_debug(mode:u32,p:vec3f,n:vec3f,base:vec3f,uv:vec2f)->vec4f {
+    if mode==30u {
+        var count=0u;
+        var group=light_list(uv,vec2f(-(frame.view*vec4f(p,1.)).z));
+        loop {
+            if next_light(&group)>=frame.counts.x {break;}
+            count+=1u;
+        }
+        let x=log2(max(1.,f32(count)));
+        let cold=vec3f(0.08,0.15,0.21);
+        let surface=clamp(0.22*luma(base)+0.065*n.y,0.,0.19);
+        var heat=mix(vec3f(0.09,0.39,0.66),vec3f(0.10,0.82,0.63),smoothstep(0.,3.,x));
+        heat=mix(heat,vec3f(1.,0.74,0.21),smoothstep(3.,5.,x));
+        heat=mix(heat,vec3f(1.,0.24,0.12),smoothstep(5.,7.,x));
+        return vec4f(surface+0.84*select(cold,heat,count>0u),1.);
+    }
     var actual=0.;
     var raw=0.;
-    for(var i=0u;i<frame.counts.x;i++){
-        let light=lights[i];
+    var local=light_list(uv,vec2f(-(frame.view*vec4f(p,1.)).z));
+    loop {
+        let i=next_light(&local);
+        if i>=frame.counts.x {break;}
+        let light=lights.lamps[i];
         let offset=light.position.xyz-p;
         let d2=dot(offset,offset);
         let inv_r2=1./max(sq(light.position.w),0.001);
@@ -470,6 +488,18 @@ fn lamp_debug(mode:u32,p:vec3f,n:vec3f,base:vec3f)->vec4f {
 }
 fn incident_intensity(light:Lamp,l:vec3f,d2:f32,inv_r2:f32)->f32{
     return sq(1.-sq(d2*inv_r2))/max(0.04,d2)*beam(light,-l,bilinear);
+}
+fn local_contribution(i:u32,p:vec3f,n:vec3f,material:Shading)->vec3f {
+    let light=lights.lamps[i];
+    let offset=light.position.xyz-p;
+    let d2=dot(offset,offset);
+    let inv_r2=1./max(sq(light.position.w),0.001);
+    if d2*inv_r2>=1. {return vec3f(0.);}
+    let l=offset*inverseSqrt(max(d2,0.0001));
+    var falloff=incident_intensity(light,l,d2,inv_r2);
+    if falloff<=0. {return vec3f(0.);}
+    falloff*=lamp_visibility(light,p,n,l,sqrt(d2),shadow_maps,shadow_sampler,false);
+    return brdf(material,l)*light.color.rgb*(falloff*light.color.w);
 }
 @fragment fn lighting_fs(s:Screen)->@location(0) vec4f {
     let pix=vec2i(s.pixel.xy);
@@ -505,7 +535,7 @@ fn incident_intensity(light:Lamp,l:vec3f,d2:f32,inv_r2:f32)->f32{
     let transmit=f32((bits>>24u)&127u)/127.;
     let unlit=(bits>>31u)!=0u;
     let n=safe_unit(nr.xyz);
-    if mode==28u || mode==29u{return lamp_debug(mode,p,n,base.rgb);}
+    if mode==28u || mode==29u || mode==30u{return lamp_debug(mode,p,n,base.rgb,s.uv);}
     let nv=clamp(abs(dot(n,v)),0.001,1.);
     let ao=ambient.x*extra.a;
     let metal=base.a;
@@ -618,17 +648,17 @@ fn incident_intensity(light:Lamp,l:vec3f,d2:f32,inv_r2:f32)->f32{
     }
     var color=indirect*ao+contact*extra.a*diffuse+sky_spec*spec_ao*mix(1.,bounce.w,rough);
     color+=brdf(material,frame.sun.xyz)*frame.sun_color.xyz*frame.sun.w*sun_vis;
-    for(var i=0u;i<frame.counts.x;i++){
-        let light=lights[i];
-        let offset=light.position.xyz-p;
-        let d2=dot(offset,offset);
-        let inv_r2=1./max(sq(light.position.w),0.001);
-        if d2*inv_r2>=1. {continue;}
-        let l=offset*inverseSqrt(max(d2,0.0001));
-        var falloff=incident_intensity(light,l,d2,inv_r2);
-        if falloff<=0. {continue;}
-        falloff*=lamp_visibility(light,p,n,l,sqrt(d2),shadow_maps,shadow_sampler,false);
-        color+=brdf(material,l)*light.color.rgb*(falloff*light.color.w);
+    if frame.cluster.z==0u {
+        for(var i=0u;i<frame.counts.x;i++){
+            color+=local_contribution(i,p,n,material);
+        }
+    }else{
+        var local=light_list(s.uv,vec2f(-(frame.view*vec4f(p,1.)).z));
+        loop {
+            let i=next_light(&local);
+            if i>=frame.counts.x {break;}
+            color+=local_contribution(i,p,n,material);
+        }
     }
     if unlit { color=albedo; }
     color+=emitted(extra.rgb);

@@ -189,6 +189,7 @@ impl Editor {
         let mut biome = None;
         let mut focus = None;
         let mut track_subject = None;
+        let mut lamp = None;
         let object = self.scene.get(hit.id);
         let from = object.and_then(|e| e.scatter.as_ref()).map(|s| s.biome);
         let label = object.map_or(if hit.world.is_some() { "Terrain" } else { "Sky" }, |e| e.name.as_str());
@@ -384,6 +385,36 @@ impl Editor {
                         });
                     }
                 }
+                if let Some(check) = &hit.lights {
+                    let label = format!("Lights    {} of {} tested", check.candidates, check.visible);
+                    eg::CollapsingHeader::new(label).id_salt("local lamp candidates").show(ui, |ui| {
+                        quiet(ui, format!("{} in range before beam and shadows", check.in_range.len()));
+                        eg::ScrollArea::vertical().id_salt("nearby lamps").max_height(100.).show_rows(
+                            ui,
+                            21.,
+                            check.in_range.len(),
+                            |ui, range| {
+                                for &(id, d) in &check.in_range[range] {
+                                    if let Some(e) = self.scene.get(id)
+                                        && e.light.is_some()
+                                        && ui
+                                            .push_id(id, |ui| {
+                                                ui.add_sized(
+                                                    [247., 21.],
+                                                    eg::Button::new(format!("{d:.2} m     {}   #{id}", e.name))
+                                                        .truncate(),
+                                                )
+                                            })
+                                            .inner
+                                            .clicked()
+                                    {
+                                        lamp = Some(id);
+                                    }
+                                }
+                            },
+                        );
+                    });
+                }
                 quiet(ui, "Shift + click to sample another point.");
             });
         if let Some(subject) = track_subject {
@@ -413,6 +444,12 @@ impl Editor {
             self.select(selection);
             self.material_slot = slot.unwrap_or_default();
             self.inspector_open = true;
+        }
+        if let Some(id) = lamp {
+            self.select(Selection::Object(id));
+            self.inspector_open = true;
+            self.show_lamps(self.lamps.time);
+            open = false;
         }
         if let Some(id) = biome {
             self.sequencer.scrub = false;

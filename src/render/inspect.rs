@@ -13,7 +13,17 @@ pub struct DecalHit {
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
+pub struct LightTests {
+    pub visible: u32,
+    pub candidates: u32,
+    /// ID and distance to the origin, before cone, IES and shadow tests.
+    pub in_range: Vec<(Id, f32)>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Pixel {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lights: Option<LightTests>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decal: Option<DecalHit>,
     pub id: Id,
@@ -210,7 +220,24 @@ impl Renderer {
             let emission = Vec3::from(code.map(|v| (((v % 240) as f32 * (22. / 239.)).exp2() - 1.) / 64.));
             (emission, Some(color))
         };
+        let lights = world.filter(|_| self.stats.lights > 0).map(|p| {
+            let mut data = LightTests { visible: self.stats.lights, candidates: 0, in_range: Vec::new() };
+            let uv = (pos + 0.5) / res;
+            for (i, l) in self.stats.light_usage.iter().enumerate() {
+                if !self.frame.clusters.includes(uv, p, i) {
+                    continue;
+                }
+                data.candidates += 1;
+                let distance = l.position.distance(p);
+                if distance < l.range.max(0.001_f32.sqrt()) {
+                    data.in_range.push((l.id, distance));
+                }
+            }
+            data.in_range.sort_by(|a, b| a.1.total_cmp(&b.1));
+            data
+        });
         Ok(Pixel {
+            lights,
             id,
             decal,
             slot: self.hits.slot(info.x as u32),

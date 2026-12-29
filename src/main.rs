@@ -359,6 +359,9 @@ enum Command {
         /// Shade terrain immediately to compare the cost of depth-first terrain.
         #[arg(long)]
         direct_terrain: bool,
+        /// Evaluate every visible lamp per pixel, bypassing the clustered light lists.
+        #[arg(long)]
+        all_lights: bool,
         /// Use a trusted folder of editable WGSL stages for this run.
         #[arg(long)]
         shaders: Option<PathBuf>,
@@ -426,6 +429,9 @@ enum Command {
         /// Shade terrain immediately to compare the cost of depth-first terrain.
         #[arg(long)]
         direct_terrain: bool,
+        /// Evaluate every visible lamp per pixel, bypassing the clustered light lists.
+        #[arg(long)]
+        all_lights: bool,
         /// Use a trusted folder of editable WGSL stages for this run.
         #[arg(long)]
         shaders: Option<PathBuf>,
@@ -1215,6 +1221,7 @@ fn main() -> Result<()> {
             occlusion,
             whole_cutouts,
             direct_terrain,
+            all_lights,
             shaders,
             textures,
             breakdown,
@@ -1269,6 +1276,7 @@ fn main() -> Result<()> {
                         occlusion,
                         spatial_cutouts: !whole_cutouts,
                         terrain_prepass: !direct_terrain,
+                        clustered_lights: !all_lights,
                         passage: sequence.and_then(|i| world.sequences[i].passage(time)),
                         ..Default::default()
                     },
@@ -1294,13 +1302,20 @@ fn main() -> Result<()> {
                     .map_or(if pixel.world.is_some() { "Terrain" } else { "Sky" }, |e| e.name.as_str());
                 println!("{}", serde_json::json!({"object":name,"uv":pair,"sample":pixel}));
             }
+            let s = &renderer.stats;
             println!(
-                "{}  {}×{}  cold capture ({count} samples) {:.3}s\n{:?}",
+                "{}  {}×{}  cold capture ({count} samples) {:.3}s\n{} draws  {} visible  {} triangles  {} shadow triangles  {} lights  {} local shadow views  {} KiB light index",
                 output.display(),
                 width,
                 height,
                 first_frame.as_secs_f32(),
-                renderer.stats
+                s.draws,
+                s.visible,
+                s.triangles,
+                s.shadow_triangles,
+                s.lights,
+                s.local_faces,
+                s.light_index_bytes.div_ceil(1024)
             );
         }
         Some(Command::Record {
@@ -1358,6 +1373,7 @@ fn main() -> Result<()> {
             occlusion,
             whole_cutouts,
             direct_terrain,
+            all_lights,
             shaders,
         }) => {
             let quality = serde_json::from_value(quality.into())?;
@@ -1371,6 +1387,7 @@ fn main() -> Result<()> {
                     occlusion,
                     spatial_cutouts: !whole_cutouts,
                     terrain_prepass: !direct_terrain,
+                    clustered_lights: !all_lights,
                     ..Default::default()
                 },
                 shaders.as_deref(),

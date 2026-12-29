@@ -290,8 +290,26 @@ impl Editor {
                 }
             }
             let p = ui.painter_at(rect);
+            // Key-up and pointer-up can arrive in the same frame. Use
+            // the modifiers carried by the click itself when available.
+            let sample = self.probing
+                || ui.input(|i| {
+                    i.events
+                        .iter()
+                        .rev()
+                        .find_map(|e| match e {
+                            eg::Event::PointerButton {
+                                button: eg::PointerButton::Primary,
+                                pressed: false,
+                                modifiers,
+                                ..
+                            } => Some(modifiers.shift),
+                            _ => None,
+                        })
+                        .unwrap_or(i.modifiers.shift)
+                });
             if self.sequencer.scrub || self.sequencer.playing {
-                if (self.probing || ui.input(|i| i.modifiers.shift)) && response.hovered() {
+                if sample && response.hovered() {
                     ui.ctx().set_cursor_icon(eg::CursorIcon::Crosshair);
                     if response.clicked()
                         && let Some(at) = response.interact_pointer_pos()
@@ -425,7 +443,7 @@ impl Editor {
                     {
                         self.error(err);
                     }
-                } else if self.probing || ui.input(|i| i.modifiers.shift) {
+                } else if sample {
                     handled = true;
                     ui.ctx().set_cursor_icon(eg::CursorIcon::Crosshair);
                     if response.clicked()

@@ -110,6 +110,8 @@ pub fn measure(
         "wall_ms":{"mean":mean,"p50":percentile(&times,0.5),"p95":percentile(&times,0.95),"p99":percentile(&times,0.99)},
         "equivalent_fps":1000./mean, "cpu_encode_mean_ms":cpu.iter().sum::<f32>()/n, "gpu_ms":gpu,
         "decals":{"mean_visible":stamps[0] as f64 / frames as f64,"mean_passes":stamps[1] as f64 / frames as f64,"mean_copied_pixels":stamps[2]/frames as u64},
+        "lights":renderer.stats.lights,"light_grid":renderer.stats.light_grid,
+        "light_index_bytes":renderer.stats.light_index_bytes,"clustered_lights_requested":opts.clustered_lights,
         "terrain_prepass_requested":opts.terrain_prepass, "mean_prepass_triangles":coverage/frames as u64,
         "occlusion_requested":opts.occlusion,"mean_hidden_instances":hidden/frames as u64,"mean_hidden_triangles":hidden_tris/frames as u64,
         "mean_geometry_triangles":(visible/frames as f64) as u64,"mean_shadow_triangles":(shadows/frames as f64) as u64,

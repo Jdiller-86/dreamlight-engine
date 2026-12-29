@@ -52,7 +52,12 @@ impl Resources {
                 let influence = list.eye.distance_squared(pose.position()) / l.range.powi(2).max(1e-8);
                 requests.push((influence, e.id, list.lights.len(), l.kind, l.angle));
             }
-            list.stats.light_usage.push(LightUse { id: e.id, ..Default::default() });
+            list.stats.light_usage.push(LightUse {
+                id: e.id,
+                position: pose.position(),
+                range: l.range,
+                ..Default::default()
+            });
             list.lights.push(Lamp {
                 position: pose.position().extend(l.range).into(),
                 color: l.color.extend(intensity).into(),

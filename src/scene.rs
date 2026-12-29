@@ -166,7 +166,8 @@ choices!(ViewMode {
     Decals,
     Coating,
     Illuminance,
-    LocalShadows
+    LocalShadows,
+    LightDensity
 });
 record!(Air {
     enabled: bool = false,

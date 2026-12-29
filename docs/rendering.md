@@ -166,6 +166,12 @@ The [reader](../src/photometry.rs) preserves nonuniform spacing, uses the file m
 
 [Local shadows](../src/render/world/lamps.rs) use one extra depth layer only when a scene requests them. Each frame fits up to twelve perspective projections, ranked by range relative to distance from the camera. Six faces are assigned together for a point source. Overlapping face borders accommodate filtered comparison taps at seams. For a spotlight, eight planes bound the nonzero part of its measured distribution inside the cone. The CPU builds those limits from the same rounded texture as the shader. The bounds include bilinear filtering at both angular seams, offset receivers and the shadow filter radius. The atlas shares geometry, cutout, skinning, plant motion and terrain displacement with the camera. The three directional cascades retain their separate update schedule. Translucent glass does not cast a filtered shadow.
 
+### Clustered lighting
+
+[The light index](../src/render/world/clusters.rs) stores screen tiles and camera depth intervals separately. It is built only above twelve visible lights. A sphere test against the internal tile planes handles partially clipped lights, zoom, roll and jitter. Logarithmic depth slices start at the eye and the last interval includes distant lights. A one-word summary lets a shader skip groups of 32 lamps. Every cell can contain all 1,024 lights. Intersecting the ordered masks on the GPU preserves evaluation order.
+
+The surface shader uses the pixel's reconstructed depth. The air shader accounts for the entire volume segment, combining neighboring masks or falling back to the screen mask if it spans more than two depth intervals. Range, angular intensity, fog scattering and shadowing are evaluated per candidate. The **LightDensity** view counts candidates on the surface. **Lux** instead measures their combined direct illumination. Pass `--all-lights` to `render` or `bench` to evaluate every visible light for comparison.
+
 ## Volumetric light
 
 The [air pass](../shaders/air.wgsl) uses a perspective grid, following the shared participating medium approach in [Hillaire’s SIGGRAPH presentation](https://advances.realtimerendering.com/s2015/). Slices are quadratic in forward depth. The near slices are shorter, and the integration scales the physical path length for oblique rays. The [renderer](../src/render/air.rs) allocates three RGBA16F volumes only while the effect is in use. At 1920 × 1080 High, two 240 × 135 × 72 scattering grids and a 240 × 135 × 73 integrated grid use about 53.6 MiB.

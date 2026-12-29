@@ -383,6 +383,8 @@ impl Renderer {
         if let Some(t) = &self.timer {
             t.end(encoder);
         }
+        queue.stats.light_grid = self.frame.clusters.size;
+        queue.stats.light_index_bytes = self.frame.clusters.masks.len() as u64 * 4;
         self.stats = queue.stats;
         self.stats.cpu_ms = start.elapsed().as_secs_f32() * 1000.;
         Ok(())

@@ -96,17 +96,35 @@ fn lamp_list(
     ui.horizontal(|ui| {
         heading(ui, "Lamps");
         quiet(ui, format!("{}/12 views", stats.local_faces)).on_hover_text(format!(
-            "{} triangles in local shadows\n{} over budget",
-            stats.local_triangles, stats.unshadowed_lamps
+            "{} triangles in local shadows\n{} over budget\n{} lights in view · {} KiB index",
+            stats.local_triangles,
+            stats.unshadowed_lamps,
+            stats.lights,
+            stats.light_index_bytes.div_ceil(1024)
         ));
         right(ui, |ui| {
             add = icon(ui, ic::PLUS, "Add a spot light", false).clicked();
         });
     });
     let by_id: HashMap<_, _> = stats.light_usage.iter().map(|row| (row.id, row)).collect();
-    ScrollArea::vertical().id_salt("Lamps").max_height(height - 32.).show(ui, |ui| {
-        for obj in &scene.entities {
-            let Some(l) = &obj.light else { continue };
+    let rows: Vec<_> = scene.entities.iter().filter_map(|e| Some((e, e.light.as_ref()?))).collect();
+    let mut area = ScrollArea::vertical().id_salt("Lamps").max_height(height - 32.);
+    let key = ui.scope_id().with("Revealed lamp");
+    let changed = ui.data_mut(|data| {
+        let changed = data.get_temp::<Id>(key) != Some(id);
+        data.insert_temp(key, id);
+        changed
+    });
+    if changed
+        && rows.len() > 12
+        && let Some(i) = rows.iter().position(|(e, _)| e.id == id)
+    {
+        area = area.vertical_scroll_offset(
+            ((22. + ui.spacing().item_spacing.y) * i as f32 - (height - 64.) * 0.5).max(0.),
+        );
+    }
+    area.show_rows(ui, 22., rows.len(), |ui, range| {
+        for &(obj, l) in &rows[range] {
             let (suffix, col) = match by_id.get(&obj.id) {
                 None => ("—", SUB),
                 Some(u) if u.over_budget => ("Limit", ALERT),
@@ -211,6 +229,7 @@ impl Desk {
                     "Shadows",
                     "Red is blocked, blue is lit and gray lies outside the beam",
                 ),
+                (ViewMode::LightDensity,"Density","Lights tested per pixel. Blue 1, green 8, gold 32, red 128+. Shift-click for the exact count."),
             ] {
                 if flat(ui, text, *view_mode == view).on_hover_text(tip).clicked() {
                     *view_mode = view;
