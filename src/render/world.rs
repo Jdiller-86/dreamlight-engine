@@ -12,6 +12,7 @@ use crate::{
 mod frustum;
 mod landscape;
 mod pressure;
+mod sectors;
 mod stains;
 use anyhow::{Result, ensure};
 use bytemuck::{Pod, Zeroable};
@@ -74,8 +75,10 @@ pub struct RenderStats {
     pub decals: u32,
     pub decal_passes: u32,
     pub decal_pixels: u64,
+    pub decal_triangles: u64,
     pub resident: u32,
     pub culled_cells: u32,
+    pub sector_triangles: u64,
     pub frame_bytes: u64,
     pub terrain_triangles: u64,
     pub terrain_prepass_triangles: u64,
@@ -106,10 +109,14 @@ pub struct GpuMesh {
     index: w::Buffer,
     format: w::IndexFormat,
     pub(super) ranges: [Range<u32>; 3],
+    sectors: Option<Box<sectors::Sectors>>,
     pub bounds: Bounds,
 }
 impl GpuMesh {
     pub fn upload(gpu: &Gpu, g: &Geometry) -> Self {
+        Self::upload_mesh(gpu, g, false)
+    }
+    fn upload_mesh(gpu: &Gpu, g: &Geometry, split: bool) -> Self {
         let attributes: Vec<_> = g
             .vertices
             .iter()
@@ -136,6 +143,8 @@ impl GpuMesh {
             indices.extend_from_slice(l);
             ranges[n + 1] = if l.is_empty() { ranges[n].clone() } else { start..indices.len() as u32 };
         }
+        let sectors =
+            if split && skin.is_none() { sectors::Sectors::build(g, &mut indices, &ranges) } else { None };
         // Index width depends on the largest vertex index, independently
         // of the number of faces and the combined length of the LODs.
         let (index, format) = if g.vertices.len() <= usize::from(u16::MAX) + 1 {
@@ -144,7 +153,7 @@ impl GpuMesh {
         } else {
             (gpu.buffer("Triangles", w::BufferUsages::INDEX, &indices), w::IndexFormat::Uint32)
         };
-        Self { vertex, skin, index, format, ranges, bounds: g.bounds() }
+        Self { vertex, skin, index, format, ranges, sectors, bounds: g.bounds() }
     }
     pub fn bytes(&self) -> u64 {
         self.vertex.size() + self.index.size() + self.skin.as_ref().map_or(0, w::Buffer::size)
@@ -695,6 +704,7 @@ impl Resources {
                     index: b,
                     format: w::IndexFormat::Uint16,
                     ranges: [0..0, 0..0, 0..0],
+                    sectors: None,
                     bounds: Bounds::default(),
                 }
             });
@@ -743,7 +753,11 @@ impl Resources {
             for sub in &model.parts {
                 let mat = self.material(gpu, vec![sub.material.maps.clone()], &model.embedded)?;
                 let geo = *shared.entry(Arc::as_ptr(&sub.geometry)).or_insert_with(|| {
-                    self.meshes.push(GpuMesh::upload(gpu, &sub.geometry));
+                    self.meshes.push(GpuMesh::upload_mesh(
+                        gpu,
+                        &sub.geometry,
+                        sub.material.cutoff > 0. && sub.skin.is_none(),
+                    ));
                     self.meshes.len() - 1
                 });
                 parts.push((geo, mat));
@@ -1217,7 +1231,7 @@ impl Resources {
                 let (args, offset) = schedule.indirect(i);
                 pass.draw_indexed_indirect(args, offset);
             } else {
-                pass.draw_indexed(m.ranges[b.lod].clone(), 0, b.instances.clone());
+                pass.draw_indexed(b.range.as_ref().unwrap_or(&m.ranges[b.lod]).clone(), 0, b.instances.clone());
             }
         }
     }
@@ -1365,7 +1379,10 @@ impl Instance {
     }
 }
 
+#[derive(Clone)]
 pub struct Batch {
+    range: Option<Range<u32>>,
+    continuation: bool,
     pub(super) path: usize,
     pub(super) geo: usize,
     mat: usize,
@@ -1674,6 +1691,8 @@ impl DrawList {
                     }
                     sub.indices.append(batch);
                     sub.batches[i].push(Batch {
+                        range: None,
+                        continuation: false,
                         path,
                         mat,
                         geo,
@@ -1690,7 +1709,15 @@ impl DrawList {
             let start = sub.indices.len() as u32;
             sub.indices.push(index);
             self.stats.triangles += res.meshes[geo].ranges[lod].len() as u64;
-            sub.transparent.push(Batch { path: 0, mat, geo, lod, instances: start..start + 1 });
+            sub.transparent.push(Batch {
+                range: None,
+                continuation: false,
+                path: 0,
+                mat,
+                geo,
+                lod,
+                instances: start..start + 1,
+            });
             self.stats.draws += 3;
         }
         self.stats.frame_bytes = (sub.indices.len() * 4 + self.dynamic.len() * size_of::<Instance>()) as u64;
@@ -1711,6 +1738,8 @@ pub struct GeometryCost {
     pub shadows: [u64; 3],
 }
 impl GeometryCost {
+    /// Screen tiles are shared by many decal volumes, so belong to a single report row.
+    pub const DECALS: Id = Id::MAX;
     pub fn triangles(&self) -> u64 {
         self.lod.iter().sum()
     }
@@ -1740,7 +1769,7 @@ impl Submission {
         let mut index = HashMap::<Id, GeometryCost>::new();
         for (pass, batches) in self.batches.iter().enumerate().chain(std::iter::once((4, &self.transparent))) {
             for b in batches {
-                let count = res.meshes[b.geo].ranges[b.lod].len() as u64 / 3;
+                let count = b.range.as_ref().unwrap_or(&res.meshes[b.geo].ranges[b.lod]).len() as u64 / 3;
                 for &i in &self.indices[b.instances.start as usize..b.instances.end as usize] {
                     let i = i as usize;
                     let instance =
@@ -1758,7 +1787,7 @@ impl Submission {
                         }
                     });
                     if pass == 0 || pass == 4 {
-                        row.instances += 1;
+                        row.instances += u32::from(!b.continuation);
                         let passes = if pass == 4 {
                             3
                         } else if b.path == 0 && self.prepass > 0 {
@@ -1772,6 +1801,18 @@ impl Submission {
                     }
                 }
             }
+        }
+        if queue.stats.decal_triangles > 0 {
+            index.insert(
+                GeometryCost::DECALS,
+                GeometryCost {
+                    id: GeometryCost::DECALS,
+                    name: "Shared decal tiles".into(),
+                    instances: queue.stats.decals,
+                    lod: [queue.stats.decal_triangles, 0, 0],
+                    ..Default::default()
+                },
+            );
         }
         let mut costs: Vec<_> = index.into_values().collect();
         costs.sort_by_key(|r| (std::cmp::Reverse(r.triangles()), std::cmp::Reverse(r.casters()), r.id));

@@ -380,7 +380,8 @@ impl Plan {
         stats.frame_bytes += bytes
             + std::mem::size_of_val(indices.as_slice()) as u64
             + std::mem::size_of_val(quads.as_slice()) as u64;
-        stats.triangles += quads.len() as u64 * 2;
+        stats.decal_triangles = quads.len() as u64 * 2;
+        stats.triangles += stats.decal_triangles;
         let stamps = g.buffer("Projected materials", w::BufferUsages::STORAGE, &records);
         let refs = g.buffer("Tile projectors", w::BufferUsages::STORAGE, &indices);
         let buffer = g.buffer("Projected tiles", w::BufferUsages::VERTEX, &quads);

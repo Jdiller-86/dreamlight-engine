@@ -449,6 +449,8 @@ Live timing includes presentation and time between frames. A six-slot readback p
 
 ## Check occlusion
 
+Use **F2 → Frame → Clip leaf clusters** to compare drawing whole canopies with skipping the branches that lie outside each view. This affects large, rigid cutout meshes. It preserves the detail level set by the artist. The skipped count includes shadow draws. In the command line add `--whole-cutouts` to `bench`, `render` or `replay` to make the comparison. The trace records the savings in `sector_triangles`. A smaller triangle count can still cost more if the renderer has to issue many small draws.
+
 In **F2 → Profiler**, compare **Depth-first terrain** with direct shading. Stand among ferns and then face an open field. The first setting submits the ground twice. On the first draw it records the distance to the surface. On the second draw, leaves and rocks have covered some of that ground, so only exposed pixels need the full material. The profiler includes the extra triangles in the total. The Low preset always shades directly.
 
 Open **F2 → Profiler** and toggle **Cull hidden detail** while facing a wall, ridge or dense group of trees. Compare CPU, geometry and total time. The hidden count estimates how many objects the GPU omits after drawing solid surfaces. This option is off by default. Skipping distant objects can help in sheltered areas, while the extra depth pass can take longer than drawing them in open country.

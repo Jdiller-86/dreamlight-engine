@@ -343,6 +343,9 @@ enum Command {
         /// Use same-frame GPU depth bounds to skip hidden instances.
         #[arg(long)]
         occlusion: bool,
+        /// Draw whole cutout meshes instead of culling out-of-view clusters.
+        #[arg(long)]
+        whole_cutouts: bool,
         /// Shade terrain immediately to compare the cost of depth-first terrain.
         #[arg(long)]
         direct_terrain: bool,
@@ -407,6 +410,9 @@ enum Command {
         /// Measure same-frame GPU hidden-instance rejection.
         #[arg(long)]
         occlusion: bool,
+        /// Draw whole cutout meshes instead of culling out-of-view clusters.
+        #[arg(long)]
+        whole_cutouts: bool,
         /// Shade terrain immediately to compare the cost of depth-first terrain.
         #[arg(long)]
         direct_terrain: bool,
@@ -443,6 +449,9 @@ enum Command {
         /// Enable the conservative hierarchical depth test for eligible instances.
         #[arg(long)]
         occlusion: bool,
+        /// Draw whole cutout meshes instead of culling out-of-view clusters.
+        #[arg(long)]
+        whole_cutouts: bool,
         /// Optionally stream every gameplay frame into an MP4 with sound.
         #[arg(long)]
         movie: Option<PathBuf>,
@@ -1182,6 +1191,7 @@ fn main() -> Result<()> {
             grade_split,
             originals,
             occlusion,
+            whole_cutouts,
             direct_terrain,
             shaders,
             textures,
@@ -1235,6 +1245,7 @@ fn main() -> Result<()> {
                         quality,
                         grade_split,
                         occlusion,
+                        spatial_cutouts: !whole_cutouts,
                         terrain_prepass: !direct_terrain,
                         passage: sequence.and_then(|i| world.sequences[i].passage(time)),
                         ..Default::default()
@@ -1323,6 +1334,7 @@ fn main() -> Result<()> {
             sequence,
             output,
             occlusion,
+            whole_cutouts,
             direct_terrain,
             shaders,
         }) => {
@@ -1332,7 +1344,13 @@ fn main() -> Result<()> {
                 [width, height],
                 frames,
                 sequence,
-                Options { quality, occlusion, terrain_prepass: !direct_terrain, ..Default::default() },
+                Options {
+                    quality,
+                    occlusion,
+                    spatial_cutouts: !whole_cutouts,
+                    terrain_prepass: !direct_terrain,
+                    ..Default::default()
+                },
                 shaders.as_deref(),
             )?;
             let text = serde_json::to_string_pretty(&value)?;
@@ -1351,6 +1369,7 @@ fn main() -> Result<()> {
             trace,
             costs,
             occlusion,
+            whole_cutouts,
             movie,
             mute,
             output,
@@ -1372,7 +1391,12 @@ fn main() -> Result<()> {
                 quality,
                 snapshots.as_deref(),
                 movie,
-                dreamlight::benchmark::ReplayProfile { trace: trace.as_deref(), objects: costs, occlusion },
+                dreamlight::benchmark::ReplayProfile {
+                    trace: trace.as_deref(),
+                    objects: costs,
+                    occlusion,
+                    whole_cutouts,
+                },
             )?;
             let text = serde_json::to_string_pretty(&value)?;
             println!("{text}");

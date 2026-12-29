@@ -34,6 +34,8 @@ pub struct Frame {
     pub tris: u64,
     pub shadows: u64,
     #[serde(default)]
+    pub sector_triangles: u64,
+    #[serde(default)]
     pub terrain: u64,
     #[serde(default)]
     pub partial: u32,
@@ -72,6 +74,7 @@ impl Frame {
             draws: stats.draws,
             tris: stats.triangles,
             shadows: stats.shadow_triangles,
+            sector_triangles: stats.sector_triangles,
             terrain: stats.terrain_triangles,
             partial: stats.shadow_patches,
             shadow_pixels: stats.shadow_pixels,

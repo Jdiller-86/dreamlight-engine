@@ -34,6 +34,7 @@ pub struct Options {
     pub grid: bool,
     pub grade_split: bool,
     pub occlusion: bool,
+    pub spatial_cutouts: bool,
     /// Draw displaced terrain depth first, then shade visible ground after other geometry.
     pub terrain_prepass: bool,
     pub time: f32,
@@ -48,6 +49,7 @@ impl Default for Options {
             grid: false,
             grade_split: false,
             occlusion: false,
+            spatial_cutouts: true,
             terrain_prepass: true,
             time: 0.,
             passage: None,

@@ -278,13 +278,11 @@ impl Renderer {
         self.resources.queue(scene, &poses, &walkers, &mut queue, options.time, phase.map(|_| &self.history));
         self.soil.submit(&mut queue);
         let mut sub = queue.flatten(&self.resources)?;
+        sub.cutouts(&self.resources, &mut queue, options, camera, scene.environment.wind);
         if options.terrain_prepass && !options.baking && !options.capture && options.quality != Quality::Low {
             sub.depth_first(&self.resources, &mut queue.stats);
         }
         self.batches = std::mem::take(&mut queue.buckets);
-        if let Some(costs) = &mut self.geometry_costs {
-            *costs = sub.breakdown(&self.resources, &queue, scene);
-        }
         if !options.baking {
             self.hits.refresh(&queue);
             self.hits.material_view = options.view == ViewMode::TerrainLayers;
@@ -298,6 +296,9 @@ impl Renderer {
             camera.position,
             &mut queue.stats,
         )?;
+        if let Some(costs) = &mut self.geometry_costs {
+            *costs = sub.breakdown(&self.resources, &queue, scene);
+        }
         if !options.baking {
             self.hits.decals = decals.as_mut().map(|p| std::mem::take(&mut p.hits)).unwrap_or_default();
         }

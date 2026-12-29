@@ -716,7 +716,10 @@ impl Editor {
             self.toggle_profile();
         }
         if let Some(id) = selected {
-            if id == 0 && self.scene.terrain.is_some() {
+            if id == crate::render::GeometryCost::DECALS {
+                self.options.view =
+                    if self.options.view == ViewMode::Decals { ViewMode::Lit } else { ViewMode::Decals };
+            } else if id == 0 && self.scene.terrain.is_some() {
                 self.select(Selection::Terrain);
             } else if self.scene.get(id).is_some() {
                 self.select(Selection::Object(id));

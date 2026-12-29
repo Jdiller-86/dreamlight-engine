@@ -139,7 +139,7 @@ pub fn replay<'a>(
     movie: Option<crate::capture::Settings>,
     profile: impl Into<ReplayProfile<'a>>,
 ) -> Result<Value> {
-    let ReplayProfile { trace, objects, occlusion } = profile.into();
+    let ReplayProfile { trace, objects, occlusion, whole_cutouts } = profile.into();
     ensure!(!objects || trace.is_some(), "Object reporting requires a trace");
     use crate::{
         capture::ReplayMovie,
@@ -158,6 +158,7 @@ pub fn replay<'a>(
     let mut editor = Editor::new(path.into(), world, true);
     editor.options.quality = quality;
     editor.options.occlusion = occlusion;
+    editor.options.spatial_cutouts = !whole_cutouts;
     let mut app = Offscreen::new(editor, size)?;
     let frames = tape.ticks();
     let mut trace_bytes = Vec::new();
@@ -266,7 +267,7 @@ pub fn replay<'a>(
         "mode":"fixed simulation, renderer and HUD, offscreen synchronized, no presentation or audio device",
         "resolution":r.stats.size,"device":r.gpu.info.name,"driver":r.gpu.info.driver_info,
         "backend":format!("{:?}",r.gpu.info.backend),"ticks":g.ticks,"warmup":WARMUP,
-        "occlusion":occlusion,"object_reports":objects,"clock_hz":60,"walk_frames":walk.len(),"sequence_frames":sequence.len(),"slowest_tick":slowest+1,
+        "occlusion":occlusion,"spatial_cutouts":!whole_cutouts,"object_reports":objects,"clock_hz":60,"walk_frames":walk.len(),"sequence_frames":sequence.len(),"slowest_tick":slowest+1,
         "wall_ms":timings(&timings_ms),"walk_ms":timings(&walk),"sequence_ms":timings(&sequence),
         "score":g.score,"won":g.won,"grounded":g.grounded,"impressions":g.scene.impressions.len(),
         "peak_geometry_triangles":peak_triangles,"peak_soil_pages":peak_pages,"page_uploads":uploads,
@@ -281,6 +282,7 @@ pub struct ReplayProfile<'a> {
     pub trace: Option<&'a Path>,
     pub objects: bool,
     pub occlusion: bool,
+    pub whole_cutouts: bool,
 }
 impl<'a> From<Option<&'a Path>> for ReplayProfile<'a> {
     fn from(trace: Option<&'a Path>) -> Self {

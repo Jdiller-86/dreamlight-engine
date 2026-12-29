@@ -120,3 +120,44 @@ fn terrain_prepass_preserves_contacts_and_exact_depth_ties() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn dense_canopy_clusters_preserve_visibility_and_object_totals() -> Result<()> {
+    let path = Path::new("projects/Stillwater");
+    let mut s = Scene::load(&path.join("Canopy.dream"))?;
+    s.post.temporal = false;
+    s.environment.wind = 1.25;
+    let mut r = Renderer::new(Gpu::headless()?, path, [808, 443], Quality::High, &s.environment.sky)?;
+    r.geometry_costs = Some(Vec::new());
+    let mut saved = 0;
+    for (k, (yaw, pitch)) in [(0., 11.), (53., 24.), (-80., -6.), (177., -27.)].into_iter().enumerate() {
+        let cam = Camera { yaw, pitch, roll: k as f32 * 7., ..s.camera.clone() };
+        for view in [ViewMode::ObjectId, ViewMode::Shadows, ViewMode::Lit] {
+            let mut opt = Options { time: k as f32 * 0.1, view, spatial_cutouts: false, ..Default::default() };
+            r.invalidate_shadows();
+            r.render(&s, &cam, &opt)?;
+            let baseline = r.stats.triangles + r.stats.shadow_triangles;
+            let full = r.capture()?;
+            r.invalidate_shadows();
+            opt.spatial_cutouts = true;
+            r.render(&s, &cam, &opt)?;
+            let reduced = r.capture()?;
+            let rows = r.geometry_costs.as_ref().unwrap();
+            assert_eq!(rows.iter().map(GeometryCost::triangles).sum::<u64>(), r.stats.triangles);
+            assert_eq!(rows.iter().map(GeometryCost::casters).sum::<u64>(), r.stats.shadow_triangles);
+            assert_eq!(r.stats.triangles + r.stats.shadow_triangles + r.stats.sector_triangles, baseline);
+            saved += r.stats.sector_triangles;
+            let different = full.pixels().zip(reduced.pixels()).filter(|(a, b)| a != b).count();
+            let maximum =
+                full.as_raw().iter().zip(reduced.as_raw()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            eprintln!(
+                "{view:?} yaw {yaw}    {different} pixels   peak {maximum}   {} rejected",
+                r.stats.sector_triangles
+            );
+            assert!(different == 0);
+        }
+    }
+    assert!(saved > 100_000);
+    Ok(())
+}

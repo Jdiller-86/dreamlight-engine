@@ -1259,6 +1259,8 @@ impl Editor {
                         if stats.terrain_prepass_triangles>0{
                             quiet(ui,format!("Depth pass     {:.2} M triangles",stats.terrain_prepass_triangles as f64*1e-6));
                         }
+                        ui.checkbox(&mut self.options.spatial_cutouts,"Clip leaf clusters").on_hover_text("Reject whole sections of dense leaf meshes outside the camera or active shadow rectangle.");
+                        if stats.sector_triangles>0{quiet(ui,format!("Skipped    {:.2} M triangles",stats.sector_triangles as f64*1.0e-6));}
                         ui.checkbox(&mut self.options.occlusion, "Cull hidden detail").on_hover_text("Check GPU timing with this on and off. The extra pass helps when opaque objects hide many meshes.");
                         if self.options.occlusion {
                             quiet(
@@ -1293,7 +1295,13 @@ impl Editor {
                 for row in rows {
                     let id = row.id;
                     let s = if id == 0 { Selection::Terrain } else { Selection::Object(id) };
-                    if flat(ui, &row.name, self.selection == s)
+                    if id == crate::render::GeometryCost::DECALS {
+                        let active = self.options.view == ViewMode::Decals;
+                        if flat(ui, &row.name, active).on_hover_text("Inspect shared decal coverage").clicked()
+                        {
+                            self.options.view = if active { ViewMode::Lit } else { ViewMode::Decals };
+                        }
+                    } else if flat(ui, &row.name, self.selection == s)
                         .on_hover_text(format!("Select {}   ·   #{}", row.name, id))
                         .clicked()
                     {
