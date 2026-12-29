@@ -91,15 +91,21 @@
             "TEXCOORD_0": 6
           },
           "indices": 7,
-          "material": 1
+          "material": 1,
+          "extras": {
+            "dreamlight_lods": [
+              8,
+              9
+            ]
+          }
         },
         {
           "attributes": {
-            "POSITION": 8,
-            "NORMAL": 9,
-            "TEXCOORD_0": 10
+            "POSITION": 10,
+            "NORMAL": 11,
+            "TEXCOORD_0": 12
           },
-          "indices": 11,
+          "indices": 13,
           "material": 2
         }
       ]
@@ -238,49 +244,61 @@
     {
       "bufferView": 4,
       "type": "VEC3",
-      "count": 138650,
+      "count": 159161,
       "componentType": 5126,
       "min": [
-        -1.3086811304092407,
-        1.4933466911315918,
-        -1.3684636354446411
+        -1.3159815073013306,
+        1.455649495124817,
+        -1.384177565574646
       ],
       "max": [
-        1.5974994897842407,
-        4.531851768493652,
-        2.865245819091797
+        1.6186245679855347,
+        4.541183948516846,
+        2.911855697631836
       ]
     },
     {
       "bufferView": 5,
       "type": "VEC3",
-      "count": 138650,
+      "count": 159161,
       "componentType": 5126,
       "min": [
-        -0.9999698400497437,
-        -0.9992209076881409,
-        -0.999937117099762
+        -0.9999307990074158,
+        -0.9964438676834106,
+        -0.9999826550483704
       ],
       "max": [
-        0.9999237060546875,
-        0.9999879598617554,
-        0.9999847412109375
+        0.9999873042106628,
+        0.9999994039535522,
+        0.9999889135360718
       ]
     },
     {
       "bufferView": 6,
       "type": "VEC2",
-      "count": 138650,
+      "count": 159161,
       "componentType": 5126
     },
     {
       "bufferView": 7,
       "type": "SCALAR",
-      "count": 330000,
+      "count": 336426,
       "componentType": 5125
     },
     {
       "bufferView": 8,
+      "type": "SCALAR",
+      "count": 218520,
+      "componentType": 5125
+    },
+    {
+      "bufferView": 9,
+      "type": "SCALAR",
+      "count": 166878,
+      "componentType": 5125
+    },
+    {
+      "bufferView": 10,
       "type": "VEC3",
       "count": 8653,
       "componentType": 5126,
@@ -296,7 +314,7 @@
       ]
     },
     {
-      "bufferView": 9,
+      "bufferView": 11,
       "type": "VEC3",
       "count": 8653,
       "componentType": 5126,
@@ -312,13 +330,13 @@
       ]
     },
     {
-      "bufferView": 10,
+      "bufferView": 12,
       "type": "VEC2",
       "count": 8653,
       "componentType": 5126
     },
     {
-      "bufferView": 11,
+      "bufferView": 13,
       "type": "SCALAR",
       "count": 43500,
       "componentType": 5125
@@ -347,43 +365,53 @@
     },
     {
       "buffer": 0,
-      "byteLength": 1663800,
+      "byteLength": 1909932,
       "byteOffset": 456608
     },
     {
       "buffer": 0,
-      "byteLength": 1663800,
-      "byteOffset": 2120408
+      "byteLength": 1909932,
+      "byteOffset": 2366540
     },
     {
       "buffer": 0,
-      "byteLength": 1109200,
-      "byteOffset": 3784208
+      "byteLength": 1273288,
+      "byteOffset": 4276472
     },
     {
       "buffer": 0,
-      "byteLength": 1320000,
-      "byteOffset": 4893408
+      "byteLength": 1345704,
+      "byteOffset": 5549760
+    },
+    {
+      "buffer": 0,
+      "byteLength": 874080,
+      "byteOffset": 6895464
+    },
+    {
+      "buffer": 0,
+      "byteLength": 667512,
+      "byteOffset": 7769544
     },
     {
       "buffer": 0,
       "byteLength": 103836,
-      "byteOffset": 6213408
+      "byteOffset": 8437056
     },
     {
       "buffer": 0,
       "byteLength": 103836,
-      "byteOffset": 6317244
+      "byteOffset": 8540892
     },
     {
       "buffer": 0,
       "byteLength": 69224,
-      "byteOffset": 6421080
+      "byteOffset": 8644728
     },
     {
       "buffer": 0,
       "byteLength": 174000,
-      "byteOffset": 6490304
+      "byteOffset": 8713952
     }
   ],
   "samplers": [
@@ -394,7 +422,7 @@
   ],
   "buffers": [
     {
-      "byteLength": 6664304,
+      "byteLength": 8887952,
       "uri": "hazel_tree.bin"
     }
   ]

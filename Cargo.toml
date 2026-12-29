@@ -16,7 +16,7 @@ egui-wgpu = "0.38.1"
 egui-winit = "0.38.1"
 egui-phosphor = "0.15"
 glam = { version = "0.34", features = ["serde", "bytemuck"] }
-gltf = { version = "1.4", features = ["KHR_materials_emissive_strength", "KHR_materials_unlit", "KHR_lights_punctual"] }
+gltf = { version = "1.4", features = ["KHR_materials_emissive_strength", "KHR_materials_unlit", "KHR_lights_punctual", "extras", "KHR_texture_transform", "extensions"] }
 half = { version = "2", features = ["bytemuck"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr", "webp", "tga"] }
 kira = { version = "0.12", default-features = false, features = ["cpal", "wav", "pcm", "ogg", "vorbis", "flac", "mp3"] }

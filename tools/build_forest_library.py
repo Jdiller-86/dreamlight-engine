@@ -1,15 +1,18 @@
 """Build render-ready tree variants from the CC0 source meshes.
 
-Run after collect_scans.py with numpy and meshoptimizer. Only the compact outputs ship.
+Build dreamlight in release mode, then run after collect_scans.py with numpy and meshoptimizer. Only the compact outputs ship.
 The photogrammetry and foliage inputs are by Poly Haven contributors. This script avoids
 the cost of rendering their millions of individual needles at a distance.
 """
 import copy
+import os
+import subprocess
 import hashlib
 import json
 from pathlib import Path
 import numpy as np
 import meshoptimizer as mo
+from broadleaf import broadleaf
 from collect_scans import ASSETS, API, CACHE, fetch, metadata
 
 
@@ -95,7 +98,17 @@ def generate(key, local, res, alpha_key):
         im['uri'] = old.replace('_1k.', '_'+quality+'.')
         entry = raw["gltf"][quality]["gltf"]["include"][im["uri"]]
         asset(im['uri'], entry)
-    if alpha_key:
+    if key == "tree_small_02":
+        # The original atlas extends stems into the padding of each island.
+        # Recover the actual silhouette directly from the full source geometry.
+        exe = "dreamlight.exe" if os.name == "nt" else "dreamlight"
+        cli = os.environ.get("DREAMLIGHT_CLI", CACHE.parent / "target" / "release" / exe)
+        png = out / "alpha.png"
+        subprocess.run([cli, "silhouette", CACHE / (key + ".gltf"), "--material", key+"_leaves",
+                        "--size", "1024", "-o", png], check=True)
+        paths[png.relative_to(ASSETS).as_posix()] = dict(source=spec["url"], generated="silhouette",
+            size=png.stat().st_size, sha256=hashlib.sha256(png.read_bytes()).hexdigest())
+    elif alpha_key:
         asset("alpha.png", raw[alpha_key][res]['png'])
     def read(index):
         a = doc["accessors"][index]
@@ -137,7 +150,10 @@ def generate(key, local, res, alpha_key):
                 # A source variant uses object-generated coordinates. Reconstruct a cylindrical mapping.
                 uv = np.column_stack([np.arctan2(pos[:,2],pos[:,0])/np.pi+0.5, -pos[:,1]*0.52])
             count = len(tri)
-            if mat['name'].endswith('_twig'):
+            levels = []
+            if key == "tree_small_02" and mat["name"].endswith("_leaves"):
+                pos, nor, uv, tri, *levels = broadleaf(pos, nor, uv, tri)
+            elif mat['name'].endswith('_twig'):
                 pos, nor, uv, tri = sprays(pos, uv, tri)
             else:
                 limit = 110000 if 'leaves' in mat['name'] else 14500 if 'trunk' in mat['name'] else 10000
@@ -151,6 +167,8 @@ def generate(key, local, res, alpha_key):
             print(local,idx,mat['name'],count,'->',len(tri),flush=True)
             p['attributes'] = {'POSITION':write(pos,"VEC3"),'NORMAL':write(nor,"VEC3"),'TEXCOORD_0':write(uv,"VEC2")}
             p['indices'] = write(tri.flatten(),"SCALAR")
+            if levels:
+                p.setdefault("extras", {})["dreamlight_lods"] = [write(t.flatten(), "SCALAR") for t in levels]
 
     for mat in result['materials']:
         if mat.get("alphaMode")=="BLEND":
@@ -167,7 +185,7 @@ def generate(key, local, res, alpha_key):
                 del result[field]
     result['buffers']=[dict(byteLength=len(package),uri=local+".bin")]
     (out/(local+".bin")).write_bytes(package)
-    (out/(local+".gltf")).write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
+    (out/(local+".gltf")).write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8",newline="\n")
     database = json.loads((CACHE / "assets.json").read_bytes())
     return dict(license="CC0-1.0", artists=list(database[key]["authors"]),url="https://polyhaven.com/a/"+key,
                 derivation="tools/build_forest_library.py", sources=[spec['url'], file['url']],files=paths)

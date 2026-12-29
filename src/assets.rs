@@ -263,7 +263,127 @@ pub fn load(root: &Path, source: &str) -> Result<Model> {
     }
     load_gltf(root, source).with_context(|| format!("Importing {source}"))
 }
-fn load_gltf(root: &Path, source: &str) -> Result<Model> {
+pub mod coverage;
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct UvMapping {
+    channel: u32,
+    scale: glam::Vec2,
+    offset: glam::Vec2,
+    rotation: f32,
+}
+impl UvMapping {
+    fn plain(channel: u32) -> Self {
+        Self { channel, scale: glam::Vec2::ONE, offset: glam::Vec2::ZERO, rotation: 0. }
+    }
+    fn map(self, uv: [f32; 2]) -> [f32; 2] {
+        (self.offset + glam::Mat2::from_angle(self.rotation) * (self.scale * glam::Vec2::from(uv))).into()
+    }
+    fn info(info: gltf::texture::Info<'_>) -> Self {
+        let coord = info.tex_coord();
+        if let Some(x) = info.texture_transform() {
+            Self {
+                channel: x.tex_coord().unwrap_or(coord),
+                scale: x.scale().into(),
+                offset: x.offset().into(),
+                rotation: x.rotation(),
+            }
+        } else {
+            Self::plain(coord)
+        }
+    }
+    fn auxiliary(channel: u32, raw: Option<&serde_json::Value>) -> Result<Self> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Transform {
+            tex_coord: Option<u32>,
+            scale: Option<glam::Vec2>,
+            offset: Option<glam::Vec2>,
+            rotation: Option<f32>,
+        }
+        let Some(v) = raw else { return Ok(Self::plain(channel)) };
+        let k: Transform = serde_json::from_value(v.clone())?;
+        Ok(Self {
+            channel: k.tex_coord.unwrap_or(channel),
+            scale: k.scale.unwrap_or(glam::Vec2::ONE),
+            offset: k.offset.unwrap_or(glam::Vec2::ZERO),
+            rotation: k.rotation.unwrap_or(0.),
+        })
+    }
+    fn material(m: &gltf::Material<'_>) -> Result<Self> {
+        let p = m.pbr_metallic_roughness();
+        let mut mappings = vec![];
+        for map in
+            [p.base_color_texture(), p.metallic_roughness_texture(), m.emissive_texture()].into_iter().flatten()
+        {
+            mappings.push(Self::info(map));
+        }
+        if let Some(map) = m.normal_texture() {
+            mappings.push(Self::auxiliary(map.tex_coord(), map.extension_value("KHR_texture_transform"))?);
+        }
+        if let Some(map) = m.occlusion_texture() {
+            mappings.push(Self::auxiliary(map.tex_coord(), map.extension_value("KHR_texture_transform"))?);
+        }
+        let mapping = mappings.first().copied().unwrap_or(Self::plain(0));
+        ensure!(
+            mapping.scale.is_finite() && mapping.offset.is_finite() && mapping.rotation.is_finite(),
+            "Invalid UV transform"
+        );
+        ensure!(
+            mappings.iter().all(|m| *m == mapping),
+            "Material {:?} uses different texture coordinates per map. Bake its maps to one shared UV layout.",
+            m.name().unwrap_or("Default")
+        );
+        Ok(mapping)
+    }
+}
+
+/// Optional glTF primitive extras. Each accessor is an alternate triangle
+/// list over the primitive's own vertices. Other readers draw the base mesh.
+fn authored_lods(
+    primitive: &gltf::Primitive<'_>,
+    doc: &gltf::Document,
+    buffers: &[Vec<u8>],
+    g: &mut Geometry,
+) -> Result<()> {
+    use gltf::accessor::{DataType, Dimensions, Iter};
+    let Some(raw) = primitive.extras() else { return Ok(()) };
+    let extra: serde_json::Value = serde_json::from_str(raw.get())?;
+    let Some(references) = extra.get("dreamlight_lods") else { return Ok(()) };
+    let entries = references.as_array().context("Expected an array of LOD accessor indices")?;
+    ensure!((1..=2).contains(&entries.len()), "Only 1 or 2 alternate LODs are supported");
+    let mut previous = g.indices.len();
+    for (i, number) in entries.iter().enumerate() {
+        let index =
+            number.as_u64().and_then(|v| usize::try_from(v).ok()).context("Invalid LOD accessor index")?;
+        let a = doc.accessors().nth(index).context("LOD accessor is missing")?;
+        ensure!(
+            a.dimensions() == Dimensions::Scalar
+                && !a.normalized()
+                && a.count() >= 3
+                && a.count().is_multiple_of(3)
+                && a.count() <= previous,
+            "Expected a smaller triangle list for LOD {}",
+            i + 1
+        );
+        let bytes = |b: gltf::Buffer<'_>| Some(buffers[b.index()].as_slice());
+        let indices: Vec<u32> = match a.data_type() {
+            DataType::U8 => Iter::<u8>::new(a, bytes).context("Truncated LOD")?.map(u32::from).collect(),
+            DataType::U16 => Iter::<u16>::new(a, bytes).context("Truncated LOD")?.map(u32::from).collect(),
+            DataType::U32 => Iter::<u32>::new(a, bytes).context("Truncated LOD")?.collect(),
+            _ => bail!("LOD indices must be unsigned integers"),
+        };
+        ensure!(indices.iter().all(|&j| (j as usize) < g.vertices.len()), "LOD references a missing vertex");
+        previous = indices.len();
+        g.lods[i] = meshopt::optimize_vertex_cache(&indices, g.vertices.len());
+    }
+    // With just one alternate, keep its coverage at the next distance too.
+    if entries.len() == 1 {
+        g.lods[1] = g.lods[0].clone();
+    }
+    Ok(())
+}
+
+fn gltf_buffers(root: &Path, source: &str) -> Result<(gltf::Document, Vec<Vec<u8>>)> {
     let path = resolve(root, source)?;
     let gltf::Gltf { document: doc, mut blob } = gltf::Gltf::open(path)?;
     let mut buffers = vec![];
@@ -284,6 +404,10 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
             "Buffer view exceeds its file"
         );
     }
+    Ok((doc, buffers))
+}
+fn load_gltf(root: &Path, source: &str) -> Result<Model> {
+    let (doc, buffers) = gltf_buffers(root, source)?;
     let bytes = |b: gltf::Buffer<'_>| Some(buffers[b.index()].as_slice());
     let mut model = Model::default();
     let mut images = Vec::new();
@@ -473,15 +597,25 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
                     v.normal = n;
                 }
             }
-            if let Some(tan) = reader.read_tangents() {
+            let mapping = UvMapping::material(&p.material())?;
+            // The authored tangent frame describes the original UV axes.
+            // Mirroring, rotation or another set requires new tangents.
+            if mapping.channel == 0
+                && mapping.rotation == 0.
+                && mapping.scale.min_element() > 0.
+                && let Some(tan) = reader.read_tangents()
+            {
                 for (v, t) in g.vertices.iter_mut().zip(tan) {
                     v.tangent = t;
                 }
             }
-            if let Some(uv) = reader.read_tex_coords(0) {
+            if let Some(uv) = reader.read_tex_coords(mapping.channel) {
                 for (v, t) in g.vertices.iter_mut().zip(uv.into_f32()) {
-                    v.uv = t;
+                    v.uv = mapping.map(t);
+                    ensure!(glam::Vec2::from(v.uv).is_finite(), "Invalid UV coordinates");
                 }
+            } else {
+                ensure!(mapping.channel == 0, "Missing TEXCOORD_{}", mapping.channel);
             }
             if let Some(cl) = reader.read_colors(0) {
                 for (v, c) in g.vertices.iter_mut().zip(cl.into_rgba_f32()) {
@@ -509,6 +643,7 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
                 "Invalid triangle indices"
             );
             ensure!(g.vertices.iter().all(|v| v.p().is_finite()), "Invalid mesh positions");
+            authored_lods(&p, &doc, &buffers, &mut g)?;
             sources.push((mesh.index(), g, make_mat(p.material())));
         }
     }

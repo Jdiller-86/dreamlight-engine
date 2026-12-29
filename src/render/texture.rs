@@ -124,11 +124,21 @@ impl ImageBank<'_> {
         let levels = width.max(height).ilog2() + 1;
         let chunks: Vec<Vec<u8>> = images
             .into_par_iter()
-            .map(|im| {
+            .zip(maps)
+            .map(|(im, m)| -> Result<Vec<u8>> {
                 let base = resize(im, [width, height]);
-                mip_chain(base, ch.srgb(), matches!(ch, Channel::Base))
+                let area = if matches!(ch, Channel::Surface | Channel::Normal)
+                    && !m.opacity.is_empty()
+                    && width * height > 1
+                {
+                    let mask = resize(self.open(&m.opacity)?, [width, height]);
+                    Some(mask.pixels().map(|p| p[0]).collect())
+                } else {
+                    None
+                };
+                Ok(mip_chain(base, ch.srgb(), matches!(ch, Channel::Base), area))
             })
-            .collect();
+            .collect::<Result<_>>()?;
         Ok(Prepared {
             size: [width, height],
             levels,
@@ -164,7 +174,7 @@ impl ImageBank<'_> {
             size,
             levels: size[0].max(size[1]).ilog2() + 1,
             format: w::TextureFormat::Rgba8Unorm,
-            chunks: vec![mip_chain(packed, false, false)],
+            chunks: vec![mip_chain(packed, false, false, None)],
         })
     }
     pub fn grain(&self, gpu: &Gpu, key: &str, costs: &mut Vec<TextureCost>) -> Result<(w::TextureView, u64)> {
@@ -324,12 +334,24 @@ struct Prepared {
     chunks: Vec<Vec<u8>>,
 }
 
-/// Downsample colors in approximately linear light. Retain coverage of thin alpha-tested leaves.
-fn mip_chain(img: RgbaImage, srgb: bool, coverage: bool) -> Vec<u8> {
+/// Filter straight-alpha plants by visible area. A level stores its original
+/// area independently of the coverage correction applied to cutout alpha.
+/// This lets each parent combine its four children without double counting.
+fn mip_chain(img: RgbaImage, srgb: bool, coverage: bool, aux: Option<Vec<u8>>) -> Vec<u8> {
     let (mut w, mut h) = img.dimensions();
     let mut bytes = img.into_raw();
     let base_count = if coverage { bytes.as_chunks::<4>().0.iter().filter(|p| p[3] >= 128).count() } else { 0 };
     let frac = base_count as f32 / (w * h) as f32;
+    let mut opacity = if coverage && base_count < (w * h) as usize {
+        Some(bytes.as_chunks::<4>().0.iter().map(|p| p[3]).collect::<Vec<_>>())
+    } else {
+        aux
+    };
+    let mut levels = vec![];
+    if let Some(mask) = &mut opacity {
+        debug_assert_eq!(mask.len(), (w * h) as usize);
+        mask.reserve(mask.len() / 2 + 64);
+    }
     bytes.reserve(bytes.len() / 2 + 64);
     let mut begin = 0;
     while w > 1 || h > 1 {
@@ -338,22 +360,53 @@ fn mip_chain(img: RgbaImage, srgb: bool, coverage: bool) -> Vec<u8> {
         bytes.resize(start + (nw * nh * 4) as usize, 0);
         let (old, new) = bytes.split_at_mut(start);
         let prev = &old[begin..];
+        if let Some(area) = &mut opacity {
+            levels.push((begin / 4, w, h, start / 4, nw, nh));
+            area.resize(start / 4 + (nw * nh) as usize, 0);
+        }
         for y in 0..nh {
             for x in 0..nw {
                 let i = ((y * 2 * w + x * 2) * 4) as usize;
                 let j = if w == 1 { i } else { i + 4 };
                 let row = if h == 1 { 0 } else { w as usize * 4 };
                 let o = ((y * nw + x) * 4) as usize;
-                for c in 0..4 {
-                    let a = prev[i + c] as u32;
-                    let b = prev[j + c] as u32;
-                    let d = prev[i + c + row] as u32;
-                    let e = prev[j + c + row] as u32;
-                    new[o + c] = if srgb && c < 3 {
-                        (((a * a + b * b + d * d + e * e) as f32 * 0.25).sqrt() + 0.5) as u8
-                    } else {
-                        ((a + b + d + e + 2) / 4) as u8
-                    };
+                if let Some(mask) = &mut opacity {
+                    let inputs = [i, j, i + row, j + row];
+                    let weights = inputs.map(|k| u32::from(mask[(begin + k) / 4]));
+                    let total = weights.iter().sum::<u32>();
+                    let alpha = ((total + 2) / 4) as u8;
+                    mask[(start + o) / 4] = alpha;
+                    if total > 0 {
+                        for c in 0..4 {
+                            if c == 3 && coverage {
+                                new[o + c] = alpha;
+                                continue;
+                            }
+                            let samples = inputs.map(|k| u32::from(prev[k + c]));
+                            let v: u32 = samples
+                                .into_iter()
+                                .zip(weights)
+                                .map(|(v, k)| if srgb && c < 3 { v * v * k } else { v * k })
+                                .sum();
+                            new[o + c] = if srgb && c < 3 {
+                                ((v as f32 / total as f32).sqrt() + 0.5) as u8
+                            } else {
+                                ((v + total / 2) / total) as u8
+                            };
+                        }
+                    }
+                } else {
+                    for c in 0..4 {
+                        let a = prev[i + c] as u32;
+                        let b = prev[j + c] as u32;
+                        let d = prev[i + c + row] as u32;
+                        let e = prev[j + c + row] as u32;
+                        new[o + c] = if srgb && c < 3 {
+                            (((a * a + b * b + d * d + e * e) as f32 * 0.25).sqrt() + 0.5) as u8
+                        } else {
+                            ((a + b + d + e + 2) / 4) as u8
+                        };
+                    }
                 }
             }
         }
@@ -380,6 +433,25 @@ fn mip_chain(img: RgbaImage, srgb: bool, coverage: bool) -> Vec<u8> {
         w = nw;
         h = nh;
         begin = start;
+    }
+    // Push the nearest populated ancestor back into empty texels so bilinear
+    // taps and block compression see leaf color rather than the empty canvas.
+    // The opacity itself is untouched, including on a transparent base level.
+    if let Some(mask) = opacity {
+        for (offset, w, h, parent, nw, nh) in levels.into_iter().rev() {
+            for y in 0..h {
+                let start = offset + (w * y) as usize;
+                let src = parent + (nw * (y / 2).min(nh - 1)) as usize;
+                for x in 0..w {
+                    let index = start + x as usize;
+                    if mask[index] != 0 {
+                        continue;
+                    }
+                    let source = (src + (x / 2).min(nw - 1) as usize) * 4;
+                    bytes.copy_within(source..source + if coverage { 3 } else { 4 }, index * 4);
+                }
+            }
+        }
     }
     bytes
 }
@@ -514,6 +586,29 @@ impl Sky {
 #[cfg(test)]
 mod channel_tests {
     use super::*;
+    #[test]
+    fn transparent_neighbors_cannot_darken_leaf_edges() {
+        let mut color = RgbaImage::from_pixel(4, 4, Rgba([4, 0, 201, 0]));
+        color.put_pixel(1, 0, Rgba([188, 172, 7, 255]));
+        let chain = mip_chain(color, true, true, None);
+        for (i, pixel) in chain.as_chunks::<4>().0.iter().enumerate() {
+            assert_eq!(&pixel[..3], &[188, 172, 7], "unexpected color at texel {i}");
+            if i < 16 {
+                assert_eq!(pixel[3], if i == 1 { 255 } else { 0 });
+            }
+        }
+        assert_eq!(&chain[64..68], &[188, 172, 7, 64]);
+        assert_eq!(&chain[80..84], &[188, 172, 7, 16]);
+    }
+    #[test]
+    fn mask_filters_normals_and_surface_channels_without_overwriting_height() {
+        let mut arm = RgbaImage::from_pixel(2, 2, Rgba([4, 0, 201, 0]));
+        arm.put_pixel(0, 0, Rgba([17, 2, 7, 205]));
+        arm.put_pixel(1, 0, Rgba([81, 66, 71, 141]));
+        let chain = mip_chain(arm, false, false, Some(vec![192, 64, 0, 0]));
+        assert_eq!(&chain[16..], &[33, 18, 23, 189]);
+        assert_eq!(&chain[12..16], &[33, 18, 23, 189]);
+    }
     #[test]
     fn gltf_uses_only_explicit_occlusion_and_obeys_strength() -> Result<()> {
         let dir = tempfile::tempdir()?;

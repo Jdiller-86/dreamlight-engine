@@ -18,6 +18,18 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Bake triangle coverage into an antialiased texture for leaf and cutout meshes.
+    Silhouette {
+        model: PathBuf,
+        #[arg(long, default_value = "")]
+        material: String,
+        #[arg(long, default_value_t = 0)]
+        uv: u32,
+        #[arg(long, default_value_t = 1024)]
+        size: u32,
+        #[arg(short, long, default_value = "artifacts/coverage.png")]
+        output: PathBuf,
+    },
     /// Inspect a breakable mesh in isolation and export a GPU capture and geometry report.
     Fracture {
         #[arg(default_value=SAMPLE)]
@@ -341,6 +353,14 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Silhouette { model, material, uv, size, output }) => {
+            ensure!(project::ext(&output.to_string_lossy()) == "png", "Choose a PNG file for coverage");
+            let mask = dreamlight::assets::coverage::silhouette(&model, &material, uv, size)?;
+            let mut encoded = std::io::Cursor::new(Vec::new());
+            mask.write_to(&mut encoded, image::ImageFormat::Png)?;
+            atomic_write(&output, &encoded.into_inner())?;
+            println!("{}   {size} × {size}   TEXCOORD_{uv}", output.display());
+        }
         Some(Command::Fracture {
             scene,
             entity,

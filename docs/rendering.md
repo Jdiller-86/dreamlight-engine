@@ -10,6 +10,14 @@ The [runoff pass](../src/terrain/drainage.rs) visits cells from high to low, dis
 
 A scatter population can use a fixed number of candidates or a density on jittered world cells. Each accepted site gets a stable identity, pose and scale. The renderer stores instance transforms in spatial groups. Editing a mask regenerates dependent placement. Moving the camera changes visibility and detail levels without reseeding the world. [Species](../src/geometry/redwood.rs) and [litter](../src/geometry/litter.rs) produce actual meshes, including multi-piece patches of needles, twig fragments, stones, cones and exposed roots.
 
+## Leaf silhouettes at different distances
+
+The [hazel cooker](../tools/broadleaf.py) follows each connected island of the [CC0 source model](https://polyhaven.com/a/tree_small_02). Single leaves become small quads. Sprays with several leaves use bent grids. Weighted local planes initialize the corners, then a least-squares fit minimizes error at the original vertices using the same triangle interpolation as the GPU. The 112,142-triangle leaf mesh fits 1,612,442 source vertices with 2.68 mm RMS error at unit scale. That figure measures positions in UV space mapped back to the model. It excludes the tiny woody junctions and gives no estimate of image or lighting error.
+
+The [silhouette baker](../src/assets/coverage.rs) rasterizes the original triangles in texture space with sixteen subpixel samples per texel. Repeated islands share coverage. The two alternate index buffers retain complete leaves. They reuse the corners and omit interior folds as the projected size falls. The branch and trunk meshes use ordinary geometric simplification.
+
+At smaller texture sizes, empty pixels outside a leaf can darken its edges. The [mipmap builder](../src/render/texture.rs) weights color by visible area and pushes the nearest populated parent value into empty texels. It stores straight color and retains a separate area estimate for subsequent reductions, so adjusting cutout coverage does not inflate the color weights. A separate opacity map also guides normal and material filtering. The BC7 cache key includes the mask whenever it changes the result.
+
 ## Rain and soil
 
 The [erosion solver](../src/terrain/erosion.rs) advances water, suspended soil and bed height on the physical terrain grid. Rain falls within a layer's mask. Water follows the gradient of the water surface toward up to eight neighbors. Local slope and flow determine carrying capacity. The four underlying terrain material weights determine resistance to cutting. A cell with limited space left to receive sediment passes that limit back to the incoming flows. Excess soil settles upstream. Infiltration removes water alone, and all remaining sediment settles at the end.

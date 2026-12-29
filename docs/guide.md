@@ -228,6 +228,22 @@ Projects, packaged games and offline movies use the built-in renderer. To ship y
 
 Open **F2 → Profiler** and toggle **Cull hidden detail** while facing a wall, ridge or dense group of trees. Compare CPU, geometry and total time. The hidden count estimates how many objects the GPU omits after drawing solid surfaces. This option is off by default. Skipping distant objects can help in sheltered areas, while the extra depth pass can take longer than drawing them in open country.
 
+## Prepare a cutout mesh
+
+To make a silhouette without painting a mask, start with a detailed mesh whose UVs cover the shape of the object. A card that is already rectangular will produce a rectangle. The command works offline on glTF or GLB files and needs no graphics device.
+
+```powershell
+.\dreamlight-cli.exe silhouette Plant.gltf --material Leaves --uv 0 --size 1024 -o coverage.png
+```
+
+This projects one raw UV set onto the first 0–1 tile, before material transforms. Omit `--material` to include the entire model. The PNG stores coverage in grayscale. For an exported low-poly version, name the mask `alpha.png` and place it beside a glTF with the leaf material set to MASK. Use the same UV layout on both versions. All cutout slots in that folder share this map.
+
+The importer understands [KHR_texture_transform](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_texture_transform/README.md) on a shared UV set, including the coordinate override. All maps contributing to one material must use the same coordinates. Combine their UVs at export if the source has separate layouts.
+
+For a custom level of detail, give the glTF primitive an `extras` entry such as `{"dreamlight_lods":[8,9]}`. Each number references an unsigned scalar index accessor in the same glTF. The triangles use the original vertex buffer, skin and material. Use one or two levels in decreasing triangle count. With one level Studio reuses it at the farthest distance. With none Studio builds lower-detail geometry automatically. Other viewers still have the full mesh.
+
+To rebuild the sample forest from source, build the release CLI and run [the scan collector](../tools/collect_scans.py) followed by [the forest cooker](../tools/build_forest_library.py) with Python 3.11+, NumPy and meshoptimizer. Set `DREAMLIGHT_CLI` to the executable if it lives outside `target/release`.
+
 ## Fit textures into graphics memory
 
 Press **F2** and select **Textures**. The largest material arrays appear first. Each line includes the dimensions, layer count, mip levels and memory used on the GPU. Hover the bar to see how large the full-precision version would be. Drag the drawer edge to see more rows.

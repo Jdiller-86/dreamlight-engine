@@ -51,6 +51,14 @@ impl Key {
         }
         let mut hash = blake3::Hasher::new();
         hash.update(VERSION);
+        if matches!(ch, Channel::Base) {
+            hash.update(b"alpha-area-1");
+        }
+        let masked =
+            matches!(ch, Channel::Normal | Channel::Surface) && maps.iter().any(|m| !m.opacity.is_empty());
+        if masked {
+            hash.update(b"masked-v1");
+        }
         hash.update(&bank.max_edge.to_le_bytes());
         hash.update(&[ch as u8]);
         hash.update(&(maps.len() as u32).to_le_bytes());
@@ -60,9 +68,10 @@ impl Key {
             // Each image occupies a fixed-size digest slot, even when absent.
             let companions: &[&str] = match ch {
                 Channel::Base => &[&m.opacity],
+                Channel::Normal if masked => &[&m.opacity],
                 Channel::Surface => {
                     hash.update(&[m.occlusion_lift]);
-                    &[&m.ao, &m.height]
+                    if !masked { &[&m.ao, &m.height] } else { &[&m.ao, &m.height, &m.opacity] }
                 }
                 _ => &[],
             };
