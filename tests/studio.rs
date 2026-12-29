@@ -975,3 +975,72 @@ fn capture_editor_and_play_with_the_same_profile_hotkeys() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn aim_inspect_design_and_undo_a_spotlight() -> Result<()> {
+    use dreamlight::photometry::Profile;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Studio.dream");
+    let mut s = Scene { terrain: None, ..Default::default() };
+    s.camera.position = Vec3::new(0., 1., 6.);
+    s.camera.aim(Vec3::new(0., 1., 0.));
+    s.environment.sun_strength = 0.24;
+    let mut plate = Entity::new(1, "Wall", Vec3::new(0., 1., -0.1)).with_mesh("cube");
+    plate.transform.scale = Vec3::new(15., 8., 0.2);
+    let mut head = Entity::new(2, "Study light", Vec3::new(0.8, 1.4, 2.4));
+    head.light = Some(Light { kind: LightKind::Spot, cast_shadows: true, ..Default::default() });
+    let mut side = Entity::new(3, "Study fill", Vec3::new(-1.2, 1.8, 2.8));
+    side.light = Some(Light { color: Vec3::new(0.36, 0.6, 1.), ..Default::default() });
+    s.entities = vec![plate, head, side];
+    s.save(&path)?;
+    let mut editor = Editor::new(path.clone(), s.clone(), false);
+    editor.selection = Selection::Object(2);
+    editor.options.quality = Quality::Balanced;
+    editor.show_lamps(0.);
+    let mut app = Offscreen::new(editor, [1780, 1030])?;
+    let save = |app: &Offscreen, shot: &str| -> Result<()> {
+        if let Some(folder) = std::env::var_os("DREAMLIGHT_LAMP_CAPTURES") {
+            let root = std::path::PathBuf::from(folder);
+            std::fs::create_dir_all(&root)?;
+            app.save(&root.join(format!("{shot}.png")))?;
+        }
+        Ok(())
+    };
+    app.run(6)?;
+    save(&app, "Study")?;
+    assert_eq!(app.studio.renderer.stats.lights, 2);
+    let press = |app: &mut Offscreen, x, y| click(app, egui::pos2(x, y));
+    press(&mut app, 1169., 755.)?;
+    app.run(2)?;
+    assert!(app.studio.editor.options.view == ViewMode::Illuminance);
+    press(&mut app, 1124., 787.)?;
+    app.run(2)?;
+    assert_eq!(app.studio.renderer.stats.lights, 1);
+    save(&app, "Solo")?;
+    press(&mut app, 1255., 787.)?;
+    let target = app.studio.editor.viewport.center();
+    click(&mut app, target)?;
+    app.run(3)?;
+    save(&app, "Aimed")?;
+    let rotation = app.studio.editor.scene.get(2).unwrap().transform.rotation;
+    assert!(rotation.length() > 8., "aim {rotation}");
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene.get(2).unwrap().transform.rotation, Vec3::ZERO);
+    press(&mut app, 1408., 725.)?;
+    app.run(4)?;
+    save(&app, "Design")?;
+    press(&mut app, 1156., 901.)?;
+    app.run(4)?;
+    save(&app, "Assigned")?;
+    let key_of =
+        |app: &Offscreen| app.studio.editor.scene.get(2).unwrap().light.as_ref().unwrap().profile.clone();
+    let beam = key_of(&app);
+    assert!(!beam.is_empty());
+    assert!(Profile::load(&resolve(dir.path(), &beam)?)?.design.is_some());
+    key(&mut app, Key::Z, true)?;
+    app.run(2)?;
+    assert_eq!(key_of(&app), "");
+    assert!(resolve(dir.path(), &beam)?.is_file());
+    Ok(())
+}

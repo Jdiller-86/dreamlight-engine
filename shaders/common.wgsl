@@ -36,6 +36,8 @@ struct Frame {
     meter:vec4f, // shadow lift, highlight protection, edge weight, fine contrast
     air:vec4f, // range (zero for analytic fog), variation, inverse scale, local lights
     ripples:array<vec4f,16>, // surface XYZ, age / pressure, length, speed, lifetime
+    lamps:array<mat4x4f,12>,
+    tiles:array<vec4f,12>,  // normalized offset, side, texel size
 }
 // Fissured bark uses the same byte for a different purpose.
 fn flexibility(bits:u32)->f32{
@@ -55,8 +57,62 @@ struct Lamp {
     position: vec4f,
     color: vec4f,
     direction: vec4f,
+    right: vec4f, // orthogonal C0 axis and layer (-1 for analytic falloff)
+    shadow: vec4f, // first face, world units per texel per metre, near clip, reserved
+}
+@group(0) @binding(10) var profiles:texture_2d_array<f32>;
+
+// Same angular distribution in the deferred pass and in scattering.
+// C0 points right. Positive azimuth turns towards the light's local up.
+fn beam(lamp:Lamp,ray:vec3f,filtering:sampler)->f32 {
+    if lamp.direction.w < -1. && lamp.right.w < 0. {return 1.;}
+    let z=dot(ray,lamp.direction.xyz);
+    var scale=1.;
+    if lamp.direction.w>=-1. {
+        let edge=lamp.direction.w;
+        scale=smoothstep(edge,mix(edge,1.,0.36),z);
+    }
+    if lamp.right.w<0. || scale==0. {return scale;}
+    let x=dot(ray,lamp.right.xyz);
+    let y=dot(ray,cross(lamp.right.xyz,lamp.direction.xyz));
+    let phi=atan2(y,select(x,1.,x*x+y*y<1e-12));
+    let polar=atan2(sqrt(max(1e-16,x*x+y*y)),z);
+    let uv=vec2f(polar*0.318309886,fract(phi*0.159154943));
+    let size=vec2f(textureDimensions(profiles));
+    return scale*textureSampleLevel(profiles,filtering,(uv*(size-1.)+0.5)/size,i32(lamp.right.w),0.).r;
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
+
+// Point lights keep all six faces or none. Neighboring faces overlap by
+// four texels so a bilinear PCF footprint never wraps into a different lamp.
+fn major_face(ray:vec3f)->u32 {
+    let a=abs(ray);
+    if a.x>=a.y && a.x>=a.z {return select(1u,0u,ray.x>=0.);}
+    if a.y>=a.z {return select(3u,2u,ray.y>=0.);}
+    return select(5u,4u,ray.z>=0.);
+}
+fn lamp_visibility(lamp:Lamp,p:vec3f,n:vec3f,l:vec3f,dist:f32,atlas:texture_depth_2d_array,test:sampler_comparison,medium:bool)->f32 {
+    if lamp.shadow.x<0. || dist<lamp.shadow.z {return 1.;}
+    var i=u32(lamp.shadow.x);
+    if lamp.direction.w < -1. {i+=major_face(-l);}
+    let tile=frame.tiles[i];
+    let pixel=dist*lamp.shadow.y;
+    let bias=n*sign(dot(n,l))*(0.42+1.18*(1.-abs(dot(n,l))))+l*0.38;
+    let clip=frame.lamps[i]*vec4f(p+pixel*select(bias,l*0.16,medium),1.);
+    if clip.w<=lamp.shadow.z || clip.z<0. {return 1.;}
+    let q=clip.xyz/clip.w;
+    let margin=tile.w*1.82;
+    let uv=tile.xy+clamp((q.xy*vec2f(0.5,-0.5)+0.5)*tile.z,vec2f(margin),vec2f(tile.z-margin));
+    if medium || frame.counts.y<2u {
+        return textureSampleCompareLevel(atlas,test,uv,3,q.z);
+    }
+    let a=vec2f(0.73,0.29)*tile.w;
+    let b=vec2f(-a.y,a.x);
+    return 0.25*(
+        textureSampleCompareLevel(atlas,test,uv+a,3,q.z)+textureSampleCompareLevel(atlas,test,uv-a,3,q.z)+
+        textureSampleCompareLevel(atlas,test,uv+b,3,q.z)+textureSampleCompareLevel(atlas,test,uv-b,3,q.z));
+}
+
 @group(0) @binding(1) var<storage, read> objects: array<Object>;
 @group(0) @binding(2) var<storage, read> joints: array<mat4x4f>;
 @group(0) @binding(3) var<storage, read> lights: array<Lamp>;

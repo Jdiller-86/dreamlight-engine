@@ -69,7 +69,7 @@ pub fn scan(root: &Path) -> Result<Vec<String>> {
                     || is_audio(&name)
                     || matches!(
                         ext(&name).as_str(),
-                        "dream" | "prefab" | "material" | "dlgraph" | "rhai" | "hdr" | "cube"
+                        "dream" | "prefab" | "material" | "dlgraph" | "rhai" | "hdr" | "ies" | "cube"
                     ))
             {
                 out.push(relative(root, &e.path())?);
@@ -146,9 +146,12 @@ pub fn import(root: &Path, source: &Path) -> Result<String> {
         is_model(name)
             || is_audio(name)
             || is_image(name)
-            || matches!(ext(name).as_str(), "hdr" | "cube" | "rhai" | "material" | "prefab"),
+            || matches!(ext(name).as_str(), "hdr" | "ies" | "cube" | "rhai" | "material" | "prefab"),
         "Unsupported import format"
     );
+    if ext(name) == "ies" {
+        crate::photometry::Profile::load(&file)?;
+    }
     if ext(name) == "cube" {
         crate::grade::Cube::load(root_of(&file), name)?;
     }
@@ -433,6 +436,13 @@ impl Dependencies {
         let ids: HashSet<_> = objects.iter().map(|e| e.id).collect();
         for e in objects {
             self.file(&e.script)?;
+            if let Some(light) = &e.light
+                && !light.profile.is_empty()
+                && !self.files.contains(&light.profile)
+            {
+                self.file(&light.profile)?;
+                crate::photometry::Profile::load(&resolve(&self.root, &light.profile)?)?;
+            }
             if let Some(impacts) = e.emitter.as_ref().and_then(|e| e.impacts.as_ref()) {
                 for clip in &impacts.clips {
                     if !SYNTH.contains(&clip.as_str()) {

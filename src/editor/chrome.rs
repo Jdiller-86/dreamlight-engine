@@ -369,28 +369,36 @@ impl Editor {
         if self.drawer_open && h >= 540. {
             let max = (h * 0.53).max(156.);
             let trace = self.drawer == Drawer::Profiler && self.profile_page == ProfilePage::Trace;
-            Panel::bottom(if trace { "Profile workspace" } else { "Workspace" })
-                .resizable(true)
-                .default_size(if self.drawer == Drawer::Logic {
-                    (h * 0.408).clamp(235., 410.)
-                } else if self.drawer == Drawer::Motion {
-                    (h * 0.28).clamp(230., 294.)
-                } else if self.drawer == Drawer::Model {
-                    (h * 0.255).clamp(200., 260.)
-                } else if self.drawer == Drawer::Fracture {
-                    (h * 0.30).clamp(224., 265.)
-                } else if self.drawer == Drawer::Shaders {
-                    (h * 0.386).min(410.)
-                } else if trace {
-                    (h * 0.39).clamp(266., 385.)
-                } else if self.drawer == Drawer::Profiler && self.profile_page == ProfilePage::Textures {
-                    (h * 0.355).min(353.)
-                } else {
-                    202.
-                })
-                .size_range(110.0..=max)
-                .frame(panel(PANEL, 8))
-                .show(ui, |ui| self.drawer_panel(ui, r));
+            Panel::bottom(if trace {
+                "Profile workspace"
+            } else if self.drawer == Drawer::Lamps {
+                "Beam workspace"
+            } else {
+                "Workspace"
+            })
+            .resizable(true)
+            .default_size(if self.drawer == Drawer::Logic {
+                (h * 0.408).clamp(235., 410.)
+            } else if self.drawer == Drawer::Lamps {
+                (h * 0.33).clamp(281., 346.)
+            } else if self.drawer == Drawer::Motion {
+                (h * 0.28).clamp(230., 294.)
+            } else if self.drawer == Drawer::Model {
+                (h * 0.255).clamp(200., 260.)
+            } else if self.drawer == Drawer::Fracture {
+                (h * 0.30).clamp(224., 265.)
+            } else if self.drawer == Drawer::Shaders {
+                (h * 0.386).min(410.)
+            } else if trace {
+                (h * 0.39).clamp(266., 385.)
+            } else if self.drawer == Drawer::Profiler && self.profile_page == ProfilePage::Textures {
+                (h * 0.355).min(353.)
+            } else {
+                202.
+            })
+            .size_range(110.0..=max)
+            .frame(panel(PANEL, 8))
+            .show(ui, |ui| self.drawer_panel(ui, r));
         }
         if self.tree_open && w >= 940. {
             Panel::left("World tree")

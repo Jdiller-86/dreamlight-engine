@@ -437,6 +437,40 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     let sky=1.-frame.gi_step.w*(1.-clamp(light.a,0.,1.));
     return mix(uncovered,vec4f(max(light.rgb,vec3f(0.))*frame.gi_origin.w,sky),fade*fade_sum);
 }
+// Six decades from one millilux to a kilolux. Same ramp as the field
+// plot in Studio. Only direct local lamps contribute to this reading.
+fn lux_color(value:f32)->vec3f {
+    let x=clamp(log2(max(0.001,value))*0.30103+3.,0.,6.);
+    let colors=array<vec3f,7>(vec3f(0.042,0.058,0.074),vec3f(0.11,0.18,0.36),
+        vec3f(0.07,0.48,0.70),vec3f(0.16,0.79,0.64),vec3f(0.93,0.85,0.35),
+        vec3f(1.,0.42,0.12),vec3f(1.,0.96,0.86));
+    let k=min(5u,u32(x));
+    return mix(colors[k],colors[k+1u],x-f32(k));
+}
+fn lamp_debug(mode:u32,p:vec3f,n:vec3f,base:vec3f)->vec4f {
+    var actual=0.;
+    var raw=0.;
+    for(var i=0u;i<frame.counts.x;i++){
+        let light=lights[i];
+        let offset=light.position.xyz-p;
+        let d2=dot(offset,offset);
+        let inv_r2=1./max(sq(light.position.w),0.001);
+        if d2*inv_r2>=1. {continue;}
+        let l=offset*inverseSqrt(max(d2,0.0001));
+        let value=incident_intensity(light,l,d2,inv_r2)*luma(light.color.rgb)*light.color.w;
+        if value<=0. {continue;}
+        let visible=lamp_visibility(light,p,n,l,sqrt(d2),shadow_maps,shadow_sampler,false);
+        raw+=value;
+        actual+=value*visible*select(max(dot(n,l),0.),1.,mode==29u);
+    }
+    if mode==28u {return vec4f(lux_color(actual),1.);}
+    let tone=vec3f(0.058,0.076,0.091)+min(0.15,luma(base)*0.45);
+    let mask=mix(vec3f(0.98,0.35,0.14),vec3f(0.73,0.93,0.99),actual/max(1e-7,raw));
+    return vec4f(mix(tone,mask,smoothstep(0.,0.02,raw)),1.);
+}
+fn incident_intensity(light:Lamp,l:vec3f,d2:f32,inv_r2:f32)->f32{
+    return sq(1.-sq(d2*inv_r2))/max(0.04,d2)*beam(light,-l,bilinear);
+}
 @fragment fn lighting_fs(s:Screen)->@location(0) vec4f {
     let pix=vec2i(s.pixel.xy);
     let depth_value=textureLoad(depth,pix,0);
@@ -471,6 +505,7 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     let transmit=f32((bits>>24u)&127u)/127.;
     let unlit=(bits>>31u)!=0u;
     let n=safe_unit(nr.xyz);
+    if mode==28u || mode==29u{return lamp_debug(mode,p,n,base.rgb);}
     let nv=clamp(abs(dot(n,v)),0.001,1.);
     let ao=ambient.x*extra.a;
     let metal=base.a;
@@ -590,11 +625,9 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
         let inv_r2=1./max(sq(light.position.w),0.001);
         if d2*inv_r2>=1. {continue;}
         let l=offset*inverseSqrt(max(d2,0.0001));
-        var falloff=sq(1.-sq(d2*inv_r2))/max(0.04,d2);
-        if light.direction.w>=-1. {
-            let edge=light.direction.w;
-            falloff*=smoothstep(edge,mix(edge,1.,0.36),dot(-l,light.direction.xyz));
-        }
+        var falloff=incident_intensity(light,l,d2,inv_r2);
+        if falloff<=0. {continue;}
+        falloff*=lamp_visibility(light,p,n,l,sqrt(d2),shadow_maps,shadow_sampler,false);
         color+=brdf(material,l)*light.color.rgb*(falloff*light.color.w);
     }
     if unlit { color=albedo; }

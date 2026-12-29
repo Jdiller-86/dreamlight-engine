@@ -409,11 +409,23 @@ impl Editor {
             {
                 self.debug_overlay(&p, r);
             }
+            if self.lamp_active() && self.lamps.guides {
+                self.lamp_guides(&p, r);
+            }
             if self.in_motion() {
                 self.motion_view(&p, r, &response, accepts && !secondary && !middle && !alt);
             } else if accepts && !secondary && !middle && !alt {
                 let mut handled = false;
-                if self.probing || ui.input(|i| i.modifiers.shift) {
+                if self.lamp_active() && self.lamps.aim {
+                    handled = true;
+                    ui.ctx().set_cursor_icon(eg::CursorIcon::Crosshair);
+                    if response.clicked()
+                        && let Some(m) = mouse
+                        && let Err(err) = self.aim_lamp(r, View { rect, cam: &self.camera }.uv(m))
+                    {
+                        self.error(err);
+                    }
+                } else if self.probing || ui.input(|i| i.modifiers.shift) {
                     handled = true;
                     ui.ctx().set_cursor_icon(eg::CursorIcon::Crosshair);
                     if response.clicked()
@@ -430,7 +442,7 @@ impl Editor {
                         self.paint(&p, m, r, down, ctrl);
                     }
                     handled = true;
-                } else if self.tool != Tool::Select {
+                } else if self.tool != Tool::Select && !(self.lamp_active() && self.lamps.animate) {
                     handled = self.handles(&p, mouse, press, ctrl);
                 }
                 if !handled
@@ -462,7 +474,10 @@ impl Editor {
                         Err(e) => self.error(e),
                     }
                 }
-            } else if self.tool != Tool::Sculpt && self.tool != Tool::Select {
+            } else if self.tool != Tool::Sculpt
+                && self.tool != Tool::Select
+                && !(self.lamp_active() && self.lamps.animate)
+            {
                 self.handles(&p, None, false, ctrl);
             }
             compass(&p, rect, &self.camera);
@@ -483,6 +498,8 @@ impl Editor {
             if rect.width() > 455. && self.drag.is_none() {
                 let hint = if self.maximized {
                     "F11   Restore studio"
+                } else if self.lamp_active() && self.lamps.aim {
+                    "Click a surface to aim the selected lamp"
                 } else if self.in_motion() {
                     "Click ankle   Select foot     F   Frame rig     Alt + drag   Orbit"
                 } else if self.tool == Tool::Sculpt && self.selection == Selection::Biomes {
@@ -724,6 +741,47 @@ impl Editor {
             badge(p, m + vec2(24., 21.), Align2::LEFT_TOP, &label, 12., WARM);
         }
         best.is_some() || self.drag.is_some()
+    }
+    fn lamp_guides(&self, p: &Painter, r: &Renderer) {
+        let id = self.selection.id();
+        let Some(light) = self.scene.get(id).and_then(|e| e.light.as_ref()) else {
+            return;
+        };
+        let poses = self.lamp_poses(r);
+        let Some(pose) = poses.get(&id) else {
+            return;
+        };
+        let view = View { cam: &self.camera, rect: self.viewport };
+        let origin = pose.position();
+        let axis = pose.model.transform_vector3(Vec3::NEG_Z).normalize_or(Vec3::NEG_Z);
+        let up = pose.model.transform_vector3(Vec3::Y);
+        let right = axis.cross(up).normalize_or(axis.any_orthonormal_vector());
+        let up = right.cross(axis);
+        let color = WARM.gamma_multiply(0.62);
+        let circle = |center: Vec3, a: Vec3, b: Vec3, radius: f32, cone: bool| {
+            let point = |i: usize| {
+                let (s, c) = (TAU * i as f32 / 72.).sin_cos();
+                center + (a * c + b * s) * radius
+            };
+            for i in 0..72 {
+                view.line(p, point(i), point(i + 1), color);
+                if cone && i % 18 == 0 {
+                    view.line(p, origin, point(i), color);
+                }
+            }
+        };
+        if light.kind == LightKind::Spot {
+            let (s, c) = (light.angle.to_radians() * 0.5).sin_cos();
+            circle(origin + axis * (light.range * c), right, up, light.range * s, true);
+        } else {
+            for (a, b) in [(right, axis), (axis, up), (up, right)] {
+                circle(origin, a, b, light.range, false);
+            }
+        }
+        view.line(p, origin, origin + axis * light.range, MINT);
+        if let Some(pt) = view.project(origin) {
+            p.circle_stroke(pt, 5., Pen::new(1.5, WARM));
+        }
     }
     fn debug_overlay(&mut self, p: &Painter, r: &Renderer) {
         let view = View { cam: &self.camera, rect: self.viewport };

@@ -9,6 +9,7 @@ mod fracture;
 mod gallery;
 mod grading;
 mod inspector;
+mod lamps;
 mod logic;
 mod menu;
 mod motion;
@@ -76,6 +77,7 @@ pub enum Drawer {
     Shaders,
     Fracture,
     Motion,
+    Lamps,
     Model,
     Mixer,
     Profiler,
@@ -88,6 +90,7 @@ pub enum Kind {
     All,
     Models,
     Materials,
+    Profiles,
     Images,
     Audio,
     Code,
@@ -247,6 +250,7 @@ pub struct Editor {
     surfaces: Option<surface::Workspace>,
     bench: fracture::Bench,
     motion: motion::Desk,
+    lamps: lamps::Desk,
     gallery: gallery::Gallery,
     brush: Stroke,
     tracks: tracks::TrackTools,
@@ -353,6 +357,7 @@ impl Editor {
             surfaces: None,
             bench: Default::default(),
             motion: Default::default(),
+            lamps: Default::default(),
             gallery: Default::default(),
             brush: Default::default(),
             tracks: Default::default(),
@@ -425,6 +430,8 @@ impl Editor {
     fn select(&mut self, s: Selection) {
         if self.selection != s {
             self.logic_index = 0;
+            self.lamps.aim = false;
+            self.lamps.design = None;
             self.material_slot.clear();
             self.drag = None;
         }
@@ -767,6 +774,8 @@ impl Editor {
         } else if project::is_audio(key) || crate::audio::SYNTH.contains(&key) {
             let id = self.create("sound", r)?;
             self.scene.get_mut(id).unwrap().sound.as_mut().unwrap().clip = key.to_owned();
+        } else if project::ext(key) == "ies" {
+            self.assign_profile(key, r)?;
         } else if project::ext(key) == "cube" {
             crate::grade::Cube::load(self.root(), key)?;
             self.scene.post.grade.lut = key.into();
@@ -916,7 +925,7 @@ impl Editor {
                         "Assets",
                         &[
                             "gltf", "glb", "tree", "png", "jpg", "jpeg", "webp", "tga", "hdr", "wav", "ogg",
-                            "mp3", "flac", "rhai", "prefab", "material", "cube",
+                            "mp3", "flac", "rhai", "prefab", "material", "cube", "ies",
                         ],
                     )
                     .pick_files()
@@ -932,7 +941,10 @@ impl Editor {
                     self.assets = project::scan(self.root())?;
                     self.open_drawer(Drawer::Assets);
                     self.log(format!("Imported {key}"));
-                    if project::is_model(&key) || project::is_audio(&key) || project::ext(&key) == "cube" {
+                    if project::is_model(&key)
+                        || project::is_audio(&key)
+                        || matches!(project::ext(&key).as_str(), "cube" | "ies")
+                    {
                         self.use_asset(&key, r)?;
                     }
                 }
@@ -1363,6 +1375,17 @@ impl Editor {
                 options.time = self.motion.time;
                 options.preview_actor = Some(self.selection.id());
                 options.selected = 0;
+            } else if self.lamp_active() {
+                if self.lamps.solo {
+                    options.solo_light = Some(self.selection.id());
+                }
+                if self.lamps.animate {
+                    options.time = self.lamps.time;
+                    options.preview_actor = None;
+                    options.selected = 0;
+                } else {
+                    options.preview_actor = Some(0);
+                }
             } else {
                 options.preview_actor = Some(0);
             }

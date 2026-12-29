@@ -150,6 +150,20 @@ Choose **High** or **Ultra** and go to **Environment → Rendering → Screen-sp
 
 The effect uses surfaces visible to the camera. Keep a diffuse probe bake for offscreen surfaces. Low and Balanced use a simpler occlusion pass. Turning the effect off preserves the sliders.
 
+## Aim and shape a lamp
+
+![Sedge’s driving lamp, measured across two vertical planes and projected onto a target two metres from the fixture](lamps.png)
+
+Select a point or spot light and open **Lamps** in the lower workspace. Click **Aim**, then click the part of the model or ground that should receive the center of the beam. A lamp under another object keeps its mount and inherits the parent's motion. **Guides** shows the range or cone. **Solo** temporarily isolates that lamp from the other local lights. Sun, environment and baked lighting remain available.
+
+1. Use **Peak cd** for luminous intensity. Set the range in metres and adjust the full cone angle of a spot. Use the **Beam** file picker for a photometric profile. Dropping an IES file on a selected lamp keeps its peak setting. With no lamp selected, Studio creates a point light at the file's peak. **Use peak** restores the file value.
+2. The polar plot shows the C0 and C90 sections after cone clipping. Hover over it to read candela. Drag the distance and width above **Target** to meter an unobstructed plane perpendicular to the source. Hover to move the probe. The target includes color, range and angle. It excludes flicker, occluders and fog.
+3. Use **Lux** in the viewport for the direct light reaching the actual surfaces. The scale under the target runs from 0.001 to 1,000 lux. The values describe the virtual light model. The sun, bounce and sky are excluded. **Shadows** shows blocked rays in red and clear rays in pale blue. Gray indicates little or no direct light.
+4. **Cast shadows** reserves one view for a spot and six for a point. The list shows the views allocated in the last frame. A dash means that lamp was outside the render. **Limit** means the lamp still emits light but could not fit in the twelve available views. A light can regain its shadows as the camera moves.
+5. Choose **Design** for an editable two-lobe pattern. Set width and height in degrees at half intensity, tilt the beam, set its edge and adjust the lobe separation with **Split**. The plots update before saving. **Save and apply IES** adds an asset to `assets/library` and assigns it in one undoable edit. Undo keeps the new asset in the library. Opening Design on a beam saved this way restores the parameters. Imported measurements remain unchanged.
+
+Try `sedge_fan.ies`, `station_hood.ies` and `lock_gate.ies` from the sample's lighting folder. All three are [synthetic examples](../tools/lights.py). To inspect a different file without starting Studio, use `dreamlight photometry lamp.ies --polar 15 --azimuth 90`. The reported flux integrates the profile before tint, cone clipping or attenuation.
+
 ## Shape light in the air
 
 In **Environment → Volumetric light**, enable **Light fog in 3D**. Set **Range** to cover the region you can see. In **Atmosphere**, adjust the overall density, clear distance and falloff. Try a low sun angle and increase **Light shafts** to make openings between the trees visible. In Canopy the large valley bank sits behind the tram, keeping the cabin clear. **Isolate scattering** shows the contribution from the air at each visible surface.
@@ -160,7 +174,7 @@ Use **Create → Mist volume** or search for it with **Ctrl+P**. Placing a volum
 2. Set the tint, density and feather. Variation gives the volume uneven density. Scale controls the size of the patches and drift sets their speed in world coordinates.
 3. To open a clear path, add a second volume and enable **Clear existing fog**. A removal value of one clears the center. Clearings affect all overlapping fog regardless of their order in the hierarchy.
 
-Press **F2** to check the volume pass and grid memory. Low and Balanced reduce grid resolution. A high history weight smooths moving shafts but may leave a trail after fast lighting changes. Local lights can illuminate fog even on the far side of a wall.
+Press **F2** to check the volume pass and grid memory. Low and Balanced reduce grid resolution. A high history weight smooths moving shafts but may leave a trail after fast lighting changes. Enable **Cast shadows** on a nearby lamp to block its beam in the fog behind a wall.
 
 ## Capture reflections
 

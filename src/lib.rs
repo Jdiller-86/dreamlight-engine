@@ -15,6 +15,7 @@ pub mod grade;
 pub mod material;
 pub mod navigation;
 pub mod passage;
+pub mod photometry;
 pub mod physics;
 pub mod prefab;
 pub mod project;

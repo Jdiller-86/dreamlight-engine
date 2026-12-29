@@ -224,6 +224,9 @@ impl Submission {
                     stats.draws = stats.draws + added - 1;
                 } else {
                     stats.shadow_triangles -= saved;
+                    if i >= 4 {
+                        stats.local_triangles -= saved;
+                    }
                     stats.shadow_draws = stats.shadow_draws + added - 1;
                 }
             }

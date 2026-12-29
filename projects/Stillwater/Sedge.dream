@@ -15151,16 +15151,18 @@
     {
       "id": 901,
       "light": {
-        "angle": 54.0,
+        "angle": 61.0,
+        "cast_shadows": true,
         "color": [
           1.0,
           0.8360000252723694,
           0.5699999928474426
         ],
         "flicker": 0.0,
-        "intensity": 11.699999809265137,
+        "intensity": 28.0,
         "kind": "Spot",
-        "range": 4.099999904632568
+        "profile": "assets/lighting/sedge_fan.ies",
+        "range": 5.900000095367432
       },
       "name": "Driving lamp",
       "parent": 900,
@@ -15171,7 +15173,7 @@
           -0.7310000061988831
         ],
         "rotation": [
-          -27.0,
+          -18.25,
           0.0,
           0.0
         ],
@@ -15185,16 +15187,18 @@
     {
       "id": 902,
       "light": {
-        "angle": 54.0,
+        "angle": 61.0,
+        "cast_shadows": true,
         "color": [
           1.0,
           0.8360000252723694,
           0.5699999928474426
         ],
         "flicker": 0.0,
-        "intensity": 11.699999809265137,
+        "intensity": 28.0,
         "kind": "Spot",
-        "range": 4.099999904632568
+        "profile": "assets/lighting/sedge_fan.ies",
+        "range": 5.900000095367432
       },
       "name": "Driving lamp",
       "parent": 900,
@@ -15205,7 +15209,7 @@
           -0.7310000061988831
         ],
         "rotation": [
-          -27.0,
+          -18.25,
           0.0,
           0.0
         ],

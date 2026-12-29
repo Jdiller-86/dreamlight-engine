@@ -1457,14 +1457,7 @@ impl Editor {
                 });
             }
             component(ui, ic::LIGHTBULB, "Light", true, &mut e.light, |ui, l| {
-                combo(ui, "Type", &mut l.kind, LightKind::ALL);
-                rgb(ui, "Color", &mut l.color);
-                value(ui, "Intensity", &mut l.intensity, 0.0..=200000., 0.25);
-                value(ui, "Range", &mut l.range, 0.01..=5000., 0.05);
-                if l.kind == LightKind::Spot {
-                    slider(ui, "Angle", &mut l.angle, 1.0..=175.);
-                }
-                slider(ui, "Flicker", &mut l.flicker, 0.0..=1.);
+                if lamps::inspector(ui,l,assets,r){ drawer=Some(Drawer::Lamps); }
             });
             component(ui, ic::BOUNDING_BOX, "Rigid body", true, &mut e.body, |ui, b| {
                 body(ui, b, e.parent,e.scatter.is_some());

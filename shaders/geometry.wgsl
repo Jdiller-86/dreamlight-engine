@@ -374,35 +374,40 @@ struct ShadowRaster {
     @location(0) uv:vec2f,
     @location(1) alpha:vec2f,
 }
-fn shadow_vertex(v:Input,cascade:u32)->ShadowRaster {
+@group(3) @binding(5) var<uniform> lamp_face:vec4u;
+fn shadow_vertex(v:Input,projection:mat4x4f)->ShadowRaster {
     let object_id=visible_indices[v.instance];
     let o=objects[object_id];
     let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,v.color.w,true,false).world;
-    return ShadowRaster(frame.cascades[cascade]*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
+    return ShadowRaster(projection*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
 }
-fn simple_shadow(v:Input,cascade:u32)->ShadowRaster {
+fn simple_shadow(v:Input,projection:mat4x4f)->ShadowRaster {
     let o=objects[visible_indices[v.instance]];
     let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,v.color.w,false,false).world;
-    return ShadowRaster(frame.cascades[cascade]*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
+    return ShadowRaster(projection*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
 }
 // Fully opaque terrain only writes depth. Reuse the exact displacement
 // function without invoking cutout sampling or a fragment stage.
-fn terrain_depth(v:Input,cascade:u32)->vec4f {
+fn terrain_depth(v:Input,projection:mat4x4f)->vec4f {
     let o=objects[visible_indices[v.instance]];
-    return frame.cascades[cascade]*vec4f(landscape_vertex(v,o).world,1.);
+    return projection*vec4f(landscape_vertex(v,o).world,1.);
 }
-@vertex fn terrain_depth0(v:Input)->@builtin(position) vec4f{return terrain_depth(v,0u);}
-@vertex fn terrain_depth1(v:Input)->@builtin(position) vec4f{return terrain_depth(v,1u);}
-@vertex fn terrain_depth2(v:Input)->@builtin(position) vec4f{return terrain_depth(v,2u);}
-@vertex fn depth0(v:Input)->@builtin(position) vec4f{return simple_shadow(v,0u).pos;}
-@vertex fn depth1(v:Input)->@builtin(position) vec4f{return simple_shadow(v,1u).pos;}
-@vertex fn depth2(v:Input)->@builtin(position) vec4f{return simple_shadow(v,2u).pos;}
-@vertex fn leaf0(v:Input)->ShadowRaster {return simple_shadow(v,0u);}
-@vertex fn leaf1(v:Input)->ShadowRaster {return simple_shadow(v,1u);}
-@vertex fn leaf2(v:Input)->ShadowRaster {return simple_shadow(v,2u);}
-@vertex fn sun0(v:Input)->ShadowRaster {return shadow_vertex(v,0u);}
-@vertex fn sun1(v:Input)->ShadowRaster {return shadow_vertex(v,1u);}
-@vertex fn sun2(v:Input)->ShadowRaster {return shadow_vertex(v,2u);}
+@vertex fn terrain_depth0(v:Input)->@builtin(position) vec4f{return terrain_depth(v,frame.cascades[0]);}
+@vertex fn terrain_depth1(v:Input)->@builtin(position) vec4f{return terrain_depth(v,frame.cascades[1]);}
+@vertex fn terrain_depth2(v:Input)->@builtin(position) vec4f{return terrain_depth(v,frame.cascades[2]);}
+@vertex fn depth0(v:Input)->@builtin(position) vec4f{return simple_shadow(v,frame.cascades[0]).pos;}
+@vertex fn depth1(v:Input)->@builtin(position) vec4f{return simple_shadow(v,frame.cascades[1]).pos;}
+@vertex fn depth2(v:Input)->@builtin(position) vec4f{return simple_shadow(v,frame.cascades[2]).pos;}
+@vertex fn leaf0(v:Input)->ShadowRaster {return simple_shadow(v,frame.cascades[0]);}
+@vertex fn leaf1(v:Input)->ShadowRaster {return simple_shadow(v,frame.cascades[1]);}
+@vertex fn leaf2(v:Input)->ShadowRaster {return simple_shadow(v,frame.cascades[2]);}
+@vertex fn sun0(v:Input)->ShadowRaster {return shadow_vertex(v,frame.cascades[0]);}
+@vertex fn sun1(v:Input)->ShadowRaster {return shadow_vertex(v,frame.cascades[1]);}
+@vertex fn sun2(v:Input)->ShadowRaster {return shadow_vertex(v,frame.cascades[2]);}
+@vertex fn lamp_land(v:Input)->@builtin(position) vec4f{return terrain_depth(v,frame.lamps[lamp_face.x]);}
+@vertex fn lamp_depth(v:Input)->@builtin(position) vec4f{return simple_shadow(v,frame.lamps[lamp_face.x]).pos;}
+@vertex fn lamp_leaf(v:Input)->ShadowRaster {return simple_shadow(v,frame.lamps[lamp_face.x]);}
+@vertex fn lamp_detail(v:Input)->ShadowRaster {return shadow_vertex(v,frame.lamps[lamp_face.x]);}
 @fragment fn shadow_fs(v:ShadowRaster) {
     let dx=dpdx(v.uv);
     let dy=dpdy(v.uv);

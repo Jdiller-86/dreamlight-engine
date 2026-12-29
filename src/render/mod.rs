@@ -33,7 +33,7 @@ use texture::Sky;
 pub use texture::TextureCost;
 pub use texture::cache::{CookReport, cook, cook_progress};
 pub use volume::Progress;
-pub use world::{GeometryCost, RenderStats, Resources};
+pub use world::{GeometryCost, LightUse, RenderStats, Resources};
 
 pub struct Renderer {
     pub resources: Resources,
@@ -44,7 +44,7 @@ pub struct Renderer {
     pipes: Pipelines,
     frame: FrameBuffers,
     visibility: visibility::Visibility,
-    batches: [world::Buckets; 4],
+    batches: [world::Buckets; world::VIEWS],
     sky: Sky,
     targets: Targets,
     mini: Option<thumbnail::Stage>,
@@ -177,6 +177,10 @@ impl Renderer {
         self.resize(self.size(), options.quality, &scene.environment.sky)?;
         let mut poses = scene.poses();
         self.resources.sync(&self.gpu, scene, &poses, options.preview_mask)?;
+        let local_depth = scene.entities.iter().any(|e| e.light.as_ref().is_some_and(|l| l.cast_shadows));
+        if self.targets.local_depth(&self.gpu, &self.pipes, &self.sky, local_depth) {
+            self.invalidate_shadows();
+        }
         let walkers = self.resources.walkers(scene, options.time, options.preview_actor, &mut poses);
         if options.hide_scatter != self.resources.hide_scatter {
             self.resources.shadows_dirty = true;
@@ -275,6 +279,10 @@ impl Renderer {
         queue.previous_plants = if uniform.temporal[3] > 0. { self.history.plants } else { queue.plants };
         self.inverse_view = glam::Mat4::from_cols_array_2d(&uniform.inv_vp);
         queue.buckets = std::mem::take(&mut self.batches);
+        queue.solo_light = options.solo_light;
+        if local_depth {
+            queue.lamp_pixels = options.quality.shadow_size();
+        }
         self.resources.queue(scene, &poses, &walkers, &mut queue, options.time, phase.map(|_| &self.history));
         self.soil.submit(&mut queue);
         let mut sub = queue.flatten(&self.resources)?;

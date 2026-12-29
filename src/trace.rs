@@ -34,6 +34,12 @@ pub struct Frame {
     pub tris: u64,
     pub shadows: u64,
     #[serde(default)]
+    pub local_faces: u32,
+    #[serde(default)]
+    pub local_triangles: u64,
+    #[serde(default)]
+    pub unshadowed_lamps: u32,
+    #[serde(default)]
     pub sector_triangles: u64,
     #[serde(default)]
     pub terrain: u64,
@@ -74,6 +80,9 @@ impl Frame {
             draws: stats.draws,
             tris: stats.triangles,
             shadows: stats.shadow_triangles,
+            local_faces: stats.local_faces,
+            local_triangles: stats.local_triangles,
+            unshadowed_lamps: stats.unshadowed_lamps,
             sector_triangles: stats.sector_triangles,
             terrain: stats.terrain_triangles,
             partial: stats.shadow_patches,
@@ -117,6 +126,7 @@ impl Frame {
             });
             let row = &mut rows[i];
             row.instances = row.instances.saturating_add(obj.instances);
+            row.local += obj.local;
             for j in 0..3 {
                 row.lod[j] += obj.lod[j];
                 row.shadows[j] += obj.shadows[j];
@@ -152,7 +162,12 @@ impl Frame {
         }
         ensure!(
             self.objects.len() <= 1024
-                && self.objects.iter().all(|r| r.lod.iter().chain(&r.shadows).all(|&n| n <= u64::MAX / 8192)),
+                && self.objects.iter().all(|r| r
+                    .lod
+                    .iter()
+                    .chain(&r.shadows)
+                    .chain([&r.local])
+                    .all(|&n| n <= u64::MAX / 8192)),
             "Invalid object measurements"
         );
         Ok(())

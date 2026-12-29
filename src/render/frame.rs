@@ -29,6 +29,8 @@ pub struct Options {
     /// Freeze path actors during ordinary editing or scrub one selected rig.
     pub preview_actor: Option<Id>,
     pub hide_scatter: bool,
+    /// Restrict local illumination to one lamp while editing.
+    pub solo_light: Option<Id>,
     pub baking: bool,
     pub capture: bool,
     pub grid: bool,
@@ -57,6 +59,7 @@ impl Default for Options {
             preview_lods: None,
             preview_actor: None,
             hide_scatter: false,
+            solo_light: None,
             baking: false,
             capture: false,
         }
@@ -129,6 +132,8 @@ pub struct Uniform {
     meter: V,
     pub(super) air: V,
     ripples: [[V; 2]; 8],
+    lamps: [Matrix; MAX_FACES],
+    tiles: [V; MAX_FACES],
 }
 impl Uniform {
     pub(super) fn water_contacts(
@@ -294,6 +299,8 @@ impl Uniform {
             temporal: [0., 0., 0., -1.],
             air: [0.; 4],
             ripples: Default::default(),
+            lamps: Default::default(),
+            tiles: Default::default(),
             atmosphere: [
                 env.fog_start.max(0.),
                 env.anisotropy.clamp(-0.85, 0.95),
@@ -450,6 +457,7 @@ pub struct FrameBuffers {
     pub(super) instances: w::Buffer,
     joints: w::Buffer,
     lights: w::Buffer,
+    profiles: Option<w::TextureView>,
     pub(super) visible: w::Buffer,
     cached: std::sync::Weak<Vec<Instance>>,
     impressions: Option<w::TextureView>,
@@ -506,10 +514,12 @@ impl FrameBuffers {
                 T(&ground_surface),
                 blank_stains.as_entire_binding(),
                 T(&ground_surface),
+                T(&ground_surface),
             ],
         );
         Self {
             impressions: None,
+            profiles: None,
             bearing: None,
             uniform,
             instances,
@@ -551,6 +561,12 @@ impl FrameBuffers {
             "Too many visible skin matrices or lights"
         );
         data.counts[0] = draws.lights.len() as u32;
+        for (i, face) in draws.local.iter().enumerate() {
+            let [x, y, size] = face.tile.map(|v| v as f32);
+            let pitch = 1. / draws.lamp_pixels as f32;
+            data.lamps[i] = face.vp.to_cols_array_2d();
+            data.tiles[i] = [x * pitch, y * pitch, size * pitch, pitch];
+        }
         data.land = [draws.ground_index, 0, 0, draws.ground.is_some() as u32];
         data.detail_focus = draws.detail_focus.to_array();
         if let Some((_, cell, table)) = &draws.impressions
@@ -572,10 +588,12 @@ impl FrameBuffers {
             || self.impressions.as_ref() != draws.impressions.as_ref().map(|s| &s.0)
             || self.stains != draws.stains
             || self.bearing != draws.bearing
+            || self.profiles != draws.profiles
         {
             self.impressions = draws.impressions.as_ref().map(|s| s.0.clone());
             self.stains = draws.stains.clone();
             self.bearing = draws.bearing.clone();
+            self.profiles.clone_from(&draws.profiles);
             if let Some(controls) = &draws.ground {
                 self.ground = controls.clone();
             }
@@ -594,6 +612,7 @@ impl FrameBuffers {
                     T(self.impressions.as_ref().unwrap_or(&self.fallback)),
                     self.stains.as_ref().unwrap_or(&self.blank_stains).as_entire_binding(),
                     T(self.bearing.as_ref().unwrap_or(&self.fallback)),
+                    T(self.profiles.as_ref().unwrap_or(&self.fallback)),
                 ],
             );
         }
@@ -631,6 +650,8 @@ pub struct Pipelines {
     exposure: super::exposure::Kernels,
     inputs: w::BindGroupLayout,
     pub shadows: [[w::RenderPipeline; 4]; 3],
+    local: [w::RenderPipeline; 4],
+    face: [w::BindGroup; MAX_FACES],
     clear_patch: w::RenderPipeline,
     pub geometry: [w::RenderPipeline; 6],
     terrain_prepass: w::RenderPipeline,
@@ -657,7 +678,7 @@ impl Pipelines {
         let frame = layout(
             gpu,
             "Frame",
-            &[Uniform, Storage, Storage, Storage, Storage, Storage, Storage, Array, Storage, Array],
+            &[Uniform, Storage, Storage, Storage, Storage, Storage, Storage, Array, Storage, Array, Array],
         );
         let material = layout(gpu, "Material", &[Array, Array, Array, Array, Sampler, Array]);
         let screen = layout(
@@ -764,6 +785,35 @@ impl Pipelines {
                 sun.build(gpu, &format!("terrain_depth{i}"), None),
             ]
         });
+        let face_layout = gpu.device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
+            label: Some("Lamp face"),
+            entries: &[w::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: w::ShaderStages::VERTEX,
+                ty: Uniform.binding(),
+                count: None,
+            }],
+        });
+        let local_depth = Pipeline {
+            layouts: &[&frame, &material, &material, &face_layout],
+            colors: &[],
+            depth: depth_state(true),
+            ..geo
+        };
+        let local = [
+            local_depth.build(gpu, "lamp_depth", None),
+            local_depth.build(gpu, "lamp_detail", Some("shadow_fs")),
+            local_depth.build(gpu, "lamp_leaf", Some("shadow_fs")),
+            local_depth.build(gpu, "lamp_land", None),
+        ];
+        let face = std::array::from_fn(|i| {
+            let index = gpu.buffer("Face number", w::BufferUsages::UNIFORM, &[i as u32, 0, 0, 0]);
+            gpu.device.create_bind_group(&w::BindGroupDescriptor {
+                label: Some("Lamp face"),
+                layout: &face_layout,
+                entries: &[w::BindGroupEntry { binding: 5, resource: index.as_entire_binding() }],
+            })
+        });
         let fullscreen = |fs: &str, format: F| {
             Pipeline {
                 module: &light,
@@ -829,6 +879,8 @@ impl Pipelines {
             exposure: super::exposure::Kernels::new(gpu),
             inputs,
             shadows,
+            local,
+            face,
             clear_patch: shadow_window::pipeline(gpu),
             geometry,
             terrain_prepass,
@@ -857,6 +909,7 @@ pub struct Targets {
     pub colors: [Target; 5],
     pub depth: Target,
     shadows: [w::TextureView; 3],
+    lamp: Option<w::TextureView>,
     pub screen: w::BindGroup,
     lens_inputs: w::BindGroup,
     pub(super) reflections: super::reflections::Bindings,
@@ -873,65 +926,102 @@ pub struct Targets {
     history: [Target; 2],
     inputs: [w::BindGroup; 12],
 }
-impl Targets {
-    pub fn new(gpu: &Gpu, pipes: &Pipelines, sky: &Sky, size: [u32; 2], quality: Quality) -> Self {
-        let px = quality.shadow_size();
-        let sun = gpu.device.create_texture(&w::TextureDescriptor {
-            label: Some("Cascaded depth"),
-            size: w::Extent3d { width: px, height: px, depth_or_array_layers: 3 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: w::TextureDimension::D2,
-            format: DEPTH,
-            usage: w::TextureUsages::RENDER_ATTACHMENT | w::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let shadows = [0, 1, 2].map(|base_array_layer| {
-            sun.create_view(&w::TextureViewDescriptor {
-                dimension: Some(w::TextureViewDimension::D2),
-                base_array_layer,
-                array_layer_count: Some(1),
-                ..Default::default()
-            })
-        });
-        let cascades = sun.create_view(&w::TextureViewDescriptor {
-            dimension: Some(w::TextureViewDimension::D2Array),
+struct DepthViews {
+    shadows: [w::TextureView; 3],
+    lamp: Option<w::TextureView>,
+    screen: w::BindGroup,
+    cascades: w::TextureView,
+    shadow: w::Sampler,
+    linear: w::Sampler,
+}
+fn depth_views(
+    gpu: &Gpu,
+    pipes: &Pipelines,
+    sky: &Sky,
+    quality: Quality,
+    colors: &[Target; 5],
+    depth: &Target,
+    local: bool,
+) -> DepthViews {
+    let px = quality.shadow_size();
+    let sun = gpu.device.create_texture(&w::TextureDescriptor {
+        label: Some("Cascaded depth"),
+        size: w::Extent3d { width: px, height: px, depth_or_array_layers: if local { 4 } else { 3 } },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: w::TextureDimension::D2,
+        format: DEPTH,
+        usage: w::TextureUsages::RENDER_ATTACHMENT | w::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let face = |base_array_layer| {
+        sun.create_view(&w::TextureViewDescriptor {
+            dimension: Some(w::TextureViewDimension::D2),
+            base_array_layer,
+            array_layer_count: Some(1),
             ..Default::default()
-        });
-        let filter = |compare, repeat| {
-            gpu.device.create_sampler(&w::SamplerDescriptor {
-                label: Some("Screen sampler"),
-                mag_filter: w::FilterMode::Linear,
-                min_filter: w::FilterMode::Linear,
-                mipmap_filter: w::MipmapFilterMode::Linear,
-                address_mode_u: if repeat { w::AddressMode::Repeat } else { w::AddressMode::ClampToEdge },
-                compare,
-                ..Default::default()
-            })
-        };
-        let linear = filter(None, false);
-        let shadow = filter(Some(w::CompareFunction::LessEqual), false);
-        let panorama = filter(None, true);
+        })
+    };
+    let shadows = [0, 1, 2].map(face);
+    let lamp = local.then(|| face(3));
+    let cascades = sun.create_view(&w::TextureViewDescriptor {
+        dimension: Some(w::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    let filter = |compare, repeat| {
+        gpu.device.create_sampler(&w::SamplerDescriptor {
+            label: Some("Screen sampler"),
+            mag_filter: w::FilterMode::Linear,
+            min_filter: w::FilterMode::Linear,
+            mipmap_filter: w::MipmapFilterMode::Linear,
+            address_mode_u: if repeat { w::AddressMode::Repeat } else { w::AddressMode::ClampToEdge },
+            compare,
+            ..Default::default()
+        })
+    };
+    let linear = filter(None, false);
+    let shadow = filter(Some(w::CompareFunction::LessEqual), false);
+    let panorama = filter(None, true);
+    let screen = bind(
+        gpu,
+        "Scene attachments",
+        &pipes.screen,
+        &[
+            T(&colors[0].view),
+            T(&colors[1].view),
+            T(&colors[2].view),
+            T(&colors[3].view),
+            T(&depth.view),
+            T(&cascades),
+            T(&sky.view),
+            S(&shadow),
+            S(&linear),
+            S(&panorama),
+            T(&colors[4].view),
+        ],
+    );
+    DepthViews { shadows, screen, cascades, shadow, linear, lamp }
+}
+impl Targets {
+    // Grow only the depth array and its consumers. The G-buffer, lens and
+    // history textures keep their identity through lighting edits.
+    pub(super) fn local_depth(&mut self, gpu: &Gpu, pipes: &Pipelines, sky: &Sky, enable: bool) -> bool {
+        if self.lamp.is_some() == enable {
+            return false;
+        }
+        let views = depth_views(gpu, pipes, sky, self.quality, &self.colors, &self.depth, enable);
+        self.shadows = views.shadows;
+        self.lamp = views.lamp;
+        self.screen = views.screen;
+        self.air = super::air::Grid::new(gpu, self.size, self.quality, views.cascades, views.shadow);
+        self.reflections.set_air(gpu, &pipes.reflections, sky, &self.air.integral);
+        true
+    }
+    pub fn new(gpu: &Gpu, pipes: &Pipelines, sky: &Sky, size: [u32; 2], quality: Quality) -> Self {
         let colors = MRT.map(|format| Target::new(gpu, "G-buffer", size, format));
         let depth = Target::new(gpu, "Scene depth", size, DEPTH);
-        let screen = bind(
-            gpu,
-            "Scene attachments",
-            &pipes.screen,
-            &[
-                T(&colors[0].view),
-                T(&colors[1].view),
-                T(&colors[2].view),
-                T(&colors[3].view),
-                T(&depth.view),
-                T(&cascades),
-                T(&sky.view),
-                S(&shadow),
-                S(&linear),
-                S(&panorama),
-                T(&colors[4].view),
-            ],
-        );
+        let DepthViews { shadows, screen, cascades, shadow, linear, lamp } =
+            depth_views(gpu, pipes, sky, quality, &colors, &depth, false);
         let lens_inputs = gpu.device.create_bind_group(&w::BindGroupDescriptor {
             label: Some("Lens inputs"),
             layout: &pipes.lens_inputs,
@@ -980,6 +1070,7 @@ impl Targets {
             colors,
             depth,
             shadows,
+            lamp,
             screen,
             lens_inputs,
             reflections: super::reflections::Bindings::empty(gpu, &pipes.reflections, sky, &air.integral),
@@ -1023,6 +1114,26 @@ impl Targets {
             }
             pass.set_bind_group(0, frame, &[]);
             res.draw(&mut pass, &sub.batches[i + 1], &pipes.shadows[i]);
+        }
+        if !sub.tiles.is_empty()
+            && let Some(atlas) = &self.lamp
+        {
+            let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
+                label: Some("Local shadows"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(depth(atlas, true)),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, frame, &[]);
+            for (i, &[x, y, side]) in sub.tiles.iter().enumerate() {
+                if sub.batches[i + 4].is_empty() {
+                    continue;
+                }
+                pass.set_viewport(x as f32, y as f32, side as f32, side as f32, 0., 1.);
+                pass.set_scissor_rect(x, y, side, side);
+                pass.set_bind_group(3, &pipes.face[i], &[]);
+                res.draw(&mut pass, &sub.batches[i + 4], &pipes.local);
+            }
         }
         if let Some(t) = timer {
             t.mark(encoder, 1);

@@ -37,7 +37,7 @@ impl Frustum {
         }
         f
     }
-    fn push(&mut self, plane: Vec4) {
+    pub(super) fn push(&mut self, plane: Vec4) {
         let i = self.count % 4;
         let pack = &mut self.groups[self.count / 4];
         pack.x[i] = plane.x;
@@ -109,11 +109,11 @@ impl Frustum {
 
 #[derive(Clone, Copy)]
 pub(super) struct Passes {
-    pub any: u8,
-    pub full: u8,
+    pub any: u16,
+    pub full: u16,
 }
 impl Passes {
-    pub const ALL: Self = Self { any: 15, full: 0 };
+    pub const ALL: Self = Self { any: u16::MAX, full: 0 };
 }
 impl DrawList {
     pub(in crate::render) fn shadow_windows(
@@ -158,13 +158,21 @@ impl DrawList {
     }
     pub(super) fn passes(&self, center: Vec3, half: Vec3, shadows: bool) -> Passes {
         let mut hit = Passes { any: 0, full: 0 };
-        for (i, frustum) in self.frusta.iter().enumerate() {
-            if i > 0 && !(shadows && self.update[i - 1]) {
+        for (i, frustum) in self.frusta[..self.views()].iter().enumerate() {
+            if i > 0 && (!shadows || self.active_passes & (1 << i) == 0) {
                 continue;
             }
             if let Some(inside) = frustum.covers(center, half) {
-                hit.any |= 1u8 << i;
-                hit.full |= u8::from(inside) << i;
+                if i >= 4 {
+                    let face = &self.local[i - 4];
+                    if ((center - face.origin).abs() - half).max(Vec3::ZERO).length_squared()
+                        > face.range * face.range
+                    {
+                        continue;
+                    }
+                }
+                hit.any |= 1u16 << i;
+                hit.full |= u16::from(inside) << i;
             }
         }
         hit

@@ -18,6 +18,16 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Inspect a Type C IES lamp, integrate output and sample an angle in degrees.
+    Photometry {
+        profile: PathBuf,
+        /// Polar angle from the light axis, pointing along local -Z.
+        #[arg(long, default_value_t = 0., allow_hyphen_values = true)]
+        polar: f32,
+        /// Zero lies along local +X. Positive angles turn towards local +Y.
+        #[arg(long, default_value_t = 0., allow_hyphen_values = true)]
+        azimuth: f32,
+    },
     /// Compare rigid foot meshes with displaced terrain and pressure grooves at each landing.
     Footing {
         #[arg(default_value=SAMPLE)]
@@ -537,6 +547,14 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Photometry { profile, polar, azimuth }) => {
+            ensure!((0.0..=180.).contains(&polar) && azimuth.is_finite(), "Invalid angular coordinates");
+            let web = dreamlight::photometry::Profile::load(&profile)?;
+            let [v, h] = web.dimensions();
+            println!("{}    {:?}    {v} vertical × {h} horizontal", web.name, web.symmetry);
+            println!("Peak {:.3} cd     Integrated flux {:.3} lm", web.peak, web.lumens);
+            println!("Polar {polar:.2}°    C{azimuth:.2}    {:.3} cd", web.candela(polar, azimuth));
+        }
         Some(Command::Footing { scene, object, quality, tolerance_mm }) => {
             let path = bundled(&scene);
             let world = Scene::load(&path)?;
@@ -1023,6 +1041,7 @@ fn main() -> Result<()> {
                 "shaders" | "wgsl" => Drawer::Shaders,
                 "fracture" => Drawer::Fracture,
                 "motion" | "footing" => Drawer::Motion,
+                "lamps" => Drawer::Lamps,
                 "model" => Drawer::Model,
                 _ => anyhow::bail!("Unknown tools panel {panel}"),
             };
@@ -1068,6 +1087,9 @@ fn main() -> Result<()> {
             }
             if let Some(index) = sequence {
                 e.seek(index, time)?;
+            }
+            if panel.eq_ignore_ascii_case("lamps") {
+                e.show_lamps(time);
             }
             if panel.eq_ignore_ascii_case("motion") || panel.eq_ignore_ascii_case("footing") {
                 e.show_motion(time)?;

@@ -38,7 +38,37 @@ fn directional(p:vec3f,d:f32)->f32 {
 fn henyey(g:f32,mu:f32)->f32 {
     return (1.-g*g)/(4.*PI*pow(max(0.0025,1.+g*g-2.*g*mu),1.5));
 }
-fn illuminate(p:vec3f,dir:vec3f,dist:f32)->vec3f {
+fn lamp_air(lamp:Lamp,center:vec3f,dir:vec3f,half:f32,g:f32)->f32 {
+    let d=lamp.position.xyz-center;
+    let along=dot(d,dir);
+    let t=clamp(along,-half,half);
+    let closest=d-dir*t;
+    let nearest=dot(closest,closest);
+    let radius2=max(0.001,sq(lamp.position.w));
+    if nearest>=radius2 {return 0.;}
+    let edge=lamp.direction.w;
+    if edge>=0. && dot(-d,lamp.direction.xyz)+half<edge*sqrt(nearest){return 0.;}
+    // Integrate very small, bright lamps along this cell. A single depth
+    // sample skips their cutoffs or picks the emitter's peak by chance.
+    let extent=2.*half*inverseSqrt(max(0.012,nearest));
+    let narrow=select(1.8,5.2,lamp.right.w>=0.);
+    let k=clamp(u32(ceil(extent*narrow)),1u,8u);
+    var sum=0.;
+    for(var j=0u;j<k;j++){
+        let delta=(2.*(f32(j)+0.5)/f32(k)-1.)*half;
+        let offset=d-delta*dir;
+        let d2=dot(offset,offset);
+        if d2>=radius2 {continue;}
+        let l=offset*inverseSqrt(max(0.0001,d2));
+        var attenuation=beam(lamp,-l,trilinear);
+        if attenuation<=0.00001 {continue;}
+        attenuation*=lamp_visibility(lamp,center+delta*dir,vec3f(0.),l,sqrt(d2),sun_maps,sun_test,true);
+        attenuation*=sq(1.-sq(d2/radius2))/max(0.09,d2);
+        sum+=henyey(g*0.78,dot(l,dir))*attenuation;
+    }
+    return sum/f32(k);
+}
+fn illuminate(p:vec3f,dir:vec3f,dist:f32,center:vec3f,half:f32)->vec3f {
     let ambient=frame.fog.rgb*(0.22+frame.sun_color.w*0.73);
     let g=frame.atmosphere.y;
     let sun=directional(p,dist)*frame.sun.w*frame.water_color.w*henyey(g,dot(dir,frame.sun.xyz));
@@ -46,18 +76,7 @@ fn illuminate(p:vec3f,dir:vec3f,dist:f32)->vec3f {
     if frame.air.w>0. {
         for(var i=0u;i<frame.counts.x;i++) {
             let lamp=lights[i];
-            let delta=lamp.position.xyz-p;
-            let d2=dot(delta,delta);
-            let r2=max(0.001,sq(lamp.position.w));
-            if d2>=r2{continue;}
-            let l=delta*inverseSqrt(max(0.0001,d2));
-            var attenuation=sq(1.-sq(d2/r2))/max(0.09,d2);
-            if lamp.direction.w>=-1. {
-                let edge=lamp.direction.w;
-                attenuation*=smoothstep(edge,mix(edge,1.,0.36),dot(-l,lamp.direction.xyz));
-            }
-            let phase=henyey(g*0.78,dot(l,dir));
-            light+=lamp.color.rgb*(lamp.color.w*phase*attenuation*frame.air.w);
+            light+=lamp.color.rgb*(lamp.color.w*lamp_air(lamp,center,dir,half,g)*frame.air.w);
         }
     }
     return light;
@@ -117,7 +136,9 @@ fn scatter_air(@builtin(global_invocation_id) cell:vec3u){
         textureStore(result,index,vec4f(0.));
         return;
     }
-    var light=vec4f(value.rgb*illuminate(p,safe_unit(offset),dist),value.a);
+    let segment=frame.air.x/sq(f32(dims.z));
+    let middle=origin+sample_ray*(segment*(sq(center.z)+0.25));
+    var light=vec4f(value.rgb*illuminate(p,safe_unit(offset),dist,middle,length(sample_ray)*segment*center.z),value.a);
     if frame.temporal.w>0. && layers.controls.y>0. {
         // Previous clip.w is forward distance, independent of the FOV.
         let h=frame.prev_vp*vec4f(position,1.);
@@ -127,7 +148,12 @@ fn scatter_air(@builtin(global_invocation_id) cell:vec3u){
                 let past=textureSampleLevel(prior,trilinear,coord,0.);
                 let change=abs(light.w-past.w)/max(0.00001,max(light.w,past.w));
                 let gain=min(layers.controls.y,frame.temporal.w/(frame.temporal.w+1.));
-                light=mix(light,past,gain*(1.-smoothstep(0.12,0.75,change)));
+                // A headlight can leave a column while the density stays
+                // constant. Do not leave a bright trail in its wake.
+                let radiance=max(luma(light.rgb),luma(past.rgb));
+                let response=length(light.rgb-past.rgb)/(0.001+1.73*radiance);
+                let reject=max(smoothstep(0.12,0.75,change),smoothstep(0.44,0.92,response));
+                light=mix(light,past,gain*(1.-reject));
             }
         }
     }

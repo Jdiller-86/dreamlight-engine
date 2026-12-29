@@ -198,13 +198,15 @@ fn main() -> Result<()> {
         let mut light =
             Entity::new(MACHINE + 1 + i as Id, "Driving lamp", Vec3::new(side * 0.246, 0.79, -0.731));
         light.parent = MACHINE;
-        light.transform.rotation.x = -27.;
+        light.transform.rotation.x = -18.25;
         light.light = Some(Light {
             kind: LightKind::Spot,
             color: Vec3::new(1., 0.836, 0.57),
-            range: 4.1,
-            intensity: 11.7,
-            angle: 54.,
+            range: 5.9,
+            intensity: 28.,
+            angle: 61.,
+            profile: "assets/lighting/sedge_fan.ies".into(),
+            cast_shadows: true,
             ..Default::default()
         });
         scene.entities.push(light);

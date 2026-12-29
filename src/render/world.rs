@@ -10,7 +10,10 @@ use crate::{
     terrain::{self, Field, Placement},
 };
 mod frustum;
+mod lamps;
 mod landscape;
+pub(super) use lamps::{Face, MAX_FACES, VIEWS};
+mod photometry;
 mod pressure;
 mod sectors;
 mod stains;
@@ -46,6 +49,15 @@ pub struct Lamp {
     position: [f32; 4],
     color: [f32; 4],
     direction: [f32; 4],
+    right: [f32; 4],
+    shadow: [f32; 4],
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LightUse {
+    pub id: Id,
+    pub faces: u32,
+    pub side: u32,
+    pub over_budget: bool,
 }
 #[derive(Clone, Debug, Default)]
 pub struct RenderStats {
@@ -56,6 +68,10 @@ pub struct RenderStats {
     pub draws: u32,
     pub triangles: u64,
     pub shadow_draws: u32,
+    pub local_faces: u32,
+    pub light_usage: Vec<LightUse>,
+    pub unshadowed_lamps: u32,
+    pub local_triangles: u64,
     pub shadow_triangles: u64,
     pub shadow_patches: u32,
     pub shadow_pixels: u64,
@@ -248,7 +264,7 @@ impl Stand {
     fn draw(&self, list: &mut DrawList, s: &Scatter, mesh: &Mesh) {
         let max2 = (s.distance * list.range_scale).powi(2);
         let bias2 = (list.lod_scale * mesh.lod_bias).powi(2);
-        let shadows = mesh.cast_shadows && list.update.iter().any(|&u| u);
+        let shadows = mesh.cast_shadows && list.active_passes & !1 != 0;
         let start = list.dynamic.len();
         let full_range2 = list.detail_limit(mesh.full_detail);
         for cell in &self.clusters {
@@ -325,6 +341,7 @@ pub struct Resources {
     surfaces: HashMap<String, Surface>,
     placements: HashMap<Id, Placed>,
     stains: stains::Atlas,
+    webs: photometry::Webs,
     residents: Residents,
     memory: u64,
     sampler: w::Sampler,
@@ -348,6 +365,7 @@ impl Resources {
         });
         Self {
             shadows_dirty: true,
+            webs: Default::default(),
             hide_scatter: false,
             terrain_revision: 0,
             root: root.to_owned(),
@@ -686,6 +704,7 @@ impl Resources {
             self.placements.clear();
             self.shadows_dirty = true;
         }
+        self.webs.sync(gpu, &self.root, scene)?;
         self.sync_objects(gpu, scene, poses)?;
         self.stains.sync(gpu, scene, poses, &self.placements, self.residents.dirty)?;
         self.update_residents(scene);
@@ -1012,6 +1031,8 @@ impl Resources {
         history: Option<&super::temporal::History>,
     ) {
         list.stats.textures = self.memory;
+        self.webs.bind(list);
+        self.lamps(scene, poses, list, time);
         if !self.hide_scatter
             && let Some(stains) = &self.stains.buffer
         {
@@ -1049,23 +1070,6 @@ impl Resources {
             let Some(&pose) = poses.get(&e.id) else { continue };
             if !pose.active || !pose.visible || (self.hide_scatter && e.scatter.is_some()) {
                 continue;
-            }
-            if let Some(l) = &e.light {
-                let direction = pose.model.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
-                let cone = if l.kind == LightKind::Point { -2. } else { (0.5 * l.angle.to_radians()).cos() };
-                let intensity = l.intensity
-                    * (1.
-                        + l.flicker
-                            * ((time * 23.4).sin() * 0.5
-                                + (time * 47.).cos() * 0.3
-                                + (time * 81.).sin() * 0.2));
-                if list.frusta[0].contains(pose.position(), Vec3::splat(l.range)) {
-                    list.lights.push(Lamp {
-                        position: pose.position().extend(l.range).into(),
-                        color: l.color.extend(intensity).into(),
-                        direction: direction.extend(cone).into(),
-                    });
-                }
             }
             let Some(m) = &e.mesh else { continue };
             if let Some(s) = &e.scatter
@@ -1197,7 +1201,6 @@ impl Resources {
                 }
             }
         }
-        list.stats.lights = list.lights.len() as u32;
     }
     pub fn draw(&self, pass: &mut w::RenderPass<'_>, set: &[Batch], pipes: &[w::RenderPipeline]) {
         self.submit(pass, set, pipes, None)
@@ -1405,7 +1408,8 @@ pub struct Submission {
     pub update: [bool; 3],
     pub(super) patches: [Option<super::shadow_window::Window>; 3],
     pub indices: Vec<u32>,
-    pub batches: [Vec<Batch>; 4],
+    pub batches: [Vec<Batch>; VIEWS],
+    pub(super) tiles: Vec<[u32; 3]>,
     pub prepass: usize,
     pub transparent: Vec<Batch>,
 }
@@ -1441,21 +1445,25 @@ impl Buckets {
 pub struct DrawList {
     pub(super) plants: super::plants::Field,
     pub(super) previous_plants: super::plants::Field,
-    pub(super) buckets: [Buckets; 4],
+    pub(super) buckets: [Buckets; VIEWS],
     // Distance, material, geometry, LOD and visible object index.
     transparent: Vec<(f32, usize, usize, usize, u32)>,
     pub(super) shade_transparency: bool,
     pub(super) preview_lods: Option<[Id; 3]>,
-    frusta: [Frustum; 4],
+    frusta: [Frustum; VIEWS],
     update: [bool; 3],
     pub(super) patches: [Option<super::shadow_window::Window>; 3],
-    active_passes: u8,
+    active_passes: u16,
+    pub(super) lamp_pixels: u32,
+    pub(super) solo_light: Option<Id>,
+    pub(super) local: Vec<Face>,
     eye: Vec3,
     lod_scale: f32,
     range_scale: f32,
     pub zoom: f32,
     pub shadow_texel: [f32; 3],
     pub lights: Vec<Lamp>,
+    pub profiles: Option<w::TextureView>,
     pub dynamic: Vec<Instance>,
     pub(super) dynamic_slots: Vec<SlotRun>,
     pub(super) resident_slots: Arc<Vec<SlotRun>>,
@@ -1483,21 +1491,25 @@ impl DrawList {
             plants: Default::default(),
             previous_plants: Default::default(),
             shadow_texel: [0.; 3],
+            lamp_pixels: 0,
+            solo_light: None,
+            local: vec![],
             active_passes: 1
-                | (u8::from(update[0]) << 1)
-                | (u8::from(update[1]) << 2)
-                | (u8::from(update[2]) << 3),
+                | (u16::from(update[0]) << 1)
+                | (u16::from(update[1]) << 2)
+                | (u16::from(update[2]) << 3),
             update,
             patches: [None; 3],
             buckets: Default::default(),
             transparent: vec![],
             shade_transparency: true,
             preview_lods: None,
-            frusta: matrices.map(Frustum::new),
+            frusta: std::array::from_fn(|i| matrices.get(i).copied().map(Frustum::new).unwrap_or_default()),
             eye,
             lod_scale,
             range_scale,
             lights: vec![],
+            profiles: None,
             resident: Default::default(),
             volume: None,
             impressions: None,
@@ -1636,7 +1648,9 @@ impl DrawList {
                 } else {
                     15
                 };
-                cascades & self.active_passes
+                (cascades | 0xfff0) & self.active_passes
+            } else if cast {
+                (1 | 0xfff0) & self.active_passes
             } else {
                 1
             };
@@ -1644,11 +1658,18 @@ impl DrawList {
             let i = mask.trailing_zeros() as usize;
             mask &= mask - 1;
             let bit = 1 << i;
-            if passes.full & bit == 0 && !self.frusta[i].contains(center, half) {
+            if passes.full & bit == 0 && !self.visible_in(i, center, half) {
                 continue;
             }
             let lod = if i == 0 || inspecting {
                 level
+            } else if i >= 4 {
+                let face = &self.local[i - 4];
+                let footprint = center.distance_squared(face.origin) * face.pitch * face.pitch;
+                if size < 0.32 * footprint {
+                    continue;
+                }
+                level.max(if size < footprint * 9. { 2 } else { usize::from(size < footprint * 100.) })
             } else if i == 1 {
                 level.max(usize::from(d > size * 36.))
             } else {
@@ -1678,6 +1699,7 @@ impl DrawList {
         let mut sub = Submission {
             update: self.update,
             patches: self.patches,
+            tiles: self.local.iter().map(|face| face.tile).collect(),
             indices: Vec::with_capacity(count),
             ..Default::default()
         };
@@ -1699,6 +1721,9 @@ impl DrawList {
                     } else {
                         self.stats.shadow_draws += 1;
                         self.stats.shadow_triangles += tris;
+                        if i >= 4 {
+                            self.stats.local_triangles += tris;
+                        }
                     }
                     sub.indices.append(batch);
                     sub.batches[i].push(Batch {
@@ -1747,6 +1772,8 @@ pub struct GeometryCost {
     pub instances: u32,
     pub lod: [u64; 3],
     pub shadows: [u64; 3],
+    #[serde(default)]
+    pub local: u64,
 }
 impl GeometryCost {
     /// Screen tiles are shared by many decal volumes, so belong to a single report row.
@@ -1755,7 +1782,7 @@ impl GeometryCost {
         self.lod.iter().sum()
     }
     pub fn casters(&self) -> u64 {
-        self.shadows.iter().sum()
+        self.shadows.iter().sum::<u64>() + self.local
     }
 }
 
@@ -1778,7 +1805,9 @@ impl Submission {
     }
     pub(super) fn breakdown(&self, res: &Resources, queue: &DrawList, scene: &Scene) -> Vec<GeometryCost> {
         let mut index = HashMap::<Id, GeometryCost>::new();
-        for (pass, batches) in self.batches.iter().enumerate().chain(std::iter::once((4, &self.transparent))) {
+        for (pass, batches) in
+            self.batches.iter().enumerate().chain(std::iter::once((VIEWS, &self.transparent)))
+        {
             for b in batches {
                 let count = b.range.as_ref().unwrap_or(&res.meshes[b.geo].ranges[b.lod]).len() as u64 / 3;
                 for &i in &self.indices[b.instances.start as usize..b.instances.end as usize] {
@@ -1797,9 +1826,9 @@ impl Submission {
                             ..Default::default()
                         }
                     });
-                    if pass == 0 || pass == 4 {
+                    if pass == 0 || pass == VIEWS {
                         row.instances += u32::from(!b.continuation);
-                        let passes = if pass == 4 {
+                        let passes = if pass == VIEWS {
                             3
                         } else if b.path == 0 && self.prepass > 0 {
                             2
@@ -1807,6 +1836,8 @@ impl Submission {
                             1
                         };
                         row.lod[b.lod] += count * passes;
+                    } else if pass >= 4 {
+                        row.local += count;
                     } else {
                         row.shadows[pass - 1] += count;
                     }

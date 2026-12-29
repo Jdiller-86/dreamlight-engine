@@ -41,6 +41,7 @@ Select **Pilot Sedge** or open [Sedge.dream](projects/Stillwater/Sedge.dream) in
 - **Inspect a surface.** Shift-click the viewport to read the actual material and terrain layers. Tune the physical scale and relief of scans, adjust how soil coats stones, and set the depth and sound of a footfall by material.
 - **Backlight a material.** Use separate color, silhouette and transmitted-light maps to shade a leaf, a paper screen or thin cloth. Check the filter and the fraction of light crossing a surface with the pixel inspector.
 - **Light a scene.** Bake a directional light field and local HDR reflections. Use the mirror view to see which parts of the forest a moving vehicle reflects.
+- **Aim a lamp.** Import or [design a beam](docs/guide.md#aim-and-shape-a-lamp), meter it on the ground and check its shadows in the fog.
 - **Shape mist.** Place moving banks of fog and clearings. Light the air with the sun, points and spots. Inspect the scattered light and its GPU cost separately.
 - **Balance bright and shaded areas.** Meter exposure locally, check where the image changes and tune the shadow lift, highlight recovery and fine contrast.
 - **Grade the image.** Shape RGB and individual channel curves against a viewport histogram. Preview the result beside the original, then save a reusable `.cube` color table.

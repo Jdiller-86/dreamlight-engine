@@ -207,8 +207,8 @@ impl TerrainMesh {
         let panels = |b: &Bounds| (b.center(), b.half() + padding);
         let tile_visible = |list: &DrawList, c: Vec3, h: Vec3| -> u32 {
             let mut passes = 0;
-            for (pass, frustum) in list.frusta.iter().enumerate() {
-                if (pass == 0 || list.update[pass - 1]) && frustum.contains(c, h) {
+            for pass in 0..list.views() {
+                if list.active_passes & (1 << pass) != 0 && list.visible_in(pass, c, h) {
                     passes |= 1 << pass;
                 }
             }
@@ -221,11 +221,11 @@ impl TerrainMesh {
         let emit = |tile: &Tile, dist: f32, region: bool, list: &mut DrawList, passes: u32| {
             let level = if region { 0 } else { level_at(dist, radius) };
             let mut previous = None;
-            for pass in 0..4 {
+            for pass in 0..list.views() {
                 if passes & (1 << pass) == 0 {
                     continue;
                 }
-                let use_level = if pass == 0 { level } else { level.min(limits[pass - 1]) };
+                let use_level = if pass == 0 || pass >= 4 { level } else { level.min(limits[pass - 1]) };
                 let grid_level = if region { self.full_level } else { use_level };
                 let geometry = self.grids[grid_level];
                 let idx = match previous {

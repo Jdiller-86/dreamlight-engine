@@ -545,8 +545,8 @@ fn ranks(ui: &mut Ui, f: &Frame, enabled: bool, grouped: bool) -> Option<Id> {
                         picked = Some(o.id);
                     }
                     hover.on_hover_text(format!(
-                        "{}   ·   {} instances\n{}\nDetail tiers   {:?}\nCascades   {:?}",
-                        o.name, o.instances, o.source, o.lod, o.shadows
+                        "{}   ·   {} instances\n{}\nDetail tiers   {:?}\nCascades   {:?}\nLocal shadows   {}",
+                        o.name, o.instances, o.source, o.lod, o.shadows, o.local
                     ));
                 }
             }

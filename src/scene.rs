@@ -164,7 +164,9 @@ choices!(ViewMode {
     Transmission,
     Exposure,
     Decals,
-    Coating
+    Coating,
+    Illuminance,
+    LocalShadows
 });
 record!(Air {
     enabled: bool = false,
@@ -981,7 +983,29 @@ record!(Light {
     range: f32 = 9.,
     angle: f32 = 42.,
     flicker: f32 = 0.,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    profile: String = String::new(),
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    cast_shadows: bool = false,
 });
+impl Light {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            (0.0..=1e12).contains(&self.intensity)
+                && (0.001..=1e6).contains(&self.range)
+                && (self.kind == LightKind::Point || (1.0..=175.).contains(&self.angle))
+                && self.color.is_finite()
+                && self.color.min_element() >= 0.
+                && (0.0..=1.).contains(&self.flicker),
+            "Invalid lamp settings"
+        );
+        if !self.profile.is_empty() {
+            crate::project::portable(&self.profile)?;
+            ensure!(crate::project::ext(&self.profile) == "ies", "Expected an .ies profile");
+        }
+        Ok(())
+    }
+}
 choices!(MotionType { Static, Dynamic, Kinematic });
 choices!(Collider { Box, Sphere, Capsule, Hull, Triangles });
 record!(Body {
@@ -1625,7 +1649,18 @@ impl Scene {
                 && (0.0..=0.98).contains(&air.history),
             "Invalid volumetric lighting settings"
         );
+        let mut profiles = HashSet::new();
         for e in &self.entities {
+            if let Some(light) = &e.light {
+                light.validate().with_context(|| format!("Light on {}", e.name))?;
+                if !light.profile.is_empty() {
+                    profiles.insert(&light.profile);
+                    ensure!(
+                        profiles.len() <= crate::photometry::MAX_PROFILES,
+                        "Too many unique light profiles"
+                    );
+                }
+            }
             if let Some(d) = &e.decal {
                 d.validate().with_context(|| format!("Decal on {}", e.name))?;
             }

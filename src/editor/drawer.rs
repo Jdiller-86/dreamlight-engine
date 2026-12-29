@@ -44,12 +44,13 @@ fn subject_controls(ui: &mut Ui, s: &mut Sequence, entities: &[Entity], post: &P
         line(ui);
     }
 }
-const TABS: [(Drawer, &str, &str); 12] = [
+const TABS: [(Drawer, &str, &str); 13] = [
     (Drawer::Assets, ic::FOLDER_OPEN, "Assets"),
     (Drawer::Biomes, ic::LEAF, "Biomes"),
     (Drawer::Fracture, ic::LIGHTNING, "Fracture"),
     (Drawer::Timeline, ic::FILM_STRIP, "Sequencer"),
     (Drawer::Motion, ic::FOOTPRINTS, "Motion"),
+    (Drawer::Lamps, ic::LIGHTBULB, "Lamps"),
     (Drawer::Logic, ic::FLOW_ARROW, "Logic"),
     (Drawer::Script, ic::CODE, "Script"),
     (Drawer::Shaders, ic::GRAPHICS_CARD, "Shaders"),
@@ -67,6 +68,7 @@ fn kind(key: &str) -> Kind {
         Kind::Images
     } else {
         match project::ext(key).as_str() {
+            "ies" => Kind::Profiles,
             "prefab" => Kind::Prefabs,
             "dream" => Kind::Scenes,
             "rhai" => Kind::Code,
@@ -80,6 +82,7 @@ fn symbol(k: Kind) -> (&'static str, Color) {
         Kind::Images => (ic::IMAGE, SKY),
         Kind::Models => (ic::CUBE, SKY),
         Kind::Materials => (ic::SPHERE, WARM),
+        Kind::Profiles => (ic::LIGHTBULB, WARM),
         Kind::Prefabs => (ic::PACKAGE, WARM),
         Kind::Scenes => (ic::MOUNTAINS, MINT),
         Kind::Code => (ic::CODE, Color::from_rgb(199, 165, 255)),
@@ -88,6 +91,9 @@ fn symbol(k: Kind) -> (&'static str, Color) {
 }
 fn thumb(r: &mut Renderer, key: &str) -> Result<eg::ColorImage> {
     let img = match kind(key) {
+        Kind::Profiles => {
+            lamps::thumbnail(&crate::photometry::Profile::load(&resolve(&r.resources.root, key)?)?)
+        }
         Kind::Prefabs => r.prefab_thumbnail(key)?,
         Kind::Models => r.thumbnail(Mesh { source: key.into(), ..Default::default() })?,
         Kind::Materials if project::ext(key) == "cube" => {
@@ -118,7 +124,7 @@ impl Editor {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.;
             for (tab, icon_name, name) in TABS {
-                let label = if w >= 1210. || tab == self.drawer {
+                let label = if w >= 1280. || tab == self.drawer {
                     format!("{icon_name}  {name}")
                 } else {
                     icon_name.into()
@@ -173,6 +179,7 @@ impl Editor {
             Drawer::Biomes => self.biome_drawer(ui, r),
             Drawer::Fracture => self.fracture_drawer(ui),
             Drawer::Motion => self.motion_drawer(ui, r),
+            Drawer::Lamps => self.lamps_panel(ui, r),
             Drawer::Model => self.inspect_model(ui, r),
             Drawer::Timeline => self.sequence(ui, r),
             Drawer::Logic => self.connections(ui),
@@ -187,9 +194,16 @@ impl Editor {
         let width = ui.available_width();
         let query = self.filter.to_lowercase();
         let mut list = Vec::new();
-        for &k in
-            &[Kind::Models, Kind::Materials, Kind::Prefabs, Kind::Scenes, Kind::Code, Kind::Audio, Kind::Images]
-        {
+        for &k in &[
+            Kind::Models,
+            Kind::Materials,
+            Kind::Profiles,
+            Kind::Prefabs,
+            Kind::Scenes,
+            Kind::Code,
+            Kind::Audio,
+            Kind::Images,
+        ] {
             if !matches!(self.kind, Kind::All) && self.kind != k {
                 continue;
             }
@@ -230,6 +244,7 @@ impl Editor {
                     Kind::All,
                     Kind::Models,
                     Kind::Materials,
+                    Kind::Profiles,
                     Kind::Audio,
                     Kind::Prefabs,
                     Kind::Code,
@@ -314,7 +329,10 @@ impl Editor {
                     } else {
                         p.text(window.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(29.), color);
                         if next.is_none()
-                            && matches!(k, Kind::Models | Kind::Materials | Kind::Images | Kind::Prefabs)
+                            && matches!(
+                                k,
+                                Kind::Models | Kind::Materials | Kind::Images | Kind::Profiles | Kind::Prefabs
+                            )
                             && !self.preview_failures.contains(key)
                         {
                             next = Some(key.clone());
