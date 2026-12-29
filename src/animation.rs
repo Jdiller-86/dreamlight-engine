@@ -206,6 +206,41 @@ impl Track {
         Some(Keyframe { time: t, transform, lens, fov: k1.fov + (k2.fov - k1.fov) * u })
     }
 }
+impl CameraTarget {
+    pub fn world_point(&self, entities: &[Entity]) -> Option<Vec3> {
+        let mut p = self.point;
+        let mut id = self.object;
+        for _ in 0..=64 {
+            let object = entities.iter().find(|e| e.id == id)?;
+            p = object.transform.matrix().transform_point3(p);
+            if object.parent == 0 {
+                return p.is_finite().then_some(p);
+            }
+            id = object.parent;
+        }
+        None
+    }
+
+    fn track(&self, cam: &mut Camera, entities: &[Entity]) {
+        let Some(point) = self.world_point(entities) else { return };
+        let delta = point - cam.position;
+        if delta.length_squared() < 0.0025 {
+            return;
+        }
+        if self.aim > 0. {
+            let mut target = cam.clone();
+            target.aim(point);
+            let shortest = (target.yaw - cam.yaw + 180.).rem_euclid(360.) - 180.;
+            cam.yaw += shortest * self.aim;
+            cam.pitch += (target.pitch - cam.pitch) * self.aim;
+        }
+        let depth = delta.dot(cam.forward());
+        if self.focus && depth > 0.05 {
+            let lens = cam.lens.get_or_insert(Lens { focus: depth, aperture: self.aperture });
+            lens.focus = (depth + self.bias).clamp(0.05, 10000.);
+        }
+    }
+}
 impl Sequence {
     /// Rebuild from the original marks on every seek. This is deliberately
     /// independent of the previous frame, the playback direction and FPS.
@@ -221,9 +256,11 @@ impl Sequence {
         &self.contacts[a..b.max(a)]
     }
     pub fn apply(&self, time: f32, cam: &mut Camera, entities: &mut [Entity]) {
+        let mut camera_key = false;
         for track in &self.tracks {
             let Some(k) = track.sample(time) else { continue };
             if track.target == 0 {
+                camera_key = true;
                 cam.position = k.transform.position;
                 cam.yaw = k.transform.rotation.y;
                 cam.pitch = k.transform.rotation.x.clamp(-89.8, 89.8);
@@ -233,6 +270,11 @@ impl Sequence {
             } else if let Some(e) = entities.iter_mut().find(|e| e.id == track.target) {
                 e.transform = k.transform;
             }
+        }
+        // Re-evaluate from the sampled key each time. Scrubbing backward and
+        // rendering isolated frames therefore produce identical aim and focus.
+        if camera_key && let Some(subject) = &self.subject {
+            subject.track(cam, entities);
         }
     }
 }

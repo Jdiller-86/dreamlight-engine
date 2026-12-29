@@ -991,6 +991,12 @@ fn main() -> Result<()> {
     }
     let departure = Sequence {
         name: "Departure".into(),
+        subject: Some(CameraTarget {
+            object: 300,
+            point: Vec3::new(-0.83, 2.46, 0.235),
+            aperture: 0.58,
+            ..Default::default()
+        }),
         duration: 8.,
         sounds: vec![SoundMarker { time: 0., source: 300 }],
         tracks: vec![

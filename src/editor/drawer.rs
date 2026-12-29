@@ -10,6 +10,40 @@ use egui::{
 };
 use egui_phosphor::regular as ic;
 
+fn subject_controls(ui: &mut Ui, s: &mut Sequence, entities: &[Entity], post: &Post) {
+    let mut target = s.subject.as_ref().map_or(0, |c| c.object);
+    let current = entities.iter().find(|e| e.id == target).map_or("Manual", |e| e.name.as_str());
+    row(ui, "Subject", |ui| {
+        eg::ComboBox::from_id_salt("focus_subject")
+            .selected_text(current)
+            .width(ui.available_width())
+            .truncate()
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut target, 0, "Manual");
+                for obj in entities.iter().filter(|e| e.scatter.is_none()) {
+                    ui.push_id(obj.id, |ui| ui.selectable_value(&mut target, obj.id, &obj.name));
+                }
+            });
+    });
+    if target != s.subject.as_ref().map_or(0, |c| c.object) {
+        s.subject = (target != 0).then(|| CameraTarget {
+            object: target,
+            aperture: post.aperture.max(0.4),
+            ..Default::default()
+        });
+    }
+    if let Some(subject) = &mut s.subject {
+        vector(ui, "Local point", &mut subject.point, 0.01);
+        slider(ui, "Aim weight", &mut subject.aim, 0.0..=1.);
+        ui.checkbox(&mut subject.focus, "Track focal distance");
+        if subject.focus {
+            value(ui, "Offset (m)", &mut subject.bias, -1000.0..=1000., 0.015);
+            slider(ui, "Base aperture", &mut subject.aperture, 0.0..=2.);
+            quiet(ui, "Aperture keys take priority. Shift-click a point on the moving subject to follow it.");
+        }
+        line(ui);
+    }
+}
 const TABS: [(Drawer, &str, &str); 8] = [
     (Drawer::Assets, ic::FOLDER_OPEN, "Assets"),
     (Drawer::Biomes, ic::LEAF, "Biomes"),
@@ -421,6 +455,9 @@ impl Editor {
                 t.playing = false;
             }
             ui.menu_button("Lens", |ui| {
+                ui.set_width(275.);
+                subject_controls(ui,s,&self.scene.entities,&self.scene.post);
+                let locked=s.subject.as_ref().is_some_and(|c|c.focus);
                 let Some(key) = s
                     .tracks
                     .iter_mut()
@@ -435,7 +472,7 @@ impl Editor {
                     key.lens = manual.then(|| Lens::from_post(&self.scene.post));
                 }
                 if let Some(lens) = &mut key.lens {
-                    value(ui, "Focus (m)", &mut lens.focus, 0.05..=5000., 0.02);
+                    if !locked{value(ui, "Focus (m)", &mut lens.focus, 0.05..=5000., 0.02);}
                     slider(ui, "Aperture", &mut lens.aperture, 0.0..=2.);
                 }
             });

@@ -105,6 +105,12 @@ The following commands run in the extracted Studio folder. In a source checkout 
 .\dreamlight-cli.exe record --sequence 1 --fps 24 -o departure-frames
 ```
 
+### Keep a moving subject in focus
+
+Scrub a take with a camera track. Shift-click the moving object and choose **Track this point in the shot**. The editor stores that spot in object coordinates, so a window or wheel stays in focus as its parent turns. Open **Sequencer → Lens** to change the point, focus offset and base aperture. Aperture keys still work. Zero **Aim weight** keeps the keyed camera rotation. Increase it to follow the subject with the camera as well.
+
+Try **Departure**. Its focus follows the front window of Car 07. Choose **Manual** to restore the original keyed optics. **Focus at** in the sampler switches focus to a fixed key and preserves any aim tracking.
+
 ### Clear a path through generated foliage
 
 Select the camera or moving object in **Sequencer** and choose **Clearance**. The contacts menu jumps to the first sampled intersection with each mesh. **Exclude generated instances** records exceptions for the colliding sites. Neighboring plants keep their locations. Hand-placed objects and locked populations remain in place and appear on the next check if they still block the track. Use Ctrl+Z to restore the whole group.

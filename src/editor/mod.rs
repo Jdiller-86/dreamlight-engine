@@ -854,6 +854,9 @@ impl Editor {
                         }
                     }
                     for seq in &mut self.scene.sequences {
+                        if seq.subject.as_ref().is_some_and(|c| group.contains(&c.object)) {
+                            seq.subject = None;
+                        }
                         seq.tracks.retain(|t| !group.contains(&t.target));
                         seq.sounds.retain(|m| !group.contains(&m.source));
                     }

@@ -87,3 +87,43 @@ fn capture_pcm_and_png_and_cancel_from_studio() -> Result<()> {
     assert!(!output.exists());
     Ok(())
 }
+
+#[test]
+fn camera_tracks_a_local_point_after_parent_animation_and_scrubbing() -> Result<()> {
+    let mut scene = sample();
+    let mut to = Entity::new(2, "Sash", Vec3::new(0., 0., -3.));
+    to.parent = 1;
+    scene.entities.push(to);
+    let seq = &mut scene.sequences[0];
+    seq.subject = Some(CameraTarget { object: 2, point: Vec3::Y, aim: 1., bias: -0.25, ..Default::default() });
+    let transform = |time: f32| Keyframe {
+        time,
+        transform: Transform {
+            position: Vec3::new(time * 2., 0., -time * 4.),
+            rotation: Vec3::Y * 80. * time,
+            scale: Vec3::splat(1.45),
+        },
+        ..Default::default()
+    };
+    seq.tracks.push(Track { target: 1, keys: vec![transform(0.), transform(0.25)] });
+    let mut cam = Camera::default();
+    seq.apply(0.125, &mut cam, &mut scene.entities);
+    let first = cam.clone();
+    let p = scene.entities[0].transform.matrix().transform_point3(Vec3::new(0., 1., -3.));
+    let delta = p - cam.position;
+    assert!(cam.forward().abs_diff_eq(delta.normalize(), 0.0001));
+    assert!((cam.lens.as_ref().unwrap().focus + 0.25 - delta.length()).abs() < 0.00001);
+    assert!((cam.lens.as_ref().unwrap().aperture - 0.4).abs() < 0.0001);
+    seq.apply(0.25, &mut cam, &mut scene.entities);
+    seq.tracks.reverse();
+    seq.apply(0.125, &mut cam, &mut scene.entities);
+    assert_eq!(cam, first);
+    seq.subject.as_mut().unwrap().aim = 0.;
+    seq.apply(0.125, &mut cam, &mut scene.entities);
+    assert_eq!(cam.forward(), -Vec3::Z);
+    assert!((cam.lens.unwrap().focus + 0.25 + delta.z).abs() < 0.00001);
+    scene.validate()?;
+    scene.sequences[0].subject.as_mut().unwrap().object = 101;
+    assert!(scene.validate().is_err());
+    Ok(())
+}

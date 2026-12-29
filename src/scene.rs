@@ -838,7 +838,18 @@ record!(ContactEvent {
     #[serde(skip_serializing_if="Vec::is_empty")]
     marks:Vec<Imprint> = Vec::new(),
 });
+// Target is sampled in local space after all transform tracks are applied.
+record!(CameraTarget {
+    object: Id = 0,
+    point: Vec3 = Vec3::ZERO,
+    aim: f32 = 0.,
+    focus: bool = true,
+    bias: f32 = 0.,
+    aperture: f32 = 0.4,
+});
 record!(Sequence {
+    #[serde(skip_serializing_if="Option::is_none")]
+    subject:Option<CameraTarget> = None,
     #[serde(skip_serializing_if="Vec::is_empty")]
     contacts: Vec<ContactEvent> = Vec::new(),
     #[serde(skip_serializing_if="Vec::is_empty")]
@@ -1194,6 +1205,17 @@ impl Scene {
             "Hierarchy contains an invalid parent, cycle, or more than 64 levels"
         );
         for s in &self.sequences {
+            if let Some(c) = &s.subject {
+                ensure!(
+                    ids.contains(&c.object)
+                        && c.point.is_finite()
+                        && c.bias.is_finite()
+                        && (0.0..=1.).contains(&c.aim)
+                        && (0.0..=8.).contains(&c.aperture),
+                    "Invalid camera target in {}",
+                    s.name
+                );
+            }
             ensure!(
                 s.duration > 0.
                     && s.duration.is_finite()

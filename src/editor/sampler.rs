@@ -92,6 +92,7 @@ impl Editor {
         let mut extract = None;
         let mut biome = None;
         let mut focus = None;
+        let mut track_subject = None;
         let object = self.scene.get(hit.id);
         let from = object.and_then(|e| e.scatter.as_ref()).map(|s| s.biome);
         let label = object.map_or(if hit.world.is_some() { "Terrain" } else { "Sky" }, |e| e.name.as_str());
@@ -148,6 +149,31 @@ impl Editor {
                         focus = Some(distance);
                     }
                 });
+                if hit.id != 0
+                    && hit.instance.is_none()
+                    && let Some((world, cam)) = &self.sequence_preview
+                    && self
+                        .scene
+                        .sequences
+                        .get(self.sequencer.index)
+                        .is_some_and(|seq| seq.tracks.iter().any(|t| t.target == 0 && !t.keys.is_empty()))
+                    && ui.button("Track this point in the shot").clicked()
+                    && let Some(pose) = world.poses().get(&hit.id)
+                {
+                    let point = pose.model.inverse().transform_point3(pos);
+                    if point.is_finite() {
+                        track_subject = Some(CameraTarget {
+                            object: hit.id,
+                            point,
+                            aperture: cam
+                                .lens
+                                .as_ref()
+                                .map_or(self.scene.post.aperture, |l| l.aperture)
+                                .max(0.4),
+                            ..Default::default()
+                        });
+                    }
+                }
                 if let Some(id) = from {
                     if let Some(name) =
                         self.scene.terrain.as_ref().and_then(|t| t.biomes.iter().find(|b| b.id == id))
@@ -227,11 +253,19 @@ impl Editor {
                 }
                 quiet(ui, "Shift + click to sample another point.");
             });
+        if let Some(subject) = track_subject {
+            self.scene.sequences[self.sequencer.index].subject = Some(subject);
+            self.log("Tracking this surface across the shot. Use Lens to change the offset or aim.");
+            open = false;
+        }
         if let Some(d) = focus {
             if let Some((_, cam)) = &self.sequence_preview
                 && let Some(seq) = self.scene.sequences.get_mut(self.sequencer.index)
                 && let Some(track) = seq.tracks.iter_mut().find(|t| t.target == 0)
             {
+                if let Some(subject) = &mut seq.subject {
+                    subject.focus = false;
+                }
                 let mut key = Keyframe::camera(self.sequencer.time, cam);
                 key.lens.get_or_insert_with(|| Lens::from_post(&self.scene.post)).focus = d.min(10000.);
                 track.insert(key);
