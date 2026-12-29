@@ -18,6 +18,18 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Compare rigid foot meshes with displaced terrain and pressure grooves at each landing.
+    Footing {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(long)]
+        object: Id,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        /// Fail when a planted foot is above or inside the terrain by more than this distance.
+        #[arg(long)]
+        tolerance_mm: Option<f32>,
+    },
     /// Measure leg reach, planted foot drift and contact across an authored path.
     Gait {
         #[arg(default_value=SAMPLE)]
@@ -202,6 +214,9 @@ enum Command {
         quality: String,
         #[arg(long, default_value = "Assets")]
         panel: String,
+        /// Zero-based end joint to inspect with the Footing panel.
+        #[arg(long, default_value_t = 0)]
+        foot: usize,
         /// Inspect events saved by the input replay command.
         #[arg(long, conflicts_with = "play")]
         logic_report: Option<PathBuf>,
@@ -501,6 +516,21 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Footing { scene, object, quality, tolerance_mm }) => {
+            let path = bundled(&scene);
+            let world = Scene::load(&path)?;
+            let quality: Quality = serde_json::from_value(quality.into())?;
+            let mut renderer =
+                Renderer::new(Gpu::headless()?, root_of(&path), [400, 256], quality, &world.environment.sky)?;
+            let report = dreamlight::walker::footing::survey(&mut renderer, &world, object, quality)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if let Some(limit) = tolerance_mm {
+                ensure!(
+                    report.max_hover.max(report.max_penetration) * 1000. <= limit,
+                    "Planted foot clearance exceeds {limit} mm"
+                );
+            }
+        }
         Some(Command::Gait { scene, object, fps, tolerance_mm }) => {
             use anyhow::Context;
             let path = bundled(&scene);
@@ -920,6 +950,7 @@ fn main() -> Result<()> {
             frames,
             quality,
             panel,
+            foot,
             logic_report,
             play,
             menu,
@@ -968,7 +999,7 @@ fn main() -> Result<()> {
                 "script" => Drawer::Script,
                 "shaders" | "wgsl" => Drawer::Shaders,
                 "fracture" => Drawer::Fracture,
-                "motion" => Drawer::Motion,
+                "motion" | "footing" => Drawer::Motion,
                 "model" => Drawer::Model,
                 _ => anyhow::bail!("Unknown tools panel {panel}"),
             };
@@ -1010,8 +1041,11 @@ fn main() -> Result<()> {
             if let Some(index) = sequence {
                 e.seek(index, time)?;
             }
-            if panel.eq_ignore_ascii_case("motion") {
+            if panel.eq_ignore_ascii_case("motion") || panel.eq_ignore_ascii_case("footing") {
                 e.show_motion(time)?;
+                if panel.eq_ignore_ascii_case("footing") {
+                    e.inspect_sole(foot)?;
+                }
             }
             if panel.eq_ignore_ascii_case("prefabs") {
                 e.show_prefabs();

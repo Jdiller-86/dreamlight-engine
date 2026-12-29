@@ -3,6 +3,7 @@
 //! the same distance-to-time mapping as the controller.
 mod controls;
 mod overlay;
+mod sole;
 mod timeline;
 use super::{theme::*, *};
 use crate::{
@@ -23,6 +24,7 @@ enum Page {
 }
 
 pub(super) struct Desk {
+    probe: sole::Probe,
     pub time: f32,
     id: Id,
     page: Page,
@@ -41,6 +43,7 @@ pub(super) struct Desk {
 impl Default for Desk {
     fn default() -> Self {
         Self {
+            probe: Default::default(),
             time: 0.,
             id: 0,
             page: Page::Gait,

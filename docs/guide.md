@@ -322,11 +322,22 @@ Open `projects/Stillwater/Sedge.dream`, expand **Field service**, select **Pilot
 
 To author another walker, import a complete uniformly scaled glTF hierarchy, select it and use **Add component → Walking rig**. Give each tip a unique name. A collision body is optional and must be kinematic. Keep scatter and navigation agents on separate objects. A regular **Animation** can drive other parts of the model at the same time. The sample plays a four-second scan on a separate joint above the chassis.
 
-A red link means the two bones cannot reach the requested point. Shorten the stride, change the pole, lower the body or move the waypoint. The following commands measure the entire route, show the editor at a particular instant and replay the encounter. The tolerance applies to joint reach and drift in millimetres. Distances in the JSON are in metres.
+A red link means the two bones cannot reach the requested point. Shorten the stride, change the pole, lower the body or move the waypoint.
+
+### Check a landing
+
+![Checking a loaded foot in the Contact inspector on the ridge](footing.png)
+
+With the walk paused, choose **Motion → Contact** and select a rigid foot. Hover over the map to read the clearance between that part of the mesh and the displaced soil. Blue marks a gap. Mint means the underside lies within 3 mm of the ground. Coral marks penetration deeper than 3 mm. The closest point can be at the edge when the foot bridges a hollow.
+
+For the **Pad** tread, raise **Settlement (mm)** to let the rig press into the rounded terrain and leave a sloping bed. Set it to zero to use the collision triangles. Enable ground geometry and footsteps for visible impressions. The pressure and settlement controls change how far the foot sinks. Check several landings before applying the same settings to a different leg size.
+
+Use `gait` to check joint reach and drift. Use `footing` to check the mesh against terrain from a following camera. A foot must have rigid geometry attached to its end joint. The report includes the starting stance and each new landing. The two tolerances use millimetres. The JSON reports distances in metres. The map excludes separate scene meshes.
 
 ```powershell
 dreamlight-cli gait projects/Stillwater/Sedge.dream --object 900 --fps 120 --tolerance-mm 1
-dreamlight-cli snapshot projects/Stillwater/Sedge.dream --panel Motion --select 900 --time 5.48 -o footing.png
+dreamlight-cli footing projects/Stillwater/Sedge.dream --object 900 --quality High --tolerance-mm 3
+dreamlight-cli snapshot projects/Stillwater/Sedge.dream --panel Footing --select 900 --time 5.34 --foot 1 -o footing.png
 dreamlight-cli replay projects/Stillwater/Sedge.dlplay projects/Stillwater/Sedge.dream -o encounter.json
 ```
 

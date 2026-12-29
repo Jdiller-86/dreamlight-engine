@@ -39,6 +39,10 @@ impl Editor {
         line(ui);
         let path = Course::build(home, w);
         let pose = w.sample(&path, r.resources.field.as_deref(), m.time);
+        if m.page == Page::Surface {
+            m.sole(ui, w);
+            line(ui);
+        }
         if e.locked {
             quiet(ui, "Unlock this object to edit its rig.");
         }
@@ -116,6 +120,11 @@ impl Editor {
             Page::Surface => {
                 combo(ui, "Tread", &mut w.print, Print::ALL);
                 slider(ui, "Pressure", &mut w.pressure, 0.0..=4.);
+                if w.print==Print::Pad {
+                    let mut millimetres=w.settlement*1000.;
+                    value(ui,"Settlement (mm)",&mut millimetres,0.0..=40.,0.1);
+                    if millimetres!=w.settlement*1000. { w.settlement=millimetres*0.001; }
+                }
                 slider(ui, "Volume", &mut w.volume, 0.0..=2.);
                 quiet(ui, "The ground material supplies the step. Add another sound for the moving joint.");
                 let mut remove = None;

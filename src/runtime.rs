@@ -927,6 +927,7 @@ impl Game {
                         length: 0.113,
                         yaw: self.camera.yaw,
                         pressure: 1.56,
+                        bearing: None,
                     });
                 }
                 self.physics.impulse(hit.id, dir * 3.2);

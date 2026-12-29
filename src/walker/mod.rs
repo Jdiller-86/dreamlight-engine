@@ -4,6 +4,8 @@
 mod contacts;
 mod course;
 mod drive;
+pub mod footing;
+pub(crate) use contacts::resting_prints;
 pub use contacts::{Landing, preview_landings};
 pub use drive::{Drive, Motor};
 mod report;
@@ -56,6 +58,8 @@ pub struct Walker {
     pub sway: f32,
     pub print: Print,
     pub pressure: f32,
+    /// Yield of the soil under a loaded pad in metres. Zero uses the collision triangles.
+    pub settlement: f32,
     pub volume: f32,
     /// An extra layer over the ground material, for hooves, tracks or joints.
     pub clips: Vec<String>,
@@ -83,6 +87,7 @@ impl Default for Walker {
             sway: 0.022,
             print: Print::Pad,
             pressure: 1.2,
+            settlement: 0.,
             volume: 0.22,
             clips: vec![],
             legs: vec![],
@@ -142,6 +147,7 @@ impl Walker {
                 && (0.0..=10.).contains(&self.bounce)
                 && (-10.0..=10.).contains(&self.sway)
                 && (0.0..=4.).contains(&self.pressure)
+                && (0.0..=0.04).contains(&self.settlement)
                 && (0.0..=4.).contains(&self.volume)
                 && self.clips.len() <= 64
                 && self.clips.iter().all(|c| !c.trim().is_empty())
@@ -168,6 +174,17 @@ impl Walker {
         }
         Ok(())
     }
+    fn surface<'f>(&self, field: Option<&'f Field>, floor: f32) -> Surface<'f> {
+        let settle = if self.print == Print::Pad
+            && self.pressure > 0.
+            && field.is_some_and(|f| f.spec.detail.geometry)
+        {
+            self.settlement * self.pressure.sqrt()
+        } else {
+            0.
+        };
+        Surface { field, floor, settle }
+    }
     pub fn preview_time(&self, time: f32) -> f32 {
         self.offset + if self.playing { time } else { 0. }
     }
@@ -179,7 +196,7 @@ impl Walker {
         let stride = course.stride(self);
         let step = distance / stride;
         let station = course.at(distance);
-        let sample = Surface { field, floor: course.floor };
+        let sample = self.surface(field, course.floor);
         let gain = if course.closed {
             1.
         } else {
@@ -238,6 +255,7 @@ fn facing(forward: Vec2) -> Quat {
 struct Surface<'a> {
     field: Option<&'a Field>,
     floor: f32,
+    settle: f32,
 }
 impl Surface<'_> {
     fn swing(&self, leg: &Leg, a: &Foot, b: &Foot, u: f32, scale: f32, lift: f32) -> Foot {
@@ -280,7 +298,9 @@ impl Surface<'_> {
         let Some(f) = self.field else { return self.floor };
         let right = rotation * Vec3::X * r;
         let ahead = rotation * Vec3::Z * r;
-        let mut level = f.height(p);
+        let height = |q| if self.settle > 0. { f.crust(q) } else { f.height(q) };
+        let mut level = height(p);
+        let mut sum = level;
         let diag = 3.0f32.sqrt() * 0.5;
         for span in [
             right,
@@ -290,7 +310,16 @@ impl Surface<'_> {
             (right * diag + ahead * 0.5) * 0.62,
             (right * diag - ahead * 0.5) * 0.62,
         ] {
-            level = level.max(f.height(p + span.xz()) - span.y).max(f.height(p - span.xz()) + span.y);
+            let a = height(p + span.xz()) - span.y;
+            let b = height(p - span.xz()) + span.y;
+            level = level.max(a).max(b);
+            sum += a + b;
+        }
+        if self.settle > 0. {
+            let depth = self.settle * (1. + f.sample(p).wetness * 0.68);
+            // A single projecting clod carries very little of the load.
+            // Once the wider sole bears weight, additional settlement slows.
+            return (level - depth).max(sum / 13. - depth * 0.36);
         }
         level
     }
@@ -300,7 +329,8 @@ impl Surface<'_> {
         let h = field.height(p);
         let x = Vec2::X * r;
         let z = Vec2::Y * r;
-        let (l, a, b, c) = (field.height(p - x), field.height(p + x), field.height(p - z), field.height(p + z));
+        let height = |q| if !body && self.settle > 0. { field.crust(q) } else { field.height(q) };
+        let (l, a, b, c) = (height(p - x), height(p + x), height(p - z), height(p + z));
         let gx = (a - l) * 0.5;
         let gz = (c - b) * 0.5;
         let normal = Vec3::new(-gx, r.max(0.00001), -gz).normalize();

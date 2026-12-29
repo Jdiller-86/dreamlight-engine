@@ -137,6 +137,10 @@ fn resident_pages_displace_geometry_and_restore_it_on_erase() -> Result<()> {
     assert_eq!(r.stats.soil_uploads, 4);
     assert!(marked.base.length() < pristine.base.length() * 0.91, "{marked:#?}");
     assert!(marked.world.unwrap().y < pristine.world.unwrap().y - 0.006, "{marked:#?}");
+    let pixel = marked.world.unwrap();
+    let probe = r.ground_samples(&[Vec2::new(pixel.x, pixel.z)])?[0];
+    assert!((pixel.y - probe.height).abs() < 0.0001 && probe.pressure > 0., "{pixel:?} vs {probe:?}");
+    assert!(r.ground_samples(&[Vec2::splat(f32::NAN)]).is_err());
     let camera = scene.camera.clone();
     scene.camera.position += Vec3::X * 1.52;
     sample(&mut r, &scene)?;
@@ -398,5 +402,61 @@ fn pressure_page_growth_and_incremental_overlaps_match_a_cold_frame() -> Result<
     let mut fresh = Renderer::new(Gpu::headless()?, Path::new("."), [547, 383], options.quality, "")?;
     fresh.render(&scene, &scene.camera, &options)?;
     assert!(incremental.as_raw() == fresh.capture()?.as_raw());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a graphics device"]
+fn ground_probe_matches_depth_through_lattice_collapses_and_uses_loaded_pad_planes() -> Result<()> {
+    let mut scene = flat();
+    let d = &mut scene.terrain.as_mut().unwrap().detail;
+    d.clods = [0.037; 4];
+    d.rounding = 0.98;
+    scene.camera.position = Vec3::new(0.13, 0.68, 1.53);
+    scene.camera.aim(Vec3::new(-0.18, 0., -0.08));
+    let mut r = Renderer::new(Gpu::headless()?, Path::new("."), [448, 352], Quality::High, "")?;
+    for quality in [Quality::High, Quality::Balanced, Quality::Low] {
+        let options = Options { quality, ..Default::default() };
+        r.render(&scene, &scene.camera, &options)?;
+        let mut pixels = Vec::new();
+        let mut locations = Vec::new();
+        for j in 0..7 {
+            for i in 0..4 {
+                let uv = Vec2::new(0.073 + i as f32 * 0.283, 0.223 + j as f32 * 0.114);
+                if let Some(v) = r.inspect(uv)?.world {
+                    locations.push(Vec2::new(v.x, v.z));
+                    pixels.push(v);
+                }
+            }
+        }
+        let samples = r.ground_samples(&locations)?;
+        assert!(samples.len() >= 20);
+        for (world, probe) in pixels.iter().zip(samples) {
+            assert!((world.y - probe.height).abs() < 0.00025, "{quality:?} at {world:?}   {probe:?}");
+        }
+    }
+    scene.camera.position = Vec3::new(0.1, 0.34, 0.4);
+    scene.camera.aim(Vec3::ZERO);
+    let options = Options::default();
+    let probe = [Vec2::new(0.072, 0.)];
+    r.render(&scene, &scene.camera, &options)?;
+    let before = r.ground_samples(&probe)?[0];
+    scene.impressions.push(Imprint {
+        kind: Print::Pad,
+        length: 0.243,
+        pressure: 1.4,
+        bearing: Some(Vec3::new(-0.07, before.height - 0.011, 0.21)),
+        ..Default::default()
+    });
+    r.render(&scene, &scene.camera, &options)?;
+    let seated = r.ground_samples(&probe)?[0];
+    assert!(
+        (seated.height - (before.height - 0.011 - 0.07 * 0.072 - 0.00118)).abs() < 0.001,
+        "{seated:?} vs {before:?}"
+    );
+    assert!(seated.pressure > 0.25);
+    scene.impressions.clear();
+    r.render(&scene, &scene.camera, &options)?;
+    assert_eq!(r.ground_samples(&probe)?[0].height, before.height);
     Ok(())
 }

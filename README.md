@@ -35,6 +35,7 @@ Select **Pilot Sedge** or open [Sedge.dream](projects/Stillwater/Sedge.dream) in
 - **Compare a model.** Turn a mesh under different lighting, scrub its animation clips and check the full, medium and distant versions together. Inspect triangle counts by material.
 - **Build a [surface graph](docs/guide.md#make-a-surface-graph).** Blend scans with warped noise, masks and reusable graphs. Inspect a single operation, relight the preview and bake maps for the terrain, a mesh or a decal.
 - **Layer a material.** Shift-click to project a decal onto rock, soil or a moving object. Use a terrain mask or a mesh to scatter variations. Set how much collects in cavities or wears off the high points.
+- **Check a landing.** Scrub a walking rig to a step, then [inspect the gap under each tread](docs/guide.md#check-a-landing) against the displaced trail. Adjust how far the pad settles into loose soil.
 - **Weather a prop.** Expose metal under worn paint, catch soil in recesses and set the amount of scuffing on each material. Inspect the result in motion with [the coating view](docs/guide.md#wear-through-paint).
 - **Inspect a surface.** Shift-click the viewport to read the actual material and terrain layers. Tune the physical scale and relief of scans, adjust how soil coats stones, and set the depth and sound of a footfall by material.
 - **Backlight a material.** Use separate color, silhouette and transmitted-light maps to shade a leaf, a paper screen or thin cloth. Check the filter and the fraction of light crossing a surface with the pixel inspector.

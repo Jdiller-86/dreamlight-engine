@@ -73,9 +73,10 @@ fn strata(weights:vec4f,relief:vec4f,contrast:f32)->vec4f{
 @group(2) @binding(2) var soil_maps:texture_2d_array<f32>;
 @group(2) @binding(3) var soil_grain:texture_2d_array<f32>;
 @group(0) @binding(7) var imprints:texture_2d_array<f32>;
+@group(0) @binding(9) var support_planes:texture_2d_array<f32>;
 // 1 m per virtual tile, with a three-pixel gutter. The page table packs
 // four texture indices into each word and reserves zero for untouched soil.
-fn pressure_at(p:vec2f)->vec4f{
+fn pressure_page(p:vec2f)->vec4f{
     if frame.land.w<2u {return vec4f(0.);}
     let offset=p-frame.eye.xz;
     let d2=dot(offset,offset);
@@ -86,9 +87,16 @@ fn pressure_at(p:vec2f)->vec4f{
     let index=(packed>>((u32(local.x)&3u)*8u))&255u;
     if index==0u {return vec4f(0.);}
     let uv=(fract(p)*256.+3.)/262.;
-    let stamp=textureSampleLevel(imprints,tex_sampler,uv,i32(index-1u),0.);
+    return vec4f(uv,f32(index-1u),1.-smoothstep(30.,49.,d2));
+}
+fn load_pressure(page:vec4f)->vec4f{
+    if page.w==0. {return vec4f(0.);}
+    let stamp=textureSampleLevel(imprints,tex_sampler,page.xy,i32(page.z),0.);
     let decoded=(stamp.xyz*255.-128.)*(vec3f(0.044,3.,3.)/127.);
-    return vec4f(decoded,stamp.a)*(1.-smoothstep(30.,49.,d2));
+    return vec4f(decoded,stamp.a)*page.w;
+}
+fn pressure_at(p:vec2f)->vec4f{
+    return load_pressure(pressure_page(p));
 }
 
 // Compression affects both the shape of large grains and the unresolved
@@ -157,12 +165,18 @@ fn patch_hermite(f:vec2f,step:f32,a:GroundPoint,b:GroundPoint,c:GroundPoint,d:Gr
     let gx=vec4f(dot(dx,u),dot(dx,v),dot(dx.xy,y0),dot(dx.xy,y1));
     return vec3f(a.height+dot(rows,z),vec2f(dot(gx,z),dot(rows,dz))/step);
 }
+fn surface_distance(point:vec2f,lod:vec4f)->f32{
+    let d=length(vec3f(point-frame.eye.xz,lod.w));
+    let focus=frame.detail_focus;
+    if focus.z<=0. {return d;}
+    return min(d,lod.z*(focus.w+max(0.,distance(point,focus.xy)-focus.z)*0.41));
+}
 fn ground_at(cell:vec2f,o:Object,embedded:bool)->GroundVertex {
     let step=o.model[0].z;
     let size=o.model[0].w;
     let lod=o.model[1];
     let point=(cell-0.5*size)*step;
-    let dist=length(vec3f(point-frame.eye.xz,lod.w));
+    let dist=surface_distance(point,lod);
     let ij=min(vec2u(cell),vec2u(u32(size)-1u));
     let stride=u32(size)+1u;
     let id=ij.x+ij.y*stride;
@@ -212,14 +226,23 @@ fn ground_at(cell:vec2f,o:Object,embedded:bool)->GroundVertex {
         displaced=o.surface.y*dot(blend,relief)*(1.-smoothstep(lod.z*0.57,lod.z,dist));
     }
     var pressed=0.;
-    if !embedded && frame.land.w==2u {
-        let imprint=pressure_at(point);
+    if !embedded && frame.land.w>=2u {
+        let natural=displaced+form;
+        let page=pressure_page(point);
+        let imprint=load_pressure(page);
         let load=compaction(imprint);
         // Crush peaks. Filling a hollow may only consume part of the sink,
         // so a boot never pushes a pre-existing depression up into a lump.
         form+=imprint.x-max(form*load*0.64,min(0.,imprint.x*0.24));
         displaced-=max(displaced*load*0.72,min(0.,imprint.x*0.34));
         pressed=imprint.w;
+        if frame.land.w==3u && page.w>0. {
+            let plane=textureSampleLevel(support_planes,tex_sampler,page.xy,i32(page.z),0.).xy;
+            // The pad shears off peaks but only a few millimetres of displaced
+            // fines can fill a hollow. The offset has premultiplied coverage.
+            let clamped=min(natural+0.002,(plane.x*255.-128.)*(0.088/127.)/max(plane.y,0.001));
+            form+=(clamped-form-displaced)*plane.y*page.w;
+        }
     }
     return GroundVertex(vec3f(point.x,h+displaced+form,point.y),n,weights,tint.rgb*2.,vec2f(mask,tint.a),displaced,form,pressed);
 }
@@ -247,15 +270,8 @@ fn ground_contact(p:vec3f,m:mat4x4f,o:Object)->Deformed{
     let dy=up+vec3f(slope.x,0.,slope.y);
     return Deformed(vec3f(p.x,g.world.y+above+o.detail.w,p.z),dy,vec3f(0.),0.);
 }
-fn landscape_vertex(v:Input,o:Object)->GroundVertex {
-    if o.flags.z==0u {
-        return GroundVertex(v.p,v.n,v.color,vec3f(v.bones.xyz)/16384.,v.uv,0.,0.,0.);
-    }
-    let data=o.model[0];
-    let step=data.z;
-    let size=data.w;
-    let lod=o.model[1];
-    var cell=data.xy+v.p.xz*lod.x;
+fn landscape_morph(origin:vec2f,step:f32,size:f32,lod:vec4f)->vec2f {
+    var cell=origin;
     // A corner can sit two bands farther away than the nearest tile edge.
     // Walk every coarser lattice that corner traverses. A shared position
     // experiences the same collapses regardless of the tile's starting level.
@@ -264,13 +280,22 @@ fn landscape_vertex(v:Input,o:Object)->GroundVertex {
     for(var i=0;i<5;i++){
         if span>=1. || threshold<=0. {break;}
         let before=(cell-0.5*size)*step;
-        let radius=length(vec3f(before-frame.eye.xz,lod.w));
+        let radius=surface_distance(before,lod);
         let morph=smoothstep(0.69*threshold,threshold,radius);
         cell-=vec2f(vec2u(round(cell/span))&vec2u(1u))*(span*morph);
         if radius<threshold {break;}
         span*=2.;
         threshold*=2.;
     }
+    return cell;
+}
+fn landscape_vertex(v:Input,o:Object)->GroundVertex {
+    if o.flags.z==0u {
+        return GroundVertex(v.p,v.n,v.color,vec3f(v.bones.xyz)/16384.,v.uv,0.,0.,0.);
+    }
+    let data=o.model[0];
+    let lod=o.model[1];
+    let cell=landscape_morph(data.xy+v.p.xz*lod.x,data.z,data.w,lod);
     return ground_at(cell,o,false);
 }
 fn transform(v:Input,m:mat4x4f,bone:u32)->mat4x4f {

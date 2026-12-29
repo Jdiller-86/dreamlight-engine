@@ -37,6 +37,44 @@ fn control(f: &Field, i: usize, overlay: Option<&crate::ecology::Mask>) -> Contr
     }
 }
 
+/// Retain the contact lattice around the closest loaded rig. A low setting
+/// still needs several triangles across a tread. Limit the extra work to one
+/// moving region and gradually hand tessellation back to the camera.
+pub(super) fn support_focus(
+    scene: &Scene,
+    poses: &HashMap<Id, Pose>,
+    walkers: &HashMap<Id, Vec<Mat4>>,
+    eye: Vec3,
+    step: f32,
+) -> Vec4 {
+    let mut best = 8.5;
+    let mut focus = Vec4::ZERO;
+    for e in &scene.entities {
+        let Some(w) = &e.walker else { continue };
+        if w.settlement <= 0.
+            || w.pressure <= 0.
+            || w.print != Print::Pad
+            || !walkers.contains_key(&e.id)
+            || !poses[&e.id].visible
+        {
+            continue;
+        }
+        let model = poses[&e.id].model;
+        let point = model.w_axis.truncate();
+        let distance = eye.distance(point);
+        if distance >= best {
+            continue;
+        }
+        best = distance;
+        let reach = w.legs.iter().map(|l| l.plant.xz().length() + l.radius).fold(0., f32::max);
+        let range = (model.x_axis.truncate().length() * (reach + 0.55 * w.stride * w.stance)).min(2.65);
+        let weight = ((distance - 4.6) / 3.9).clamp(0., 1.);
+        let span = (0.017 / step).clamp(0.020, 0.50);
+        focus = Vec4::new(point.x, point.z, range, span + (1. - span) * weight * weight * (3. - 2. * weight));
+    }
+    focus
+}
+
 struct Tile {
     offset: Vec2,
     bounds: Bounds,
@@ -152,6 +190,15 @@ impl TerrainMesh {
         surface.flags[2] = 1;
         list.ground_index = (list.resident.len() + list.dynamic.len()) as u32;
         list.dynamic.push(surface);
+        let focus = list.detail_focus;
+        let distance_to = |tile: &Tile| {
+            let dist = tile.distance(eye).hypot(elevation);
+            if focus.z > 0. {
+                let to = tile.distance(Vec2::new(focus.x, focus.y));
+                return dist.min(radius * (focus.w + (to - focus.z).max(0.) * 0.41));
+            }
+            dist
+        };
         let padding = Vec3::Y
             * (0.054 * t.detail.rounding
                 + t.relief * t.detail.height.iter().copied().fold(0., f32::max)
@@ -213,7 +260,7 @@ impl TerrainMesh {
             if passes == 0 {
                 continue;
             }
-            let distance = region.tile.distance(eye).hypot(elevation);
+            let distance = distance_to(&region.tile);
             if distance >= radius {
                 emit(&region.tile, distance, true, list, passes);
                 continue;
@@ -222,7 +269,7 @@ impl TerrainMesh {
                 let (c, h) = panels(&tile.bounds);
                 let passes = passes & tile_visible(list, c, h);
                 if passes != 0 {
-                    emit(tile, tile.distance(eye).hypot(elevation), false, list, passes);
+                    emit(tile, distance_to(tile), false, list, passes);
                 }
             }
         }

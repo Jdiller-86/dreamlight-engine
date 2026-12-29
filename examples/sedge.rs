@@ -98,6 +98,7 @@ fn main() -> Result<()> {
         speed: 1.25,
         stride: 1.,
         pressure: 1.46,
+        settlement: 0.0075,
         volume: 0.235,
         clips: (1..=4).map(|i| format!("assets/sounds/tracks/lock_{i}.wav")).collect(),
         route: vec![

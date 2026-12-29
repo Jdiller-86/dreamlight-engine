@@ -56,7 +56,7 @@ fn ground_bounds(o:Object,center:vec3f,extent:vec3f,mode:u32)->vec2f{
     let rounding=min(0.054,0.26*grid.z)*abs(land.emission.x);
     let clod=0.81*max4(abs(land.model[3]));
     let relief=abs(land.surface.y)*max4(max(abs(land.previous[0]),abs(1.-land.previous[0]))*abs(land.previous[1]));
-    let imprint=select(0.,0.046,frame.land.w==2u);
+    let imprint=select(0.,0.046,frame.land.w>=2u);
     let residual=rounding+select(clod+relief+imprint,0.,mode==3u);
     if mode==1u {
         // Settling can compress a blade towards its pivot.

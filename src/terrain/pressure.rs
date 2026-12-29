@@ -150,6 +150,52 @@ impl Stamp {
         }
     }
 }
+// A separate, optional two-channel layer captures rigid pad support. Premultiply
+// the signed distance by coverage so the neutral clear texels never pull a
+// bilinear sample toward the undeformed triangle at the edge of the footprint.
+pub(crate) fn bearing_patch(key: IVec2, marks: &[Stamp], area: Area, terrain: &Field) -> Vec<[u8; 2]> {
+    let origin = origin(key);
+    let size = area.size();
+    let mut pixels = vec![[128, 0]; size.element_product() as usize];
+    for stamp in marks {
+        let m = &stamp.mark;
+        let Some(bed) = m.bearing else { continue };
+        let rect = stamp.bounds(key);
+        let lo = rect.lo.max(area.lo);
+        let hi = rect.hi.min(area.hi);
+        let gradient = Vec2::new(bed.x, bed.z);
+        let shear = gradient / (1. + (1. + gradient.length_squared()).sqrt());
+        let right = Vec2::from_angle(m.yaw.to_radians());
+        let forward = Vec2::new(right.y, -right.x);
+        for y in lo.y..hi.y {
+            for x in lo.x..hi.x {
+                let p = origin + Vec2::new(x as f32, y as f32) * METRES;
+                let d = p - m.center;
+                let dy = gradient.dot(d);
+                // Inverse of rotating the flat pad onto the supporting slope.
+                let q = (d + shear * dy) / m.length;
+                if q.length_squared() > 0.395 {
+                    continue;
+                }
+                let (edge, _) = profile(Print::Pad, Vec2::new(q.dot(right), q.dot(forward)));
+                let cover = smooth(-0.126, -0.047, edge);
+                if cover <= 0. {
+                    continue;
+                }
+                let recess = 0.0018 * (1. - smooth(0.18, 0.27, q.length()));
+                let clearance = recess + 0.009 * (1. - smooth(-0.083, -0.031, edge));
+                let delta = (bed.y + dy + clearance - 0.00118 - terrain.height(p)).clamp(-0.088, 0.088);
+                let out = &mut pixels[((y - area.lo.y) * size.x + (x - area.lo.x)) as usize];
+                let old = (out[0] as f32 - 128.) / 127.;
+                let alpha = out[1] as f32 / 255.;
+                let h = old * (1. - cover) + delta / 0.088 * cover;
+                *out = [(128. + 127. * h).round() as u8, (255. * (alpha * (1. - cover) + cover)).round() as u8];
+            }
+        }
+    }
+    pixels
+}
+
 pub fn raster(key: IVec2, marks: &[Stamp]) -> Vec<[u8; 4]> {
     patch(key, marks, Area::FULL)
 }

@@ -134,7 +134,7 @@ impl Motor {
         }
         let scale = self.scale;
         let cfg = w.drive;
-        let ground = Surface { field, floor: self.floor };
+        let ground = w.surface(field, self.floor);
         let stride = w.stride * scale;
         let radius = w.legs.iter().map(|leg| leg.plant.xz().length() * scale).fold(stride * 0.25, f32::max);
         let desired = target.length().min(w.speed * cfg.fast);

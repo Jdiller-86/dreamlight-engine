@@ -5,6 +5,8 @@ mod effects;
 mod exposure;
 mod gpu;
 mod grade;
+mod ground_probe;
+pub use ground_probe::GroundSample;
 mod impressions;
 pub mod inspect;
 mod plants;
@@ -182,6 +184,7 @@ impl Renderer {
         let mut walker_marks = Vec::new();
         let mut taps = vec![];
         if scene.soil.footsteps && !options.baking && !options.capture {
+            crate::walker::resting_prints(scene, &poses, self.resources.field.as_deref(), &mut walker_marks);
             crate::walker::preview_landings(
                 scene,
                 &poses,

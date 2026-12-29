@@ -29,7 +29,7 @@ impl Walker {
         }
         let stride = course.stride(self);
         let hold = self.stance * 0.5;
-        let surface = Surface { field, floor: course.floor };
+        let surface = self.surface(field, course.floor);
         let last = if course.closed { self.speed * span.end } else { course.distance(self, span.end) };
         let cycles = (course.length / stride).round();
         for (i, leg) in self.legs.iter().enumerate() {
@@ -76,6 +76,11 @@ impl Walker {
             yaw: forward.x.atan2(-forward.y).to_degrees(),
             length: (leg.radius * 2.1 * scale).clamp(0.025, 1.6),
             pressure: self.pressure.clamp(0.01, 4.),
+            bearing: (self.print == Print::Pad && self.settlement > 0.).then(|| {
+                let n = foot.rotation * Vec3::Y;
+                let gradient = -n.xz() / n.y.max(0.05);
+                at(gradient, foot.center.y)
+            }),
         };
         Landing {
             time: t,
@@ -132,6 +137,32 @@ impl Walker {
             sounds.push(cue);
         }
         sounds
+    }
+}
+
+/// A rig already resting on the ground has weight before it takes its
+/// first step. Include those prints without inventing a sound or an event.
+pub(crate) fn resting_prints(
+    scene: &Scene,
+    poses: &HashMap<Id, Pose>,
+    field: Option<&Field>,
+    marks: &mut Vec<Imprint>,
+) {
+    for e in &scene.entities {
+        let Some(w) = e.walker.as_ref() else { continue };
+        if w.settlement <= 0. || w.print != Print::Pad || w.pressure <= 0. || !poses[&e.id].active {
+            continue;
+        }
+        let course = Course::build(poses[&e.parent].model * e.transform.matrix(), w);
+        let start = w.sample(&course, field, w.offset);
+        for (i, f) in start.feet.iter().enumerate() {
+            if marks.len() >= 4096 {
+                return;
+            }
+            if f.planted {
+                marks.push(w.landing(f, i, course.scale, course.at(f.station).forward, 0., 0).mark);
+            }
+        }
     }
 }
 

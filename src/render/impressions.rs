@@ -3,7 +3,10 @@
 use super::{Gpu, Resources, world::DrawList};
 use crate::{
     scene::{Imprint, Scene},
-    terrain::pressure::{Area, EXTENT, Stamp, patch},
+    terrain::{
+        Field,
+        pressure::{Area, EXTENT, Stamp, bearing_patch, patch},
+    },
 };
 use glam::{IVec2, Vec2, Vec3Swizzles};
 use rayon::prelude::*;
@@ -16,6 +19,7 @@ type Page = Vec<Stamp>;
 struct Cache {
     texture: w::Texture,
     view: w::TextureView,
+    bearing: Option<(w::Texture, w::TextureView)>,
     layers: Vec<Option<(IVec2, Page)>>,
 }
 
@@ -42,7 +46,24 @@ impl Cache {
             dimension: Some(w::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        Self { view, texture, layers: vec![None; layers] }
+        Self { view, texture, bearing: None, layers: vec![None; layers] }
+    }
+    fn add_bearing(&mut self, gpu: &Gpu) {
+        let texture = gpu.device.create_texture(&w::TextureDescriptor {
+            label: Some("Rigid support planes"),
+            size: self.texture.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: w::TextureDimension::D2,
+            format: w::TextureFormat::Rg8Unorm,
+            usage: self.texture.usage(),
+            view_formats: &[],
+        });
+        let view = texture.create_view(&w::TextureViewDescriptor {
+            dimension: Some(w::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        self.bearing = Some((texture, view));
     }
     /// Copy the existing array on growth. A new footprint must never
     /// rerasterize every other set of tracks in the neighbourhood.
@@ -59,13 +80,18 @@ impl Cache {
             expanded.texture.as_image_copy(),
             self.texture.size(),
         );
+        if let Some((old, _)) = &self.bearing {
+            expanded.add_bearing(gpu);
+            let (new, _) = expanded.bearing.as_ref().unwrap();
+            copy.copy_texture_to_texture(old.as_image_copy(), new.as_image_copy(), old.size());
+        }
         gpu.queue.submit([copy.finish()]);
         for (src, dst) in self.layers.drain(..).zip(&mut expanded.layers) {
             *dst = src;
         }
         *self = expanded;
     }
-    fn upload(&self, gpu: &Gpu, i: usize, area: Area) {
+    fn upload(&self, gpu: &Gpu, i: usize, area: Area, field: &Field) {
         let (key, marks) = self.layers[i].as_ref().unwrap();
         let pixels = if area == Area::FULL {
             // Fresh or reassigned layer. Avoid evaluating all the blank
@@ -84,6 +110,20 @@ impl Cache {
             patch(*key, marks, area)
         };
         let size = area.size();
+        if let Some((texture, _)) = &self.bearing {
+            let layer = bearing_patch(*key, marks, area, field);
+            gpu.queue.write_texture(
+                w::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: w::Origin3d { x: area.lo.x, y: area.lo.y, z: i as u32 },
+                    aspect: w::TextureAspect::All,
+                },
+                bytemuck::cast_slice(&layer),
+                w::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.x * 2), rows_per_image: None },
+                w::Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 },
+            );
+        }
         gpu.queue.write_texture(
             w::TexelCopyTextureInfo {
                 texture: &self.texture,
@@ -151,6 +191,7 @@ impl SoilCache {
         if !changed && self.origin == origin {
             return false;
         }
+        let changed_surface = self.revision != res.terrain_revision;
         self.last.clone_from(&scene.impressions);
         self.last.extend_from_slice(extra);
         self.depths = depths;
@@ -180,6 +221,14 @@ impl SoilCache {
         }
         let cache = self.cache.get_or_insert_with(|| Cache::new(gpu, wanted.len()));
         cache.reserve(gpu, wanted.len());
+        if cache.bearing.is_none() && self.last.iter().any(|m| m.bearing.is_some()) {
+            cache.add_bearing(gpu);
+            cache.layers.fill(None);
+        }
+        if changed_surface && cache.bearing.is_some() {
+            // Targets are relative to the control field. Reproject them after sculpting.
+            cache.layers.fill(None);
+        }
         let set = |table: &mut [[u32; 4]; 16], key: IVec2, i: usize| {
             let p = (key - origin).as_uvec2();
             table[p.y as usize][(p.x / 4) as usize] |= (i as u32 + 1) << ((p.x % 4) * 8);
@@ -211,16 +260,20 @@ impl SoilCache {
         self.texels = dirty.iter().map(|&(_, area)| area.size().element_product()).sum();
         if self.texels < 100_000 {
             for (i, area) in dirty {
-                cache.upload(gpu, i, area);
+                cache.upload(gpu, i, area, field);
             }
         } else {
-            dirty.par_iter().for_each(|&(i, area)| cache.upload(gpu, i, area));
+            dirty.par_iter().for_each(|&(i, area)| cache.upload(gpu, i, area, field));
         }
         changed
     }
     pub fn submit(&self, queue: &mut DrawList) {
         if let Some(cache) = &self.cache {
             queue.stats.soil_bytes = cache.layers.len() as u64 * PAGE_BYTES;
+            if let Some((_, view)) = &cache.bearing {
+                queue.stats.soil_bytes += cache.layers.len() as u64 * PAGE_BYTES / 2;
+                queue.bearing = Some(view.clone());
+            }
             if queue.ground.is_some() {
                 queue.impressions = Some((cache.view.clone(), self.origin, self.table));
                 queue.stats.soil_pages = self.used;

@@ -86,6 +86,7 @@ impl Studio {
             self.ui.render(&mut pass.forget_lifetime(), &shapes, &screen);
         }
         queue.submit(extra.into_iter().chain([encoder.finish()]));
+        e.measure_sole(&self.ctx, r);
         if sample {
             match r.read_profile() {
                 Ok(t) => e.gpu_times = t,

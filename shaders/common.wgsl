@@ -30,6 +30,7 @@ struct Frame {
     gi_dims: vec4u,
     land: vec4u,
     pages: array<vec4u,16>,
+    detail_focus:vec4f, // loaded rig XZ, reach in metres, smallest cell fraction
     contact:vec4f, // world radius, solid thickness, bounce gain, water contacts
     grade:vec4f, // display look amount, ungraded fraction, local exposure, visualization
     meter:vec4f, // shadow lift, highlight protection, edge weight, fine contrast

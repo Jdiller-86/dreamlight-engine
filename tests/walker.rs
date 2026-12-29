@@ -497,3 +497,25 @@ fn turn_brake_reverse_and_relink_keep_support_and_reproduce_every_touch() -> Res
     assert_eq!(sample(false)?, sample(true)?);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a graphics device"]
+fn sedge_mesh_seats_in_displaced_terrain_at_each_new_stance() -> Result<()> {
+    use dreamlight::{
+        render::{Gpu, Renderer},
+        walker::footing,
+    };
+    let root = Path::new("projects/Stillwater");
+    let world = Scene::load(&root.join("Sedge.dream"))?;
+    let mut r = Renderer::new(Gpu::headless()?, root, [400, 256], Quality::High, &world.environment.sky)?;
+    for quality in [Quality::High, Quality::Low] {
+        let report = footing::survey(&mut r, &world, 900, quality)?;
+        assert_eq!(report.stances, 81);
+        assert!(report.samples > 140_000);
+        assert!(report.max_hover < 0.003, "{quality:?} {} above ground", report.max_hover);
+        assert!(report.max_penetration < 0.003, "{quality:?} {} below ground", report.max_penetration);
+        assert!(report.mean_abs_clearance < 0.001);
+        assert!(report.contacts.iter().all(|p| p.planted && p.peak_pressure > 0. && p.contact_fraction > 0.0));
+    }
+    Ok(())
+}

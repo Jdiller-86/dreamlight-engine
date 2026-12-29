@@ -1429,6 +1429,9 @@ record!(Imprint {
     yaw: f32 = 0.,
     length: f32 = 0.296,
     pressure: f32 = 1.,
+    // Signed X/Z slopes and world Y at the centre of a loaded rigid pad.
+    #[serde(skip_serializing_if="Option::is_none")]
+    bearing: Option<Vec3> = None,
 });
 impl Imprint {
     fn valid(&self) -> bool {
@@ -1436,6 +1439,9 @@ impl Imprint {
             && self.yaw.is_finite()
             && (0.025..=1.6).contains(&self.length)
             && (0.01..=4.).contains(&self.pressure)
+            && self
+                .bearing
+                .is_none_or(|b| self.kind == Print::Pad && b.is_finite() && b.abs().max_element() < 1e6)
     }
 }
 record!(SoilLayer {

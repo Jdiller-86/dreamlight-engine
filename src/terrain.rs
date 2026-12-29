@@ -1,5 +1,6 @@
 //! Deterministic terrain and ecological placement. All systems query the same triangle surface.
 pub mod calibration;
+mod crust;
 mod drainage;
 pub(crate) mod drops;
 pub mod erosion;

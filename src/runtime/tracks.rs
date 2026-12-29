@@ -137,6 +137,7 @@ impl Game {
                 length: self.scene.soil.length,
                 yaw,
                 pressure: force,
+                bearing: None,
             });
             if landed {
                 marks.push(Imprint {
@@ -145,6 +146,7 @@ impl Game {
                     length: self.scene.soil.length,
                     yaw: self.camera.yaw - side * 5.,
                     pressure: force * 0.88,
+                    bearing: None,
                 });
             }
         }

@@ -121,6 +121,7 @@ pub struct Uniform {
     gi_dims: [u32; 4],
     land: [u32; 4],
     pages: [[u32; 4]; 16],
+    detail_focus: V,
     contact: V,
     grade: V,
     meter: V,
@@ -285,6 +286,7 @@ impl Uniform {
             gi_dims: [0; 4],
             land: [0; 4],
             pages: Default::default(),
+            detail_focus: [0.; 4],
             prev_vp: vp.to_cols_array_2d(),
             prev_eye: camera.position.extend(options.time).into(),
             temporal: [0., 0., 0., -1.],
@@ -443,6 +445,7 @@ pub struct FrameBuffers {
     pub(super) visible: w::Buffer,
     cached: std::sync::Weak<Vec<Instance>>,
     impressions: Option<w::TextureView>,
+    bearing: Option<w::TextureView>,
     pub(super) ground: w::Buffer,
     stains: Option<w::Buffer>,
     blank_stains: w::Buffer,
@@ -494,10 +497,12 @@ impl FrameBuffers {
                 ground.as_entire_binding(),
                 T(&ground_surface),
                 blank_stains.as_entire_binding(),
+                T(&ground_surface),
             ],
         );
         Self {
             impressions: None,
+            bearing: None,
             uniform,
             instances,
             joints,
@@ -539,11 +544,13 @@ impl FrameBuffers {
         );
         data.counts[0] = draws.lights.len() as u32;
         data.land = [draws.ground_index, 0, 0, draws.ground.is_some() as u32];
+        data.detail_focus = draws.detail_focus.to_array();
         if let Some((_, cell, table)) = &draws.impressions
             && draws.stats.soil_pages > 0
         {
             data.pages = *table;
-            data.land = [draws.ground_index, cell.x as u32, cell.y as u32, 2];
+            data.land =
+                [draws.ground_index, cell.x as u32, cell.y as u32, 2 + u32::from(draws.bearing.is_some())];
         }
         let q = &gpu.queue;
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&data));
@@ -556,9 +563,11 @@ impl FrameBuffers {
         if draws.ground.as_ref().is_some_and(|g| g != &self.ground)
             || self.impressions.as_ref() != draws.impressions.as_ref().map(|s| &s.0)
             || self.stains != draws.stains
+            || self.bearing != draws.bearing
         {
             self.impressions = draws.impressions.as_ref().map(|s| s.0.clone());
             self.stains = draws.stains.clone();
+            self.bearing = draws.bearing.clone();
             if let Some(controls) = &draws.ground {
                 self.ground = controls.clone();
             }
@@ -576,6 +585,7 @@ impl FrameBuffers {
                     self.ground.as_entire_binding(),
                     T(self.impressions.as_ref().unwrap_or(&self.fallback)),
                     self.stains.as_ref().unwrap_or(&self.blank_stains).as_entire_binding(),
+                    T(self.bearing.as_ref().unwrap_or(&self.fallback)),
                 ],
             );
         }
@@ -599,9 +609,11 @@ impl FrameBuffers {
     }
 }
 pub struct Pipelines {
+    pub(super) ground_probe: super::ground_probe::Probe,
     pub frame: w::BindGroupLayout,
     pub material: w::BindGroupLayout,
     pub screen: w::BindGroupLayout,
+    lens_inputs: w::BindGroupLayout,
     pub reflections: w::BindGroupLayout,
     pub(super) air: super::air::Pipelines,
     pub(super) decals: super::decal::Pipeline,
@@ -637,7 +649,7 @@ impl Pipelines {
         let frame = layout(
             gpu,
             "Frame",
-            &[Uniform, Storage, Storage, Storage, Storage, Storage, Storage, Array, Storage],
+            &[Uniform, Storage, Storage, Storage, Storage, Storage, Storage, Array, Storage, Array],
         );
         let material = layout(gpu, "Material", &[Array, Array, Array, Array, Sampler, Array]);
         let screen = layout(
@@ -648,6 +660,17 @@ impl Pipelines {
         let reflections = layout(gpu, "Reflection captures", &[Uniform, Cubes, Sampler, Float, Volume]);
         let inputs = layout(gpu, "Pass inputs", &[Float, Float]);
         let grade_inputs = layout(gpu, "Tone inputs", &[Float; 5]);
+        // The lens only needs depth and a filter. Do not bind the whole
+        // G-buffer alongside the five bloom/focus inputs and two 3D LUTs.
+        let lens_inputs = gpu.device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
+            label: Some("Lens inputs"),
+            entries: &[(4, Depth), (8, Sampler)].map(|(binding, slot)| w::BindGroupLayoutEntry {
+                binding,
+                visibility: w::ShaderStages::FRAGMENT,
+                ty: slot.binding(),
+                count: None,
+            }),
+        });
         let air = super::air::Pipelines::new(gpu, &frame, sources);
         let decals = super::decal::Pipeline::new(gpu, &material, &sources.0[0]);
         let mesh = module(gpu, "Geometry", sources.join(super::shaders::GEOMETRY));
@@ -774,7 +797,7 @@ impl Pipelines {
         let grade = super::grade::layout(gpu);
         let tone = Pipeline {
             module: &light,
-            layouts: &[&frame, &screen, &grade_inputs, &grade],
+            layouts: &[&frame, &lens_inputs, &grade_inputs, &grade],
             vertices: &[],
             colors: &[HDR],
             depth: None,
@@ -784,9 +807,11 @@ impl Pipelines {
         let temporal = fullscreen("temporal_fs", HDR);
         let finish = fullscreen("final_fs", OUTPUT);
         Self {
+            ground_probe: super::ground_probe::Probe::new(sources),
             frame,
             material,
             screen,
+            lens_inputs,
             reflections,
             air,
             decals,
@@ -825,6 +850,7 @@ pub struct Targets {
     pub depth: Target,
     shadows: [w::TextureView; 3],
     pub screen: w::BindGroup,
+    lens_inputs: w::BindGroup,
     pub(super) reflections: super::reflections::Bindings,
     pub(super) air: super::air::Grid,
     pub(super) grade: super::grade::Bindings,
@@ -898,6 +924,14 @@ impl Targets {
                 T(&colors[4].view),
             ],
         );
+        let lens_inputs = gpu.device.create_bind_group(&w::BindGroupDescriptor {
+            label: Some("Lens inputs"),
+            layout: &pipes.lens_inputs,
+            entries: &[
+                w::BindGroupEntry { binding: 4, resource: T(&depth.view) },
+                w::BindGroupEntry { binding: 8, resource: S(&linear) },
+            ],
+        });
         let smaller = |n: u32| size.map(|d| d.div_ceil(n).max(1));
         let low = smaller(if quality == Quality::Low { 3 } else { 2 });
         let ambient = Target::new(gpu, "Visibility", low, HDR);
@@ -939,6 +973,7 @@ impl Targets {
             depth,
             shadows,
             screen,
+            lens_inputs,
             reflections: super::reflections::Bindings::empty(gpu, &pipes.reflections, sky, &air.integral),
             air,
             grade: super::grade::Bindings::new(gpu, &pipes.grade, &exposure.view),
@@ -1094,7 +1129,7 @@ impl Targets {
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, frame, &[]);
-        pass.set_bind_group(1, &self.screen, &[]);
+        pass.set_bind_group(1, if i == 6 { &self.lens_inputs } else { &self.screen }, &[]);
         pass.set_bind_group(2, &self.inputs[i], &[]);
         let look = if i == 6 { &self.grade.group } else { &self.reflections.group };
         pass.set_bind_group(3, look, &[]);

@@ -311,6 +311,9 @@ pub struct Resources {
     max_edge: u32,
 }
 impl Resources {
+    pub(super) fn ground_material(&self) -> &w::BindGroup {
+        &self.groups[self.patches.material]
+    }
     pub fn new(gpu: &Gpu, root: &Path, layout: &w::BindGroupLayout, max_edge: u32) -> Self {
         let sampler = gpu.device.create_sampler(&w::SamplerDescriptor {
             label: Some("Anisotropic material"),
@@ -992,6 +995,9 @@ impl Resources {
         if let (Some(f), Some(_)) = (&self.field, &scene.terrain) {
             let t = &f.spec;
             if t.detail.geometry {
+                if !walkers.is_empty() && scene.soil.footsteps {
+                    list.detail_focus = landscape::support_focus(scene, poses, walkers, list.eye, f.step);
+                }
                 self.patches.adaptive.queue(list, f, self.patches.material);
             } else {
                 let count = (t.resolution as usize / 64).max(1).pow(2);
@@ -1421,9 +1427,11 @@ pub struct DrawList {
     pub resident: Arc<Vec<Instance>>,
     pub volume: Option<Arc<super::volume::Volume>>,
     pub impressions: Option<(w::TextureView, glam::IVec2, [[u32; 4]; 16])>,
+    pub bearing: Option<w::TextureView>,
     pub ground: Option<w::Buffer>,
     pub stains: Option<w::Buffer>,
     pub ground_index: u32,
+    pub(super) detail_focus: Vec4,
     pub joints: Vec<[[f32; 4]; 4]>,
     pub stats: RenderStats,
 }
@@ -1458,9 +1466,11 @@ impl DrawList {
             resident: Default::default(),
             volume: None,
             impressions: None,
+            bearing: None,
             ground: None,
             stains: None,
             ground_index: 0,
+            detail_focus: Vec4::ZERO,
             dynamic: Vec::new(),
             dynamic_slots: vec![],
             resident_slots: Default::default(),

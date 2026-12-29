@@ -73,7 +73,7 @@ impl Walker {
                 let up = matrix.transform_vector3(orientation.inverse() * Vec3::Y).normalize_or_zero();
                 let p = ankle - up * self.legs[i].plant.y * course.scale;
                 let (_, turn, _) = matrix.to_scale_rotation_translation();
-                let h = Surface { field, floor: course.floor }.contact(
+                let h = self.surface(field, course.floor).contact(
                     p.xz(),
                     turn * orientation.inverse(),
                     self.legs[i].radius * course.scale,
