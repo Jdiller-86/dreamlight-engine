@@ -14534,7 +14534,7 @@
       "decal": {
         "angle": 71.0,
         "feather": 0.2800000011920929,
-        "maps": "assets/materials/rocky_trail_02",
+        "maps": "assets/surfaces/Alluvium.dlgraph",
         "metallic": -1.0,
         "normal": 0.9599999785423279,
         "opacity": 0.949999988079071,
@@ -14882,7 +14882,7 @@
       "decal": {
         "angle": 71.0,
         "feather": 0.2800000011920929,
-        "maps": "assets/materials/rocky_trail_02",
+        "maps": "assets/surfaces/Alluvium.dlgraph",
         "metallic": -1.0,
         "normal": 1.2999999523162842,
         "opacity": 0.8700000047683716,
@@ -15122,7 +15122,7 @@
     "bias": 0.14000000059604645,
     "bounce": 1.7599999904632568,
     "enabled": true,
-    "file": "assets/lighting/4709f78fd35ef5815739.dlgi",
+    "file": "assets/lighting/986af2cc59f074b667a5.dlgi",
     "grid": {
       "clamp": 5.800000190734863,
       "counts": [
@@ -20911,7 +20911,7 @@
             "spread": 0.04800000041723251
           },
           "response": 0.2800000011920929,
-          "signature": "a3828cb8f83e3641338829ce2f765d6fd45e74256c1efd62b67905499b69890c"
+          "signature": "493e41a16c548f79dc3318c03b93514657545206538892a41d08f6cd48a57ebf"
         },
         "coverage": 0.25999999046325684,
         "curvature": 0.0,
@@ -20980,7 +20980,7 @@
             "spread": 0.09399999678134918
           },
           "response": 1.5199999809265137,
-          "signature": "ea737c273153c1f6f2e7a03d8658fa090496c6ea83ab275bde3001431511ef2a"
+          "signature": "727c907f1c99000874bff830748627daea739af181d6435dacce5d08d193dd8a"
         },
         "coverage": 0.5099999904632568,
         "curvature": 0.0,
@@ -21253,7 +21253,7 @@
       "assets/materials/forest_leaves_04",
       "assets/materials/red_dirt_mud_01",
       "assets/materials/brown_mud_leaves_01",
-      "assets/materials/rocky_trail_02"
+      "assets/surfaces/Alluvium.dlgraph"
     ],
     "relief": 0.05000000074505806,
     "resolution": 512,
@@ -21265,7 +21265,7 @@
       1.190000057220459,
       1.7799999713897705,
       1.2200000286102295,
-      1.5399999618530273
+      1.4199999570846558
     ],
     "tint": [
       0.9129999876022339,

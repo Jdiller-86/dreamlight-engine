@@ -15,6 +15,7 @@ mod sampler;
 mod shaders;
 pub mod studio;
 mod study;
+mod surface;
 mod theme;
 mod tracks;
 mod viewport;
@@ -227,6 +228,7 @@ pub struct Editor {
     material_slot: String,
     script: ScriptPad,
     shader_pad: shaders::Panel,
+    surfaces: Option<surface::Workspace>,
     bench: fracture::Bench,
     gallery: gallery::Gallery,
     brush: Stroke,
@@ -327,6 +329,7 @@ impl Editor {
             material_slot: String::new(),
             script: Default::default(),
             shader_pad: Default::default(),
+            surfaces: None,
             bench: Default::default(),
             gallery: Default::default(),
             brush: Default::default(),
@@ -374,7 +377,9 @@ impl Editor {
         root_of(&self.path)
     }
     pub fn dirty(&self) -> bool {
-        self.scene_dirty() || self.shader_pad.dirty()
+        self.scene_dirty()
+            || self.shader_pad.dirty()
+            || self.surfaces.as_ref().is_some_and(surface::Workspace::dirty)
     }
     fn scene_dirty(&self) -> bool {
         self.scene != self.saved || self.script.dirty
@@ -714,6 +719,9 @@ impl Editor {
         Ok(id)
     }
     fn use_asset(&mut self, key: &str, r: &mut Renderer) -> Result<()> {
+        if project::ext(key) == "dlgraph" {
+            return self.show_surface(Some(key));
+        }
         if project::is_model(key) || BUILTINS.contains(&key) {
             self.create(key, r)?;
         } else if project::is_audio(key) || crate::audio::SYNTH.contains(&key) {
@@ -1097,6 +1105,10 @@ impl Editor {
             self.play_view(ui, r, texture, dt);
             self.process(r);
             self.overlays(ui, r);
+            return;
+        }
+        if self.surfaces.is_some() {
+            self.surface_workspace(ui, r);
             return;
         }
         let before = self.scene.clone();

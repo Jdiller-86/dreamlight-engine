@@ -93,6 +93,7 @@ The command-line tools are in dreamlight-cli.exe. Run with --help for options.
 The editor and player work offline. FFmpeg is optional for MP4 encoding.
 Read the included Guide.md or visit {REPO}/tree/v{VERSION}/docs
 """)
+    shutil.copyfile(ROOT / "docs/surface.png", studio / "surface.png")
     guide = (ROOT / "docs/guide.md").read_text(encoding="utf8")
     text(studio / "Guide.md", guide.replace("](../", f"]({REPO}/blob/v{VERSION}/"))
     # Launch outside the bundle to catch accidental dependencies on the working directory.

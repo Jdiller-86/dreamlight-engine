@@ -181,6 +181,9 @@ enum Command {
         /// Inspect projected material coverage and sample a mark with --probe.
         #[arg(long,conflicts_with_all=["mask","play","tracks","terrain","probes","study","grade","sediment","pools"])]
         decals: bool,
+        /// Open the surface editor and wait for its shaded node previews.
+        #[arg(long,conflicts_with_all=["mask","play","tracks","terrain","probes","study","grade","sediment","pools","decals","probe","movie"])]
+        surface: Option<String>,
         #[arg(long)]
         bare: bool,
         #[arg(long)]
@@ -401,6 +404,38 @@ enum Command {
         #[arg(long)]
         trim_to: Option<PathBuf>,
     },
+    /// Compile or bake a project-relative surface graph to reusable PBR maps.
+    Surface {
+        /// Path relative to --root, e.g. assets/surfaces/Silt.dlgraph.
+        graph: String,
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// Start a new recipe from a template. An existing graph is kept intact.
+        #[arg(long, value_enum)]
+        preset: Option<dreamlight::material::Preset>,
+        /// Edge of the square maps, in pixels.
+        #[arg(long)]
+        size: Option<u32>,
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Arrange nodes by evaluation order before saving.
+        #[arg(long)]
+        arrange: bool,
+        /// Compile and validate only.
+        #[arg(long)]
+        check: bool,
+        /// Save the generated WGSL for inspection.
+        #[arg(long)]
+        shader: Option<PathBuf>,
+        /// Export a shaded preview or any material channel.
+        #[arg(long)]
+        preview: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "lit")]
+        view: dreamlight::material::Display,
+        /// Preview just one node, leaving the saved recipe unchanged.
+        #[arg(long, requires = "preview")]
+        solo: Option<Id>,
+    },
     /// Bake GPU-ready BC7 mip chains for reachable materials. No graphics adapter required.
     Cook {
         #[arg(default_value=SAMPLE)]
@@ -619,6 +654,87 @@ fn main() -> Result<()> {
         Some(Command::Play { scene, quality, mute, smoke_frames }) => {
             desktop::launch(Some(scene), true, serde_json::from_value(quality.into())?, smoke_frames, mute)?
         }
+        Some(Command::Surface {
+            graph: key,
+            root,
+            preset,
+            size,
+            seed,
+            arrange,
+            check,
+            shader,
+            preview,
+            view,
+            solo,
+        }) => {
+            use dreamlight::material::{Baker, Document, Program};
+            let mut graph = if let Some(p) = preset {
+                ensure!(
+                    !root.join(&key).exists() || check || solo.is_some(),
+                    "Graph exists. Omit --preset to bake it or choose another name."
+                );
+                p.graph()
+            } else {
+                Document::read(&root, &key)?.graph
+            };
+            if let Some(n) = size {
+                graph.side = n;
+            }
+            if let Some(n) = seed {
+                graph.seed = n;
+            }
+            if arrange {
+                graph.arrange()?;
+            }
+            if let Some(ref path) = shader {
+                ensure!(
+                    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wgsl")),
+                    "Export a .wgsl file"
+                );
+            }
+            if let Some(ref path) = preview {
+                ensure!(
+                    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")),
+                    "Export a .png preview"
+                );
+            }
+            let program = Program::compile(&root, &key, &graph, solo)?;
+            program.validate()?;
+            println!(
+                "{}   {} nodes   {} input images   {} × {}",
+                graph.name,
+                graph.nodes.len(),
+                program.textures.len(),
+                graph.side,
+                graph.side
+            );
+            if let Some(path) = shader {
+                atomic_write(&path, program.source.as_bytes())?;
+            }
+            if !check {
+                let gpu = Gpu::headless()?;
+                let mut baker = Baker::new(&gpu)?;
+                if let Some(path) = preview {
+                    let images = baker.preview(&root, &key, &graph, solo, graph.side.min(1024))?;
+                    images.display(view, 0.72, 1.).save(&path)?;
+                    println!("Preview   {}", path.display());
+                }
+                if solo.is_none() {
+                    let start = Instant::now();
+                    let document = Document::publish(&mut baker, &root, &key, &graph)?;
+                    let result = dreamlight::assets::Maps::from_path(&root, &key)?;
+                    println!(
+                        "Baked {} in {:.3}s   {}",
+                        root.join(&key).display(),
+                        start.elapsed().as_secs_f32(),
+                        result.base
+                    );
+                    if document.bake.as_ref().is_some_and(|b| b.alpha) {
+                        println!("Alpha mask   {}", result.opacity);
+                    }
+                }
+            }
+        }
         Some(Command::Cook { scene, quality, output }) => {
             let start = Instant::now();
             let preset = serde_json::from_value(quality.into())?;
@@ -671,6 +787,7 @@ fn main() -> Result<()> {
             sediment,
             pools,
             decals,
+            surface,
             bare,
             select,
             probe,
@@ -748,8 +865,19 @@ fn main() -> Result<()> {
             if movie {
                 e.show_recording();
             }
+            if let Some(key) = surface.as_deref() {
+                e.show_surface(Some(key))?;
+            }
             let mut app = Offscreen::new(e, [width, height])?;
             app.run(frames.max(1))?;
+            if surface.is_some() {
+                let start = Instant::now();
+                while !app.studio.editor.surface_ready()? {
+                    ensure!(start.elapsed().as_secs() < 60, "Surface preview timed out");
+                    app.run(1)?;
+                }
+                app.run(3)?;
+            }
             if grade {
                 app.studio.editor.show_grading();
                 app.run(12)?;
@@ -768,12 +896,16 @@ fn main() -> Result<()> {
                 app.run(16)?;
             }
             app.save(&output)?;
-            println!(
-                "{}   {:?}   {} visible instances",
-                output.display(),
-                app.studio.editor.viewport,
-                app.studio.renderer.stats.visible
-            );
+            if let Some(key) = surface {
+                println!("{}   Surface graph   {}", output.display(), key);
+            } else {
+                println!(
+                    "{}   {:?}   {} visible instances",
+                    output.display(),
+                    app.studio.editor.viewport,
+                    app.studio.renderer.stats.visible
+                );
+            }
         }
         Some(Command::Study {
             scene,

@@ -66,6 +66,16 @@ The four material slots combine color, tangent normals, roughness, occlusion, me
 
 The [geometry shader](../shaders/geometry.wgsl) evaluates displacement and surface shading. Settled, draped and embedded geometry can follow the ground. A separate blend width carries the underlying material onto props at contact. It changes albedo, normal, roughness and occlusion while preserving picking. The **GroundBlend** diagnostic isolates this contribution. The controller collides with the physical terrain and colliders. Fine material relief and track details are visual.
 
+## From a graph to a tile
+
+[Alluvium](../projects/Stillwater/assets/surfaces/Alluvium.dlgraph) combines three input images from the rocky trail scan with two periodic noise fields. A warped cellular field cracks the dried areas. The runoff mask smooths the fissures in low spots, darkens the dirt and pulls roughness toward a water film. The mask and stone tops feed both color and height. Each use of the tile shares the same output maps.
+
+The [compiler](../src/material/compiler.rs) checks links, finds the ancestors of an output and expands subgraphs into one WGSL function. A separate parameter buffer lets an artist change numeric controls while reusing the compute pipeline. The operation set is fixed. Only engine code generates shader expressions. Studio samples 64 × 64 swatches from the active nodes during the preview dispatch. A background worker combines rapid edits while a previous preview runs.
+
+The [baker](../src/material/raster.rs) evaluates in linear light and keeps half-float intermediates. The [second pass](../shaders/surface_finish.wgsl) differences neighboring heights in metres, wrapping across tile boundaries. It tests four opposing pairs of horizons at radii of one to sixteen texels. Opposing slopes cancel on a plane. The result multiplies the supplied occlusion map. The PNGs contain sRGB color, a tangent normal, packed occlusion, roughness and metal, and a separate height map. A connected opacity input also creates an alpha map.
+
+Each graph holds up to 192 nodes. Expansion permits 512 operations, 16 distinct image inputs and 12 nested levels including the root. The baker supports powers of two from 64 to 4096 pixels. It submits large networks in strips. The generated maps live in content-addressed folders under `assets/baked.dlmaps/`. The [publisher](../src/material/files.rs) writes the graph last. A failed bake preserves the previous version. Copy or commit the graph, its inputs and its referenced map folder together. Packaging follows the active references, checks source hashes and omits obsolete bakes. Players sample the resulting maps through the same texture path as imported materials.
+
 ## Material compression
 
 The [optional CPU cooker](../src/render/texture/cache.rs) groups textures exactly as the renderer does. It hashes the input bytes for each channel, layer order, quality limit and recipe version. Color mips average in approximate linear light, leaf mips preserve alpha coverage and the extra pixels of partial blocks repeat the edge. [BC7](https://learn.microsoft.com/en-us/windows/win32/direct3d11/bc7-format) stores each 4 × 4 block in 16 bytes. The profiler reports payload size including mip levels and array layers. It excludes driver padding, frame buffers and the sky.
@@ -177,7 +187,7 @@ The input replay benchmark includes a fixed simulation step and the game HUD. It
 
 ## Research background
 
-- Johan Andersson's [Terrain Rendering in Frostbite](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/chapter5-andersson-terrain-rendering-in-frostbite.pdf#page=19) describes generating undergrowth from terrain material masks and jittered placements.
+- Johan Andersson's [Terrain Rendering in Frostbite](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/chapter5-andersson-terrain-rendering-in-frostbite.pdf#page=19) describes generating undergrowth from terrain material masks and jittered placements. The [material editor discussion](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/chapter5-andersson-terrain-rendering-in-frostbite.pdf#page=5) covers shader graphs and reusable subgraphs.
 - [Terrain in Battlefield 3](https://www.gamedevs.org/uploads/battlefield-3-terrain.pdf#page=20) shows the relationship between density, terrain data and placement. [Frostbite's procedural authoring presentation](https://gdcvault.com/play/1029086/) discusses coupled shape, material and placement layers.
 - [Brown and Hamilton's Battlefront presentation](https://media.gdcvault.com/gdc2016/Presentations/Brown_Kenneth_Hamilton_Andrew_PhotogrammetryStarWars.pdf#page=108) illustrates the blend of scans, hand work and world-space terrain projection at asset boundaries.
 - [Moving Frostbite to PBR](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/course-notes-moving-frostbite-to-pbr-v2.pdf#page=11) discusses material response, physical units and diffuse models. Studio exposes both Lambert and Burley diffuse shading for inspection.

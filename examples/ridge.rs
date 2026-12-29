@@ -11,6 +11,9 @@ fn source(name: &str) -> String {
     }
 }
 fn layer(name: &str) -> String {
+    if name == "Alluvium" {
+        return "assets/surfaces/Alluvium.dlgraph".into();
+    }
     format!("assets/materials/{name}")
 }
 fn main() -> Result<()> {
@@ -23,9 +26,9 @@ fn main() -> Result<()> {
         resolution: 512,
         amplitude: 18.,
         relief: 0.05,
-        layers: ["forest_leaves_04", "red_dirt_mud_01", "brown_mud_leaves_01", "rocky_trail_02"].map(layer),
+        layers: ["forest_leaves_04", "red_dirt_mud_01", "brown_mud_leaves_01", "Alluvium"].map(layer),
         tint: Vec3::new(0.913, 0.539, 0.327),
-        tile_size: [1.19, 1.78, 1.22, 1.54],
+        tile_size: [1.19, 1.78, 1.22, 1.42],
         detail: GroundDetail {
             geometry: true,
             rounding: 0.976,
@@ -2100,7 +2103,7 @@ fn surface_deposits(scene: &mut Scene) {
             18,
             4.05,
             [0.72, 0.25, 0.45],
-            "rocky_trail_02",
+            "Alluvium",
             [0.61, 0.45, 0.32],
             0.95,
             -1.,
@@ -2156,7 +2159,7 @@ fn surface_deposits(scene: &mut Scene) {
             1,
             1.94,
             [0.81, 0.27, 0.58],
-            "rocky_trail_02",
+            "Alluvium",
             [0.73, 0.51, 0.34],
             0.87,
             0.59,

@@ -36,7 +36,7 @@ fn relative(root: &Path, p: &Path) -> Result<String> {
     portable(&path)?;
     Ok(path)
 }
-fn portable(path: &str) -> Result<()> {
+pub(crate) fn portable(path: &str) -> Result<()> {
     ensure!(
         !path.is_empty()
             && !path.contains(['\\', ':', '\0'])
@@ -56,7 +56,7 @@ pub fn scan(root: &Path) -> Result<Vec<String>> {
             let e = entry?;
             let ty = e.file_type()?;
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') || ty.is_symlink() {
+            if name.starts_with('.') || ty.is_symlink() || (ty.is_dir() && name.ends_with(".dlmaps")) {
                 continue;
             }
             if ty.is_dir() {
@@ -67,7 +67,10 @@ pub fn scan(root: &Path) -> Result<Vec<String>> {
                 && (is_model(&name)
                     || is_image(&name)
                     || is_audio(&name)
-                    || matches!(ext(&name).as_str(), "dream" | "prefab" | "material" | "rhai" | "hdr" | "cube"))
+                    || matches!(
+                        ext(&name).as_str(),
+                        "dream" | "prefab" | "material" | "dlgraph" | "rhai" | "hdr" | "cube"
+                    ))
             {
                 out.push(relative(root, &e.path())?);
             }
@@ -281,6 +284,7 @@ pub struct Dependencies {
     pub files: BTreeSet<String>,
     pub warnings: Vec<String>,
     visited: HashSet<String>,
+    surfaces: HashSet<String>,
     models: HashMap<String, HashSet<usize>>,
 }
 impl Dependencies {
@@ -290,6 +294,7 @@ impl Dependencies {
             files: BTreeSet::new(),
             warnings: vec![],
             visited: HashSet::new(),
+            surfaces: HashSet::new(),
             models: HashMap::new(),
         };
         let key = entry.file_name().and_then(|s| s.to_str()).context("Expected scene file")?;
@@ -311,6 +316,12 @@ impl Dependencies {
     fn material(&mut self, name: &str) -> Result<()> {
         if name.is_empty() {
             return Ok(());
+        }
+        if ext(name) == "dlgraph" && self.surfaces.insert(name.to_owned()) {
+            self.file(name)?;
+            for input in crate::material::dependencies(&self.root, name)? {
+                self.file(&input)?;
+            }
         }
         let maps = Maps::from_path(&self.root, name)?;
         for p in [

@@ -30,6 +30,9 @@ impl Maps {
         if key.is_empty() {
             return Ok(Self::default());
         }
+        if crate::project::ext(key) == "dlgraph" {
+            return crate::material::maps(root, key);
+        }
         let path = resolve(root, key)?;
         if path.is_file() {
             return Ok(Self { base: key.into(), ..Default::default() });

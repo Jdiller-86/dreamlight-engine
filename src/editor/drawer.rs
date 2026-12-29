@@ -197,7 +197,7 @@ impl Editor {
                 self.assets
                     .iter()
                     .filter(|s| {
-                        if k != kind(s) {
+                        if k != kind(s) || project::ext(s) == "dlgraph" {
                             return false;
                         }
                         if self.hide_raw

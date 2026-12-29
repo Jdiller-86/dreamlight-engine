@@ -41,14 +41,17 @@ impl Studio {
         let e = &mut self.editor;
         let r = &mut self.renderer;
         let output = self.ctx.run_ui(raw, |ui| e.draw(ui, r, self.id, dt));
-        let sample =
-            (e.drawer == Drawer::Profiler && e.drawer_open || e.show_stats) && e.profile_next <= e.clock;
+        let sample = e.surfaces.is_none()
+            && (e.drawer == Drawer::Profiler && e.drawer_open || e.show_stats)
+            && e.profile_next <= e.clock;
         if sample {
             r.profile(true);
             e.profile_next = e.clock + 0.45;
         }
         let mut encoder = r.gpu.encoder();
-        if let Err(err) = e.render_scene(r, &mut encoder, output.pixels_per_point) {
+        if e.surfaces.is_none()
+            && let Err(err) = e.render_scene(r, &mut encoder, output.pixels_per_point)
+        {
             if e.quiet {
                 return Err(err);
             }

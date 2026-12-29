@@ -1,0 +1,621 @@
+{
+  "version": 1,
+  "graph": {
+    "name": "Alluvium",
+    "side": 2048,
+    "metres": 1.42,
+    "depth_mm": 20.37,
+    "occlusion": 1.02,
+    "seed": 417,
+    "parameters": [
+      0.55,
+      0.44
+    ],
+    "nodes": [
+      {
+        "id": 1,
+        "name": "Surface",
+        "position": [
+          -0.0,
+          -126.0
+        ],
+        "op": {
+          "type": "Surface"
+        },
+        "inputs": [
+          30,
+          23,
+          33,
+          0,
+          15,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "name": "Flow",
+        "position": [
+          -2470.0,
+          0.0
+        ],
+        "op": {
+          "type": "Noise",
+          "tile": [
+            5,
+            7
+          ],
+          "octaves": 7,
+          "seed": 174,
+          "persistence": 0.57,
+          "ridge": 0.0
+        },
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "name": "Floodplain",
+        "position": [
+          -2470.0,
+          -165.0
+        ],
+        "op": {
+          "type": "Noise",
+          "tile": [
+            8,
+            4
+          ],
+          "octaves": 7,
+          "seed": 921,
+          "persistence": 0.66,
+          "ridge": 0.14
+        },
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "id": 4,
+        "name": "Wash",
+        "position": [
+          -2223.0,
+          -94.5
+        ],
+        "op": {
+          "type": "Warp",
+          "amount": [
+            0.145,
+            0.127
+          ]
+        },
+        "inputs": [
+          0,
+          2,
+          3
+        ]
+      },
+      {
+        "id": 5,
+        "name": "Dried islands",
+        "position": [
+          -1976.0,
+          -82.5
+        ],
+        "op": {
+          "type": "Cells",
+          "tile": [
+            19,
+            23
+          ],
+          "seed": 975,
+          "jitter": 0.99,
+          "pattern": "Cracks"
+        },
+        "inputs": [
+          4
+        ]
+      },
+      {
+        "id": 6,
+        "name": "Plate edges",
+        "position": [
+          -1729.0,
+          -165.0
+        ],
+        "op": {
+          "type": "Levels",
+          "black": 1.0,
+          "white": 0.819,
+          "exponent": 0.64
+        },
+        "inputs": [
+          5
+        ]
+      },
+      {
+        "id": 7,
+        "name": "Runoff",
+        "position": [
+          -1729.0,
+          0.0
+        ],
+        "op": {
+          "type": "Levels",
+          "black": 0.54,
+          "white": 0.22,
+          "exponent": 1.1
+        },
+        "inputs": [
+          2
+        ]
+      },
+      {
+        "id": 8,
+        "name": "Gullies",
+        "position": [
+          -1482.0,
+          -249.0
+        ],
+        "op": {
+          "type": "Math",
+          "mode": "Maximum",
+          "factor": 0.92
+        },
+        "inputs": [
+          6,
+          7
+        ]
+      },
+      {
+        "id": 9,
+        "name": "Rock flakes",
+        "position": [
+          -1235.0,
+          84.0
+        ],
+        "op": {
+          "type": "Cells",
+          "tile": [
+            31,
+            43
+          ],
+          "seed": 719,
+          "jitter": 0.99,
+          "pattern": "Pebbles"
+        },
+        "inputs": [
+          4
+        ]
+      },
+      {
+        "id": 10,
+        "name": "Loose grit",
+        "position": [
+          -988.0,
+          -82.5
+        ],
+        "op": {
+          "type": "Levels",
+          "black": 0.41,
+          "white": 0.99,
+          "exponent": 1.07
+        },
+        "inputs": [
+          9
+        ]
+      },
+      {
+        "id": 11,
+        "name": "Pores",
+        "position": [
+          -1482.0,
+          -81.0
+        ],
+        "op": {
+          "type": "Noise",
+          "tile": [
+            232,
+            232
+          ],
+          "octaves": 4,
+          "seed": 3,
+          "persistence": 0.68,
+          "ridge": 0.19
+        },
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "id": 12,
+        "name": "Sand in cracks",
+        "position": [
+          -1235.0,
+          -84.0
+        ],
+        "op": {
+          "type": "Math",
+          "mode": "Overlay",
+          "factor": 0.71
+        },
+        "inputs": [
+          8,
+          11
+        ]
+      },
+      {
+        "id": 13,
+        "name": "Trail scan",
+        "position": [
+          -1235.0,
+          -414.0
+        ],
+        "op": {
+          "type": "Texture",
+          "path": "assets/materials/rocky_trail_02/diff.jpg",
+          "channel": "Color"
+        },
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "id": 14,
+        "name": "Scanned height",
+        "position": [
+          -1482.0,
+          84.0
+        ],
+        "op": {
+          "type": "Texture",
+          "path": "assets/materials/rocky_trail_02/height.jpg",
+          "channel": "Red"
+        },
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "id": 15,
+        "name": "Cavities",
+        "position": [
+          -247.0,
+          201.0
+        ],
+        "op": {
+          "type": "Texture",
+          "path": "assets/materials/rocky_trail_02/arm.jpg",
+          "channel": "Red"
+        },
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "id": 16,
+        "name": "Mineral relief",
+        "position": [
+          -1235.0,
+          249.0
+        ],
+        "op": {
+          "type": "Levels",
+          "black": 0.26,
+          "white": 0.71,
+          "exponent": 1.12
+        },
+        "inputs": [
+          14
+        ]
+      },
+      {
+        "id": 17,
+        "name": "Wetness",
+        "position": [
+          -741.0,
+          0.0
+        ],
+        "op": {
+          "type": "Parameter",
+          "slot": "A"
+        },
+        "inputs": []
+      },
+      {
+        "id": 18,
+        "name": "Furrow depth",
+        "position": [
+          -494.0,
+          -238.5
+        ],
+        "op": {
+          "type": "Math",
+          "mode": "Multiply",
+          "factor": 1.0
+        },
+        "inputs": [
+          7,
+          17
+        ]
+      },
+      {
+        "id": 19,
+        "name": "Dry plates",
+        "position": [
+          -988.0,
+          82.5
+        ],
+        "op": {
+          "type": "Math",
+          "mode": "Multiply",
+          "factor": 0.74
+        },
+        "inputs": [
+          16,
+          12
+        ]
+      },
+      {
+        "id": 20,
+        "name": "Raise grit",
+        "position": [
+          -741.0,
+          165.0
+        ],
+        "op": {
+          "type": "Math",
+          "mode": "Add",
+          "factor": 0.42
+        },
+        "inputs": [
+          19,
+          10
+        ]
+      },
+      {
+        "id": 21,
+        "name": "Soil breakup",
+        "position": [
+          -494.0,
+          97.5
+        ],
+        "op": {
+          "type": "Parameter",
+          "slot": "B"
+        },
+        "inputs": []
+      },
+      {
+        "id": 22,
+        "name": "Ripples",
+        "position": [
+          -494.0,
+          -70.5
+        ],
+        "op": {
+          "type": "Math",
+          "mode": "Overlay",
+          "factor": 0.51
+        },
+        "inputs": [
+          20,
+          11
+        ]
+      },
+      {
+        "id": 23,
+        "name": "Height",
+        "position": [
+          -247.0,
+          -177.0
+        ],
+        "op": {
+          "type": "Mix",
+          "strength": 1.0
+        },
+        "inputs": [
+          20,
+          22,
+          21
+        ]
+      },
+      {
+        "id": 24,
+        "name": "Soil",
+        "position": [
+          -1235.0,
+          -249.0
+        ],
+        "op": {
+          "type": "Ramp",
+          "low": [
+            0.12,
+            0.067,
+            0.025
+          ],
+          "high": [
+            0.685,
+            0.431,
+            0.205
+          ]
+        },
+        "inputs": [
+          3
+        ]
+      },
+      {
+        "id": 25,
+        "name": "Oxidation",
+        "position": [
+          -988.0,
+          -250.5
+        ],
+        "op": {
+          "type": "Math",
+          "mode": "Multiply",
+          "factor": 0.41
+        },
+        "inputs": [
+          13,
+          24
+        ]
+      },
+      {
+        "id": 26,
+        "name": "Darken edges",
+        "position": [
+          -741.0,
+          -333.0
+        ],
+        "op": {
+          "type": "Math",
+          "mode": "Multiply",
+          "factor": 0.69
+        },
+        "inputs": [
+          25,
+          12
+        ]
+      },
+      {
+        "id": 27,
+        "name": "Shale",
+        "position": [
+          -741.0,
+          -165.0
+        ],
+        "op": {
+          "type": "Ramp",
+          "low": [
+            0.098,
+            0.073,
+            0.059
+          ],
+          "high": [
+            0.32,
+            0.3,
+            0.259
+          ]
+        },
+        "inputs": [
+          3
+        ]
+      },
+      {
+        "id": 28,
+        "name": "Gravel",
+        "position": [
+          -494.0,
+          -592.5
+        ],
+        "op": {
+          "type": "Mix",
+          "strength": 0.79
+        },
+        "inputs": [
+          26,
+          27,
+          10
+        ]
+      },
+      {
+        "id": 29,
+        "name": "Silt",
+        "position": [
+          -494.0,
+          -403.5
+        ],
+        "op": {
+          "type": "Ramp",
+          "low": [
+            0.017,
+            0.009,
+            0.003
+          ],
+          "high": [
+            0.077,
+            0.041,
+            0.022
+          ]
+        },
+        "inputs": [
+          11
+        ]
+      },
+      {
+        "id": 30,
+        "name": "Washed soil",
+        "position": [
+          -247.0,
+          -366.0
+        ],
+        "op": {
+          "type": "Mix",
+          "strength": 0.75
+        },
+        "inputs": [
+          28,
+          29,
+          18
+        ]
+      },
+      {
+        "id": 31,
+        "name": "Roughness",
+        "position": [
+          -494.0,
+          262.5
+        ],
+        "op": {
+          "type": "Texture",
+          "path": "assets/materials/rocky_trail_02/arm.jpg",
+          "channel": "Green"
+        },
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "id": 32,
+        "name": "Water gloss",
+        "position": [
+          -494.0,
+          427.5
+        ],
+        "op": {
+          "type": "Value",
+          "value": 0.21
+        },
+        "inputs": []
+      },
+      {
+        "id": 33,
+        "name": "Wet film",
+        "position": [
+          -247.0,
+          12.0
+        ],
+        "op": {
+          "type": "Mix",
+          "strength": 1.0
+        },
+        "inputs": [
+          31,
+          32,
+          18
+        ]
+      }
+    ]
+  },
+  "bake": {
+    "maps": "59bdf8a22e377a9259c82c090ac4606b",
+    "signature": "ae2363fdcef5e68483a884b1b4dd24806e274a3316844eff982b0f7ef771f458",
+    "inputs": {
+      "assets/materials/rocky_trail_02/arm.jpg": "1d2b6dd0c29a381901f9d16897242d39f9e3275b3f7b8e60ae2e655cc06df853",
+      "assets/materials/rocky_trail_02/diff.jpg": "fe6bf78027d26427a393e32738239e9897807ffcc136b3212c7035e1675156da",
+      "assets/materials/rocky_trail_02/height.jpg": "540394b32c3997f990dd8d261e9c97b0694478e33474566494d0cb5109b8ede0"
+    },
+    "alpha": false
+  }
+}

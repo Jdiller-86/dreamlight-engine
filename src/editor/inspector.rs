@@ -23,6 +23,7 @@ pub(super) fn material_folders(assets: &[String]) -> Vec<String> {
         .iter()
         .filter(|s| project::is_image(s) && Path::new(s).file_stem().is_some_and(|n| n == "diff"))
         .filter_map(|p| p.rsplit_once('/').map(|(k, _)| k.to_owned()))
+        .chain(assets.iter().filter(|k| project::ext(k) == "dlgraph").cloned())
         .collect()
 }
 pub(super) fn text(ui: &mut Ui, label: &str, v: &mut String) {

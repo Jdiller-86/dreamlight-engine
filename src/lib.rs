@@ -12,6 +12,7 @@ pub mod editor;
 pub mod fracture;
 pub mod geometry;
 pub mod grade;
+pub mod material;
 pub mod navigation;
 pub mod passage;
 pub mod physics;

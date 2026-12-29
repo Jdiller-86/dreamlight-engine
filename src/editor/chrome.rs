@@ -236,6 +236,11 @@ impl Editor {
                 if item(ui, "Color curves…", "") {
                     self.show_grading();
                 }
+                if item(ui, "Surface graph…", "")
+                    && let Err(e) = self.show_surface(None)
+                {
+                    self.error(e);
+                }
                 if item(ui, "Shader editor", "") {
                     self.open_drawer(Drawer::Shaders);
                 }

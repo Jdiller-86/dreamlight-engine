@@ -75,10 +75,38 @@ To start from scratch, choose **Add → Paint rainfall** and paint over a slope.
 
 Add **Exposed ground** or **Sediment deposits** below the erosion layer. Set the two depth values in **Rules**. The mask rises from zero to full strength between these values. Any subsequent layer can use the mask for painting, ground cover or object placement. Canopy uses **Uncovered gravel** and **Silt fans** this way.
 
+## Make a surface graph
+
+Open **View → Surface graph** or double-click **Alluvium** under **Assets → Materials**. This graph drives the exposed banks, the fourth terrain material and two layers of projected grit in Canopy. The trail scan supplies color, height and packed surface properties. Procedural channels cut through the scan. The same runoff mask softens the cracks and changes the roughness of the soil.
+
+![The Alluvium graph, its input maps and the resulting material in Studio](surface.png)
+
+1. Open the **Alluvium** menu in the top bar. Use **Save as…** to make a working copy under `assets/surfaces/`. **New surface** offers Silt, Lichen, Weathered steel and an empty graph.
+2. Click **Surface** at the right edge of the canvas. Change **Wetness** and **Soil breakup** to explore the result. Select **Lit** on the right to check a flat tile, then **2×** to check its seams. Drag across the preview to rotate the light. Double-click to reset it. The preview resolution and bake resolution are independent.
+3. Click **Plate edges** and press **Space** to inspect the mask. Adjust **Black**, **White** and **Exponent**. Press **Space** again to see the complete material. **Esc** cancels a wire, exits isolation or returns to the scene. You can preview a disconnected node while working on it.
+4. Choose **Add node** or right-click clear canvas space. Drag between the output on the right of one node and an input on the left of another. You can also click the two sockets in sequence or use the **Inputs** list. Right-click an input to disconnect it. Amber carries color, green carries a value and blue carries coordinates. Scalar inputs take the luminance of a color.
+5. Drag a node to move it. Drag empty space to pan and scroll to zoom. **F** fits the graph. **Ctrl+F** finds a node by name, operation or ID and zooms in on it. The flow arrow arranges the graph. Use **Ctrl+D** to duplicate a node and **Delete** to remove it. **Ctrl+Z** and **Ctrl+Y** undo and redo graph edits.
+6. **Bake & save** or **Ctrl+S** writes the maps and recipe. **Apply** assigns the result to the chosen terrain layer, the detail texture, a decal or a selected mesh slot. **Ctrl+Enter** applies it to the selected mesh or decal. The scene assignment is a separate undo step. Save the scene once back in the viewport.
+
+**Width** measures a single tile in metres. **Relief** specifies the black to white range in millimetres used to derive normals and cavity shading. Match the target's tile size to the width to preserve the slope. A terrain layer's displacement and a decal's relief strength remain independent controls.
+
+Use **Subgraph** to pick one of six outputs from another saved graph. UV, A and B override its coordinates and parameters. Unconnected pins preserve its defaults. Multiple outputs with identical inputs share the work. Re-bake dependents after editing their sources. Check or package a game to detect out-of-date inputs.
+
+Run these commands from the project root with the CLI on your path. In a Windows Studio download, use `dreamlight-cli.exe` in place of `dreamlight` and work from the folder that contains `Canopy.dream`.
+
+```sh
+dreamlight surface assets/surfaces/Alluvium.dlgraph --check --shader Alluvium.wgsl
+dreamlight surface assets/surfaces/Alluvium.dlgraph --solo 6 --view color --preview Fissures.png
+dreamlight surface assets/surfaces/Crust.dlgraph --preset silt --size 2048 --preview Crust.png
+dreamlight snapshot Canopy.dream --surface assets/surfaces/Crust.dlgraph -o Studio.png
+```
+
+`--check` validates without a GPU. `--solo` leaves the saved material intact. A regular bake rewrites the specified graph after a successful compile. Omit `--preset` when editing an existing graph. Use `--root projects/Stillwater` on the `surface` commands from a source checkout.
+
 ## Project a material onto a surface
 
 1. **Shift-click** a patch of bare ground or an opaque object and choose **Place decal** in the sample panel. The box points into the surface. The projection follows an object when it moves. A mark on a generated instance follows its layer as a whole.
-2. In **Decal**, choose **Paint** for a new color, **Stain** to darken the existing color or **Relief** for a coating that keeps the original color. Select one image with optional alpha, or a material folder with `diff` and optional `alpha`, `normal`, `arm`, `ao` and `height` maps. The packed channels are occlusion, roughness and metallic. Use **Roughness** and **Metallic** for fixed values.
+2. In **Decal**, choose **Paint** for a new color, **Stain** to darken the existing color or **Relief** for a coating that keeps the original color. Select a baked surface graph, an image with optional alpha or a material folder with `diff` and optional `alpha`, `normal`, `arm`, `ao` and `height` maps. The packed channels are occlusion, roughness and metallic. Use **Roughness** and **Metallic** for fixed values.
 3. X and Z control the image size. Y controls the projection depth. A shallow box keeps a road marking off surfaces underneath. Tighten **Angle limit** to reject sideways surfaces. **Wear** chips the edges and interior. Positive **Settle** fills cavities first. Negative values concentrate the material on exposed edges. Higher **Draw order** values land on top.
 4. With the decal selected, **Shift-click** another spot and choose **Stamp another**. This copies the material and dimensions with another wear pattern. The sampler and regular selection still hit the supporting surface. Select an existing mark by name in the hierarchy.
 5. To distribute a decal, choose **Add component → Scatter on terrain** for a ground mark or **Scatter on parent mesh** for a mark on a static model. Change density, size, spacing, slope, seed and culling distance. **Mask** follows a biome layer. **Contour** runs the X axis along contours. **Downhill** turns it with the slope. The scatter transform moves the population. **Stamp size** sets the dimensions of each projection before random scaling.
