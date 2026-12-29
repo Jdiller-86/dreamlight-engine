@@ -444,12 +444,38 @@ fn mist(ui: &mut Ui, v: &mut Mist) {
     }
 }
 
-fn emitter(ui: &mut Ui, e: &mut Emitter) {
+pub(super) fn variations(ui: &mut Ui, clips: &mut Vec<String>, assets: &[String], label: &str, default: &str) {
+    let n = clips.len();
+    ui.horizontal(|ui| {
+        ui.label(Rich::new(format!("{n} {label}")).color(TEXT));
+        if n < 64 && icon(ui, ic::PLUS, "Add a variation", false).clicked() {
+            clips.push(default.to_owned());
+        }
+        if n > 0 && icon(ui, ic::MINUS, "Remove last variation", false).clicked() {
+            clips.pop();
+        }
+    });
+    for (j, track) in clips.iter_mut().enumerate() {
+        ui.push_id(j, |ui| {
+            file(
+                ui,
+                &format!("Take {}", j + 1),
+                track,
+                audio::SYNTH
+                    .iter()
+                    .copied()
+                    .chain(assets.iter().filter(|s| project::is_audio(s)).map(String::as_str)),
+                "",
+            )
+        });
+    }
+}
+fn emitter(ui: &mut Ui, e: &mut Emitter, assets: &[String]) {
     ui.checkbox(&mut e.enabled, "Enabled");
     let was = e.effect;
     combo(ui, "Preset", &mut e.effect, Effect::ALL);
     if e.effect != was && e.effect == Effect::Drops {
-        *e = Emitter { enabled: e.enabled, ..Emitter::drops() };
+        *e = Emitter { enabled: e.enabled, impacts: e.impacts.take(), ..Emitter::drops() };
     }
     if e.effect == Effect::Drops {
         quiet(ui, "Place this source over a pool. Drops fall vertically and send out rings at the waterline.");
@@ -466,6 +492,14 @@ fn emitter(ui: &mut Ui, e: &mut Emitter) {
         value(ui, "Max flight (s)", &mut e.life, 0.01..=8., 0.01);
         value(ui, "Gravity", &mut e.gravity, -100.0..=0., 0.02);
         value(ui, "Intensity", &mut e.strength, 0.0..=80., 0.05);
+        let mut enabled = e.impacts.is_some();
+        if ui.checkbox(&mut enabled, "Sound on water contact").changed() {
+            e.impacts = enabled.then(DropAudio::default);
+        }
+        if let Some(impact) = &mut e.impacts {
+            slider(ui, "Impact gain", &mut impact.gain, 0.0..=4.);
+            variations(ui, &mut impact.clips, assets, "water sounds", "");
+        }
         return;
     }
     rgb(ui, "Color", &mut e.color);
@@ -1271,7 +1305,7 @@ impl Editor {
             });
             component(ui,ic::CLOUD,"Mist volume",true,&mut e.mist,mist);
             component(ui, ic::SPARKLE, "Emitter", true, &mut e.emitter, |ui, b| {
-                emitter(ui, b);
+                emitter(ui, b,&self.assets);
                 if ui.button("Preview burst").clicked() {
                     r.effects.burst(b, position, 80);
                 }

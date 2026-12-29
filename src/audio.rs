@@ -23,6 +23,53 @@ impl Cue {
         Self { id: 0, position: p, sound: Sound { clip: clip.into(), gain, radius: 28., ..Default::default() } }
     }
 }
+/// Sound is tied to the water hit. Use the same seeded release as the
+/// renderer and a half-open interval so adjacent ticks never duplicate it.
+pub(crate) fn drops(
+    scene: &Scene,
+    field: Option<&crate::terrain::Field>,
+    poses: &HashMap<Id, Pose>,
+    eye: Vec3,
+    window: std::ops::Range<f32>,
+    mut play: impl FnMut(f32, Cue),
+) {
+    let Some(field) = field else { return };
+    let mut budget = 4096;
+    for e in &scene.entities {
+        let Some(emitter) = e.emitter.as_ref().filter(|m| m.enabled && m.effect == Effect::Drops) else {
+            continue;
+        };
+        let Some(pose) = poses.get(&e.id).filter(|p| p.visible && p.active) else { continue };
+        let source = crate::terrain::drops::Stream {
+            id: e.id,
+            emitter,
+            origin: pose.position(),
+            field,
+            sky: &scene.environment,
+        };
+        source.visit(window.end, eye, &mut budget, |drop| {
+            if !drop.water || !window.contains(&drop.hit) {
+                return;
+            }
+            let Some(bank) = emitter.impacts.as_ref().filter(|m| !m.clips.is_empty() && m.gain > 0.) else {
+                return;
+            };
+            let key = &bank.clips[crate::terrain::hash(drop.seed) as usize % bank.clips.len()];
+            if key.is_empty() || drop.position.distance_squared(eye) > 100. {
+                return;
+            }
+            let mut cue = Cue::effect(key, drop.position, bank.gain * drop.energy.sqrt());
+            cue.sound.radius = 10.;
+            cue.sound.bus = Bus::Ambience;
+            cue.sound.pitch = (0.0034 / drop.radius).powf(0.75).clamp(0.72, 1.22);
+            play(drop.hit, cue);
+        });
+        if budget == 0 {
+            break;
+        }
+    }
+}
+
 /// Deterministic noise, filters and short transients. No recorded samples are required.
 pub fn procedural(name: &str) -> Result<StaticSoundData> {
     ensure!(SYNTH.contains(&name), "Unknown sound {name}");
@@ -226,4 +273,48 @@ mod tests {
         let (far, _) = spatial(&cue, &cam, &Mixer::default(), false);
         assert!(near.0 > far.0 && far.0 <= -59.);
     }
+}
+
+#[test]
+fn one_spatial_cue_per_impact_at_every_sample_rate() {
+    use crate::terrain::Field;
+    let mut scene = Scene::default();
+    let mut source = Entity::new(951, "Drip", Vec3::new(0., 2., 0.));
+    source.emitter = Some(Emitter {
+        rate: 3.,
+        impacts: Some(DropAudio { clips: vec!["one".into(), "two".into()], ..Default::default() }),
+        ..Emitter::drops()
+    });
+    scene.entities.push(source);
+    scene.environment.water = true;
+    scene.environment.water_height = 0.15;
+    let field =
+        Field::load(&Terrain { size: 8., resolution: 16, ..Default::default() }, Path::new(".")).unwrap();
+    let poses = scene.poses();
+    let run = |scene: &Scene, fps: u32| {
+        let mut heard = Vec::new();
+        for t in 0..fps * 5 {
+            drops(
+                scene,
+                Some(&field),
+                &poses,
+                Vec3::Y,
+                t as f32 / fps as f32..(t + 1) as f32 / fps as f32,
+                |time, cue| {
+                    assert_eq!(cue.position.y, 0.15);
+                    assert_eq!(cue.sound.bus, Bus::Ambience);
+                    heard.push((time, cue.sound.clip, cue.position));
+                },
+            );
+        }
+        heard.sort_by(|a, b| a.0.total_cmp(&b.0));
+        heard
+    };
+    let a = run(&scene, 24);
+    assert!((14..=16).contains(&a.len()));
+    assert!(a.windows(2).all(|p| p[0].0 < p[1].0));
+    assert!(a.iter().any(|v| v.1 == "two"));
+    assert_eq!(a, run(&scene, 120));
+    scene.environment.water = false;
+    assert!(run(&scene, 120).is_empty());
 }

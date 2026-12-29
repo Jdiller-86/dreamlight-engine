@@ -136,6 +136,7 @@ fn render_mix(
     frames: u32,
     file: &Path,
     report: &Progress,
+    field: Option<&crate::terrain::Field>,
 ) -> Result<bool> {
     let scene = &mut s.clone();
     let seq = &s.sequences[settings.sequence];
@@ -155,7 +156,29 @@ fn render_mix(
         .contacts
         .iter()
         .filter_map(|m| Some((m.time, Cue { id: 0, position: m.position, sound: m.sound.clone()? })));
-    let events = entity_events.chain(spatial).collect::<Vec<_>>();
+    let mut events = entity_events.chain(spatial).collect::<Vec<_>>();
+    if field.is_some()
+        && s.entities.iter().any(|e| {
+            e.emitter.as_ref().is_some_and(|e| e.enabled && e.effect == Effect::Drops && e.impacts.is_some())
+        })
+    {
+        // Sample at a fixed cadence, independent of the movie's output FPS.
+        // Keep tails that began immediately before the selected range.
+        let mut time = (settings.start - 1.).max(0.);
+        let end = settings.start + frames as f32 / settings.fps as f32;
+        while time < end {
+            report.check()?;
+            let next = (time + 1. / 60.).min(end);
+            ensure!(next > time, "Movie time out of range");
+            seq.apply(next, &mut scene.camera, &mut scene.entities);
+            audio::drops(scene, field, &scene.poses(), scene.camera.position, time..next, |t, cue| {
+                events.push((t, cue))
+            });
+            ensure!(events.len() <= 65_536, "Too many sound events for one movie");
+            time = next;
+        }
+        *scene = s.clone();
+    }
     let path = |time| {
         seq.apply(time, &mut scene.camera, &mut scene.entities);
         let poses = scene.poses().into_iter().map(|(id, p)| (id, p.position())).collect();
@@ -243,7 +266,11 @@ fn write_mix(
         }
         active.retain(|v| v.stop > begin);
         for v in &mut active {
-            if let Some(position) = head.poses.get(&v.cue.id) {
+            // Zero denotes a one-shot at a world position. Pose zero is
+            // the scene root, not a target for those voices.
+            if v.cue.id != 0
+                && let Some(position) = head.poses.get(&v.cue.id)
+            {
                 v.cue.position = *position;
             }
             let (db, pan) = audio::spatial(&v.cue, &head.camera, mixer, false);
@@ -331,10 +358,13 @@ pub fn record(scene: &Scene, root: &Path, s: &Settings, progress: &Progress) -> 
     let wave = temp.path().join("Sound.wav");
     let log = temp.path().join("encoder.log");
     let path = temp.path().join("sequence.mp4");
-    let mix = s.audio && render_mix(scene, root, s, frames, &wave, progress)?;
+    let mut r = Renderer::new(Gpu::headless()?, root, s.size, s.quality, &scene.environment.sky)?;
+    if s.audio && scene.entities.iter().any(|e| e.emitter.as_ref().is_some_and(|m| m.impacts.is_some())) {
+        r.prepare(scene)?;
+    }
+    let mix = s.audio && render_mix(scene, root, s, frames, &wave, progress, r.resources.field.as_deref())?;
     let movie = project::ext(&s.output.to_string_lossy()) == "mp4";
     let mut enc = if movie { Some(encoder(s, &path, mix.then_some(wave.as_path()), &log)?) } else { None };
-    let mut r = Renderer::new(Gpu::headless()?, root, s.size, s.quality, &scene.environment.sky)?;
     let mut world = scene.clone();
     let seq = &scene.sequences[s.sequence];
     let mut opts = Options { quality: s.quality, ..Default::default() };
@@ -470,4 +500,40 @@ impl Encoder {
         ensure!(status.success(), "FFmpeg failed. {}", fs::read_to_string(log).unwrap_or_default());
         Ok(())
     }
+}
+
+#[test]
+fn offline_impacts_stay_at_the_hit_and_entity_sounds_follow_their_parent() -> Result<()> {
+    use glam::Vec3;
+    let folder = tempfile::tempdir()?;
+    let file = folder.path().join("pan.wav");
+    let render = |id| -> Result<[u64; 2]> {
+        let mut cue = Cue::effect("impact", Vec3::X * 30., 0.75);
+        cue.id = id;
+        let path = |_| Listener {
+            camera: Camera { position: Vec3::X * 29., yaw: 0., pitch: 0., roll: 0., ..Default::default() },
+            poses: HashMap::from([(0, Vec3::ZERO), (7, Vec3::X * 28.)]),
+        };
+        write_mix(
+            folder.path(),
+            &Settings::default(),
+            16,
+            &file,
+            &Progress::default(),
+            Soundtrack { events: vec![(0., cue)], mixer: &Mixer::default(), listener: path },
+        )?;
+        let data = fs::read(&file)?;
+        let mut totals = [0; 2];
+        for frame in data[44..].as_chunks::<4>().0 {
+            for (channel, bytes) in frame.as_chunks::<2>().0.iter().enumerate() {
+                totals[channel] += i16::from_le_bytes([bytes[0], bytes[1]]).unsigned_abs() as u64;
+            }
+        }
+        Ok(totals)
+    };
+    let shot = render(0)?;
+    let moving = render(7)?;
+    assert!(shot[1] > shot[0] * 10 && shot[1] > 1000, "{shot:?}");
+    assert!(moving[0] > moving[1] * 10 && moving[0] > 1000, "{moving:?}");
+    Ok(())
 }

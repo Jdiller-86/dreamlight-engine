@@ -44,6 +44,8 @@ The [retention solver](../src/terrain/retention.rs) estimates still water after 
 
 The CPU stores a water level and depth per sample. A level stays horizontal at a sloping bank. The renderer [merges the interiors into strips](../src/render/world/landscape.rs) while retaining the shoreline triangles. A single instanced draw tests the water against the actual displaced depth. Stones, blades and the raised rims of boot prints can break the surface. Thickness affects transmission and the viewing angle controls the reflection. A recorded foot contact emits a short wave with speed estimated from the depth. Seeking a shot reconstructs the eight most recent wet contacts from a bounded history.
 
+A [seeded drop schedule](../src/terrain/drops.rs) uses gravity, release speed and distance to the surface to time each impact. The particle pass evaluates the fall and the secondary spray analytically. The audio mixer looks up the same collision in a half-open time range and places the sound at the waterline. The solver treats a nozzle as stationary for the duration of a fall. Animated nozzles move the stream with them.
+
 Only changes to the authored terrain update the underlying basins. Rain in the atmosphere adds surface ripples. Neither the weather animation nor boot prints add or remove volume. Screen reflections are limited by what the camera can see. The surface falls back to the sky when a ray misses.
 
 ## From a scan to a surface

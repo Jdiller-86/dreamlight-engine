@@ -1,11 +1,11 @@
 //! Non-destructive tracks and per-surface footstep sounds.
 use super::{
-    inspector::{file, stem},
+    inspector::{stem, variations},
     theme::*,
     *,
 };
-use crate::{audio, terrain::pressure};
-use egui::{RichText, Ui};
+use crate::terrain::pressure;
+use egui::Ui;
 use egui_phosphor::regular as ic;
 
 pub(super) struct TrackTools {
@@ -203,31 +203,8 @@ impl Editor {
                 }
                 &mut layer.clips
             };
-            let n = clips.len();
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("{n} step sounds")).color(TEXT));
-                if n < 64 && icon(ui, ic::PLUS, "Add a variation", false).clicked() {
-                    clips.push("step".into());
-                }
-                if n > 0 && icon(ui, ic::MINUS, "Remove last variation", false).clicked() {
-                    clips.pop();
-                }
-            });
-            for (j, track) in clips.iter_mut().enumerate() {
-                ui.push_id(j, |ui| {
-                    file(
-                        ui,
-                        &format!("Take {}", j + 1),
-                        track,
-                        audio::SYNTH
-                            .iter()
-                            .copied()
-                            .chain(self.assets.iter().filter(|s| project::is_audio(s)).map(String::as_str)),
-                        "",
-                    )
-                });
-            }
-            if n == 0 {
+            variations(ui, clips, &self.assets, "step sounds", "step");
+            if clips.is_empty() {
                 quiet(
                     ui,
                     if *i == 4 {

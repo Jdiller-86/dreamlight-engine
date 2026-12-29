@@ -1161,7 +1161,16 @@ impl Editor {
                         }
                     }
                 }
-                cues.extend(seq.cues(&scene, from, if t.time < from { seq.duration } else { t.time }));
+                let end = if t.time < from { seq.duration } else { t.time };
+                cues.extend(seq.cues(&scene, from, end));
+                crate::audio::drops(
+                    &scene,
+                    r.resources.field.as_deref(),
+                    &scene.poses(),
+                    cam.position,
+                    from..end,
+                    |_, cue| cues.push(cue),
+                );
             }
             self.sequence_preview = Some((scene, cam));
         }

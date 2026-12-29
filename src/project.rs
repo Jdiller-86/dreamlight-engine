@@ -366,6 +366,13 @@ impl Dependencies {
         let ids: HashSet<_> = scene.entities.iter().map(|e| e.id).collect();
         for e in &scene.entities {
             self.file(&e.script)?;
+            if let Some(impacts) = e.emitter.as_ref().and_then(|e| e.impacts.as_ref()) {
+                for clip in &impacts.clips {
+                    if !SYNTH.contains(&clip.as_str()) {
+                        self.file(clip)?;
+                    }
+                }
+            }
             if let Some(s) = &e.sound
                 && !SYNTH.contains(&s.clip.as_str())
             {

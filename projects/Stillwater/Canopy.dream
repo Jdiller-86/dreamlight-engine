@@ -14492,6 +14492,15 @@
         "effect": "Drops",
         "enabled": true,
         "gravity": -9.8100004196167,
+        "impacts": {
+          "clips": [
+            "assets/sounds/tracks/drop_1.wav",
+            "assets/sounds/tracks/drop_2.wav",
+            "assets/sounds/tracks/drop_3.wav",
+            "assets/sounds/tracks/drop_4.wav"
+          ],
+          "gain": 0.15299999713897705
+        },
         "life": 2.0,
         "radius": 0.11900000274181366,
         "rate": 1.0299999713897705,
@@ -14530,6 +14539,15 @@
         "effect": "Drops",
         "enabled": true,
         "gravity": -9.8100004196167,
+        "impacts": {
+          "clips": [
+            "assets/sounds/tracks/drop_1.wav",
+            "assets/sounds/tracks/drop_2.wav",
+            "assets/sounds/tracks/drop_3.wav",
+            "assets/sounds/tracks/drop_4.wav"
+          ],
+          "gain": 0.15299999713897705
+        },
         "life": 2.0,
         "radius": 0.07100000232458115,
         "rate": 0.46000000834465027,
@@ -14621,7 +14639,7 @@
     "bias": 0.14000000059604645,
     "bounce": 1.7599999904632568,
     "enabled": true,
-    "file": "assets/lighting/59775e41c2af051d18e8.dlgi",
+    "file": "assets/lighting/52302bc9a47c76dacd99.dlgi",
     "grid": {
       "clamp": 5.800000190734863,
       "counts": [

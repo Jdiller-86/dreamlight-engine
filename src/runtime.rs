@@ -819,6 +819,7 @@ impl Game {
         if input.respawn {
             self.respawn();
         }
+        let start_time = self.time;
         self.time += STEP;
         self.ticks += 1;
         if self.time >= self.until_message {
@@ -868,6 +869,14 @@ impl Game {
             }
         }
         let poses = self.scene.poses();
+        crate::audio::drops(
+            &self.scene,
+            self.field.as_deref(),
+            &poses,
+            self.camera.position,
+            start_time..self.time,
+            |_, cue| self.sounds.push(cue),
+        );
         let mut outputs = vec![];
         for e in &mut self.scene.entities {
             if !poses[&e.id].active {

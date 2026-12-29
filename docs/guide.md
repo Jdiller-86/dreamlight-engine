@@ -65,6 +65,8 @@ To try a storm without changing the project, run these commands from the reposit
 
 To keep a few drops falling after a shower, place an object above a pool and add an **Emitter**. Pick the **Drops** preset. Adjust the source radius and release rate, then scrub **After rain** to follow a drop from release to impact. A fixed source repeats each fall and splash at the same times. Drops stop at the terrain or water surface. They pass through other objects, so check the space beneath a branch.
 
+Enable **Sound on water contact** to give that emitter its own set of recordings. Click **+** and choose a file for each variation. Each wet hit picks a take, scales the pitch by drop radius and uses the impact speed to set loudness. Dry land stays quiet. Use **Impact gain** for the source and the **Ambience** mixer channel for the group.
+
 ## Move soil with rainfall
 
 Press **B** and select **Trail wash** in Canopy. In **Surface**, toggle **Preview sediment**. Amber shows material that left a cell, blue shows deposits. Turn on **Bare ground** to remove scattered objects while inspecting the shape. Shift-click a patch in the viewport to read the change in millimetres.

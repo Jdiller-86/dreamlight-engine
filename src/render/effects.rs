@@ -156,7 +156,7 @@ impl Effects {
                     if m.enabled
                         && let Some(field) = field
                     {
-                        let stream = drops::Stream {
+                        let stream = crate::terrain::drops::Stream {
                             id: e.id,
                             emitter: m,
                             origin: p.position(),

@@ -887,7 +887,13 @@ record!(Breakable {
     crater: f32 = 0.,
 });
 choices!(Effect { Sparks, Fire, Smoke, Motes, Fountain, Rain, Snow, Drops });
+record!(DropAudio {
+    clips:Vec<String> = Vec::new(),
+    gain:f32=0.15,
+});
 record!(Emitter {
+    #[serde(skip_serializing_if="Option::is_none")]
+    impacts:Option<DropAudio> = None,
     effect: Effect = Effect::Sparks,
     color: Vec3 = Vec3::new(1., 0.54, 0.13),
     rate: f32 = 35.,
@@ -904,6 +910,7 @@ impl Emitter {
     pub fn drops() -> Self {
         Self {
             effect: Effect::Drops,
+            impacts: None,
             color: Vec3::new(0.71, 0.82, 0.88),
             rate: 1.38,
             radius: 0.14,
@@ -1536,6 +1543,13 @@ impl Scene {
                             .iter()
                             .all(|v| v.is_finite() && *v >= 0.),
                     "Invalid breakable settings on {}",
+                    e.name
+                );
+            }
+            if let Some(audio) = e.emitter.as_ref().and_then(|e| e.impacts.as_ref()) {
+                ensure!(
+                    audio.clips.len() <= 64 && (0.0..=4.).contains(&audio.gain),
+                    "Invalid drop audio on {}",
                     e.name
                 );
             }

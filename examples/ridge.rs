@@ -912,6 +912,7 @@ fn main() -> Result<()> {
         pollen.parent = 6;
         pollen.emitter = Some(Emitter {
             effect: Effect::Motes,
+            impacts: None,
             rate: 18.,
             color: Vec3::new(1., 0.85, 0.56),
             radius,
@@ -1958,7 +1959,15 @@ fn after_rain(scene: &mut Scene) {
         [(841, -0.72, 3.65, -5.359, 1.03, 0.119), (842, -0.78, 5.1, -5.243, 0.46, 0.071)]
     {
         let mut source = Entity::new(id, "Canopy drip", Vec3::new(x, y, z));
-        source.emitter = Some(Emitter { rate, radius, ..Emitter::drops() });
+        source.emitter = Some(Emitter {
+            rate,
+            radius,
+            impacts: Some(DropAudio {
+                gain: 0.153,
+                clips: (1..=4).map(|take| format!("assets/sounds/tracks/drop_{take}.wav")).collect(),
+            }),
+            ..Emitter::drops()
+        });
         scene.entities.push(source);
     }
     let mut pass = Track::default();
