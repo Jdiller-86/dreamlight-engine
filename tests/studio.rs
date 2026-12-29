@@ -234,7 +234,16 @@ fn probe_extract_undo_and_erase_in_a_population() -> Result<()> {
     let verify = |app: &Offscreen| {
         clearance::check(&app.studio.editor.scene, &app.studio.renderer.resources, 0, 0, 64, 0.)
     };
-    assert!(verify(&app)?.iter().any(|h| h.id == 12 && h.instance == Some(3)));
+    let hits = verify(&app)?;
+    assert!(hits.iter().any(|h| h.id == 12 && h.instance == Some(3) && h.site == Some(source.site)));
+    let mut preview = app.studio.editor.scene.clone();
+    let resources = &app.studio.renderer.resources;
+    let mut stale = hits.clone();
+    stale[0].origin.x += 100.;
+    assert!(clearance::exclude_generated(&mut preview, resources, &stale).is_err());
+    assert_eq!(preview, app.studio.editor.scene);
+    assert_eq!(clearance::exclude_generated(&mut preview, resources, &hits)?, 1);
+    assert_eq!(preview.get(12).unwrap().scatter.as_ref().unwrap().excluded, vec![source.site]);
     app.studio.editor.requested = Some(Command::Extract { keep: true });
     app.tick(vec![Event::ModifiersChanged(Modifiers::NONE)], DT)?;
     app.run(3)?;
@@ -244,7 +253,11 @@ fn probe_extract_undo_and_erase_in_a_population() -> Result<()> {
     assert_eq!(actor.mesh.as_ref().unwrap().surface.tint, source.tint);
     assert_eq!(actor.mesh.as_ref().unwrap().contact, Contact::Settle);
     assert_eq!(app.studio.renderer.pick(Vec2::splat(0.5))?, 21);
-    assert!(verify(&app)?.iter().any(|h| h.id == 21 && h.instance.is_none()));
+    let hits = verify(&app)?;
+    assert!(hits.iter().any(|h| h.id == 21 && h.instance.is_none()));
+    let mut preview = app.studio.editor.scene.clone();
+    assert_eq!(clearance::exclude_generated(&mut preview, &app.studio.renderer.resources, &hits)?, 0);
+    assert_eq!(preview, app.studio.editor.scene);
     key(&mut app, Key::Z, true)?;
     assert!(app.studio.editor.scene.get(21).is_none());
     assert_eq!(app.studio.renderer.resources.placements(12).unwrap(), points);

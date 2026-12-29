@@ -17,7 +17,7 @@ use rapier3d::{
 };
 use rayon::prelude::*;
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Obstruction {
@@ -25,6 +25,8 @@ pub struct Obstruction {
     pub id: Id,
     pub name: String,
     pub instance: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site: Option<Site>,
     pub origin: Vec3,
 }
 
@@ -156,6 +158,7 @@ pub fn check(
                         id: obj.id,
                         name: obj.name.clone(),
                         instance: index,
+                        site: index.and_then(|i| resources.placements(obj.id)?.get(i).map(|p| p.site)),
                         origin: world.w_axis.truncate(),
                     });
                 }
@@ -175,4 +178,41 @@ pub fn check(
         .collect();
     hits.sort_by(|a, b| a.time.total_cmp(&b.time).then(a.id.cmp(&b.id)));
     Ok(hits)
+}
+
+/// Remove only the colliding generated sites. Exclusion happens after
+/// acceptance and spacing, so cutting a route never replenishes the gap.
+/// Validate the whole batch before changing the first population.
+pub fn exclude_generated(scene: &mut Scene, resources: &Resources, hits: &[Obstruction]) -> Result<usize> {
+    let mut additions = BTreeMap::<Id, Vec<Site>>::new();
+    let mut unique = HashSet::new();
+    for hit in hits {
+        let (Some(i), Some(site)) = (hit.instance, hit.site) else {
+            continue;
+        };
+        let config =
+            scene.get(hit.id).and_then(|e| e.scatter.as_ref()).context("The source population was removed")?;
+        let placement = resources
+            .placements(hit.id)
+            .and_then(|p| p.get(i))
+            .context("Check clearance again after editing the population")?;
+        ensure!(
+            config.seed == site.seed
+                && placement.site == site
+                && hit.origin == placement.model.w_axis.truncate(),
+            "Placement changed. Check clearance again."
+        );
+        if unique.insert((hit.id, site)) {
+            additions.entry(hit.id).or_default().push(site);
+        }
+    }
+    let mut count = 0;
+    for (id, sites) in additions {
+        let excluded = &mut scene.get_mut(id).unwrap().scatter.as_mut().unwrap().excluded;
+        let existing: HashSet<_> = excluded.iter().copied().collect();
+        let old = excluded.len();
+        excluded.extend(sites.into_iter().filter(|site| !existing.contains(site)));
+        count += excluded.len() - old;
+    }
+    Ok(count)
 }

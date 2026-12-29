@@ -68,8 +68,8 @@ fn main() -> Result<()> {
         soil,
         environment: Environment {
             sky: "assets/sky/rocky_ridge_puresky.hdr".into(),
-            sun_azimuth: 46.5,
-            sun_altitude: 36.3,
+            sun_azimuth: 49.15,
+            sun_altitude: 35.77,
             sun_radius: 0.37,
             sun_color: Vec3::new(1., 0.859, 0.697),
             sun_strength: 34.,
@@ -168,15 +168,15 @@ fn main() -> Result<()> {
     plant(105, "redwood", -0.55, -25., 1, 1.25, 166., -4.);
     plant(106, "redwood", -1.75, -16.87, 3, 0.365, 137., -2.7);
     plant(107, "redwood", 2.26, -23.71, 0, 0.36, 195., -2.);
-    plant(108, "redwood", 10.94, -12.8, 2, 0.83, 59., 2.2);
-    plant(109, "redwood", 8.39, -17.23, 1, 0.419, 101., 3.7);
+    plant(108, "redwood", 13.89, -10.67, 2, 0.83, 59., 2.2);
+    plant(109, "redwood", 6.33, -14.83, 1, 0.501, 101., 3.7);
     plant(110, "redwood", 18.02, -15.71, 0, 0.91, 168., 1.);
     plant(111, "redwood", 8.76, -7.24, 3, 0.49, 216., 3.);
     plant(112, "redwood", -5.2, 4.5, 2, 0.71, 113., 2.);
     plant(113, "redwood", 8.5, 6., 1, 1.26, 34., -2.);
     plant(130, "snag", -3.4, -15.3, 1, 1.45, 74., -7.);
-    plant(131, "snag", 5.63, -13.37, 0, 0.79, 139., 4.6);
-    plant(132, "snag", 5.72, -9.99, 3, 0.91, 95., 2.2);
+    plant(131, "snag", 6.18, -14.52, 0, 0.79, 139., 4.6);
+    plant(132, "snag", 6.82, -9.33, 3, 0.91, 95., 2.2);
     plant(133, "snag", 7.7, -10.27, 1, 0.83, 102., -2.);
     plant(134, "snag", 5.5, -6.7, 0, 0.71, 238., 2.3);
     plant(135, "snag", -2.586, -2.435, 1, 0.91, 254., -10.2);
@@ -668,6 +668,123 @@ fn main() -> Result<()> {
         };
         scene.entities.push(e);
     }
+    // Cool understory occupies the low ground. Tall trees give the
+    // overhead route space. Smaller conifers can grow below the cabin.
+    for (id, template, name, x, z, radius, spacing, density, scale, ceiling, mask, bias, tint, clumping) in [
+        (
+            710,
+            11,
+            "Ravine canopy",
+            42.,
+            -27.,
+            25.5,
+            2.25,
+            0.106,
+            [0.37, 0.935],
+            500.,
+            16,
+            0.225,
+            [0.6, 0.66, 0.376],
+            0.32,
+        ),
+        (
+            711,
+            11,
+            "Fir regrowth",
+            30.,
+            -23.,
+            22.,
+            1.36,
+            0.24,
+            [0.1, 0.248],
+            -3.11,
+            15,
+            0.22,
+            [0.707, 0.82, 0.427],
+            0.28,
+        ),
+        (
+            712,
+            21,
+            "Hillside scrub",
+            29.5,
+            -22.,
+            21.,
+            0.99,
+            0.31,
+            [0.78, 1.83],
+            0.12,
+            15,
+            0.072,
+            [0.66, 0.92, 0.43],
+            0.46,
+        ),
+        (
+            713,
+            11,
+            "East grove",
+            53.,
+            -24.,
+            19.,
+            2.91,
+            0.057,
+            [0.444, 1.02],
+            500.,
+            0,
+            0.074,
+            [0.646, 0.791, 0.438],
+            0.28,
+        ),
+        (
+            714,
+            21,
+            "Young alder",
+            22.,
+            -21.,
+            16.2,
+            0.92,
+            0.44,
+            [0.7, 1.46],
+            0.63,
+            15,
+            0.093,
+            [0.541, 0.79, 0.428],
+            0.54,
+        ),
+    ] {
+        let mut e = scene.get(template).unwrap().clone();
+        e.id = id;
+        e.name = name.into();
+        e.transform.position = Vec3::new(x, 0., z);
+        let mesh = e.mesh.as_mut().unwrap();
+        if matches!(id, 710 | 711) {
+            mesh.source = source("conifer");
+        }
+        mesh.surface.tint = Vec3::from(tint);
+        mesh.lod_bias = bias;
+        mesh.full_detail = 0.;
+        mesh.cast_shadows = id != 713;
+        let s = e.scatter.as_mut().unwrap();
+        *s = Scatter {
+            seed: id * 137 + 513,
+            density,
+            count: 270,
+            inner: 0.,
+            radius,
+            spacing,
+            scale: Vec2::from(scale),
+            elevation: Vec2::new(-500., ceiling),
+            distance: 93.,
+            clumping,
+            biome: mask,
+            offset: -0.085,
+            slope: 73.,
+            align: 0.07,
+            avoid_path: 0.,
+            ..s.clone()
+        };
+        scene.entities.push(e);
+    }
     // Collision proxies follow the trunks, not the broad foliage bounds.
     for e in &mut scene.entities {
         let Some(mesh) = &e.mesh else { continue };
@@ -682,6 +799,7 @@ fn main() -> Result<()> {
                 }
             }
             "snag" => 0.145,
+            "conifer" => 0.48,
             k if k.contains("noble_fir") => 0.18,
             k if k.contains("hazel_tree") => 0.091,
             _ => continue,
@@ -1121,6 +1239,36 @@ fn main() -> Result<()> {
             noise: 0.47,
             seed: 330,
             threshold: 0.46,
+            ..Default::default()
+        },
+        Biome {
+            id: 15,
+            name: "Ravine floor".into(),
+            domain: Domain::Trail,
+            outside: true,
+            band: Vec2::new(0., 3.9),
+            feather: 1.4,
+            elevation: Vec2::new(-500., 1.9),
+            falloff: 3.1,
+            material: Some(2),
+            coverage: 0.69,
+            tint: Vec3::new(0.401, 0.618, 0.323),
+            wavelength: 3.8,
+            seed: 192,
+            ..Default::default()
+        },
+        Biome {
+            id: 16,
+            name: "Sheltered grove".into(),
+            domain: Domain::Terrain,
+            elevation: Vec2::new(-500., 0.5),
+            falloff: 2.,
+            wavelength: 5.,
+            input: 10,
+            combine: Combine::Subtract,
+            noise: 0.38,
+            threshold: 0.41,
+            seed: 192,
             ..Default::default()
         },
     ];

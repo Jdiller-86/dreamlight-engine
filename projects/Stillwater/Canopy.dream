@@ -732,9 +732,9 @@
       "parent": 1,
       "transform": {
         "position": [
-          10.9399995803833,
-          -3.0220067501068115,
-          -12.800000190734863
+          13.890000343322754,
+          -3.2773358821868896,
+          -10.670000076293945
         ],
         "rotation": [
           0.0,
@@ -811,9 +811,9 @@
       "parent": 1,
       "transform": {
         "position": [
-          8.390000343322754,
-          -0.03009791672229767,
-          -17.229999542236328
+          6.329999923706055,
+          1.4649901390075684,
+          -14.829999923706055
         ],
         "rotation": [
           0.0,
@@ -821,9 +821,9 @@
           3.700000047683716
         ],
         "scale": [
-          0.4189999997615814,
-          0.4189999997615814,
-          0.4189999997615814
+          0.5009999871253967,
+          0.5009999871253967,
+          0.5009999871253967
         ]
       }
     },
@@ -1285,9 +1285,9 @@
       "parent": 1,
       "transform": {
         "position": [
-          5.630000114440918,
-          1.3464157581329346,
-          -13.369999885559082
+          6.179999828338623,
+          1.5355393886566162,
+          -14.520000457763672
         ],
         "rotation": [
           0.0,
@@ -1364,9 +1364,9 @@
       "parent": 1,
       "transform": {
         "position": [
-          5.71999979019165,
-          -0.39433297514915466,
-          -9.989999771118164
+          6.820000171661377,
+          -1.301666498184204,
+          -9.329999923706055
         ],
         "rotation": [
           0.0,
@@ -8460,6 +8460,498 @@
         "ccd": false,
         "density": 1.0,
         "extents": [
+          0.47999998927116394,
+          5.099999904632568,
+          0.47999998927116394
+        ],
+        "friction": 0.6499999761581421,
+        "motion": "Static",
+        "offset": [
+          0.0,
+          4.619999885559082,
+          0.0
+        ],
+        "sensor": false,
+        "shape": "Capsule",
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "id": 710,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 0.22499999403953552,
+        "material": "",
+        "part": -1,
+        "source": "conifer",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.6000000238418579,
+            0.6600000262260437,
+            0.37599998712539673
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Ravine canopy",
+      "parent": 1,
+      "scatter": {
+        "align": 0.07000000029802322,
+        "avoid_path": 0.0,
+        "biome": 16,
+        "clumping": 0.3199999928474426,
+        "contact": "Rigid",
+        "count": 270,
+        "density": 0.10599999874830246,
+        "distance": 93.0,
+        "elevation": [
+          -500.0,
+          500.0
+        ],
+        "ground_tint": 0.0,
+        "growth": 0.0,
+        "influence": 1.0,
+        "inner": 0.0,
+        "invert": false,
+        "offset": -0.08500000089406967,
+        "radius": 25.5,
+        "scale": [
+          0.3700000047683716,
+          0.9350000023841858
+        ],
+        "seed": 97783,
+        "slope": 73.0,
+        "spacing": 2.25,
+        "tint_variance": 0.1899999976158142,
+        "variants": 3
+      },
+      "transform": {
+        "position": [
+          42.0,
+          0.0,
+          -27.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "body": {
+        "bounce": 0.15000000596046448,
+        "ccd": false,
+        "density": 1.0,
+        "extents": [
+          0.47999998927116394,
+          5.099999904632568,
+          0.47999998927116394
+        ],
+        "friction": 0.6499999761581421,
+        "motion": "Static",
+        "offset": [
+          0.0,
+          4.619999885559082,
+          0.0
+        ],
+        "sensor": false,
+        "shape": "Capsule",
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "id": 711,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 0.2199999988079071,
+        "material": "",
+        "part": -1,
+        "source": "conifer",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.7070000171661377,
+            0.8199999928474426,
+            0.4269999861717224
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Fir regrowth",
+      "parent": 1,
+      "scatter": {
+        "align": 0.07000000029802322,
+        "avoid_path": 0.0,
+        "biome": 15,
+        "clumping": 0.2800000011920929,
+        "contact": "Rigid",
+        "count": 270,
+        "density": 0.23999999463558197,
+        "distance": 93.0,
+        "elevation": [
+          -500.0,
+          -3.109999895095825
+        ],
+        "ground_tint": 0.0,
+        "growth": 0.0,
+        "influence": 1.0,
+        "inner": 0.0,
+        "invert": false,
+        "offset": -0.08500000089406967,
+        "radius": 22.0,
+        "scale": [
+          0.10000000149011612,
+          0.24799999594688416
+        ],
+        "seed": 97920,
+        "slope": 73.0,
+        "spacing": 1.3600000143051147,
+        "tint_variance": 0.1899999976158142,
+        "variants": 3
+      },
+      "transform": {
+        "position": [
+          30.0,
+          0.0,
+          -23.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 712,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 0.07199999690055847,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/shrub_02/shrub_02.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.6600000262260437,
+            0.9200000166893005,
+            0.4300000071525574
+          ],
+          "transmission": 0.6700000166893005,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.33000001311302185
+        }
+      },
+      "name": "Hillside scrub",
+      "parent": 3,
+      "scatter": {
+        "align": 0.07000000029802322,
+        "avoid_path": 0.0,
+        "biome": 15,
+        "clumping": 0.46000000834465027,
+        "contact": "Rigid",
+        "count": 270,
+        "density": 0.3100000023841858,
+        "distance": 93.0,
+        "elevation": [
+          -500.0,
+          0.11999999731779099
+        ],
+        "ground_tint": 0.0,
+        "growth": 0.0,
+        "influence": 1.0,
+        "inner": 0.0,
+        "invert": false,
+        "offset": -0.08500000089406967,
+        "radius": 21.0,
+        "scale": [
+          0.7799999713897705,
+          1.8300000429153442
+        ],
+        "seed": 98057,
+        "slope": 73.0,
+        "spacing": 0.9900000095367432,
+        "tint_variance": 0.1899999976158142,
+        "variants": 4
+      },
+      "transform": {
+        "position": [
+          29.5,
+          0.0,
+          -22.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "body": {
+        "bounce": 0.15000000596046448,
+        "ccd": false,
+        "density": 1.0,
+        "extents": [
+          0.18000000715255737,
+          5.099999904632568,
+          0.18000000715255737
+        ],
+        "friction": 0.6499999761581421,
+        "motion": "Static",
+        "offset": [
+          0.0,
+          4.920000076293945,
+          0.0
+        ],
+        "sensor": false,
+        "shape": "Capsule",
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "id": 713,
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 0.07400000095367432,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/noble_fir/noble_fir.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.6460000276565552,
+            0.7910000085830688,
+            0.43799999356269836
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "East grove",
+      "parent": 1,
+      "scatter": {
+        "align": 0.07000000029802322,
+        "avoid_path": 0.0,
+        "biome": 0,
+        "clumping": 0.2800000011920929,
+        "contact": "Rigid",
+        "count": 270,
+        "density": 0.05700000002980232,
+        "distance": 93.0,
+        "elevation": [
+          -500.0,
+          500.0
+        ],
+        "ground_tint": 0.0,
+        "growth": 0.0,
+        "influence": 1.0,
+        "inner": 0.0,
+        "invert": false,
+        "offset": -0.08500000089406967,
+        "radius": 19.0,
+        "scale": [
+          0.4440000057220459,
+          1.0199999809265137
+        ],
+        "seed": 98194,
+        "slope": 73.0,
+        "spacing": 2.9100000858306885,
+        "tint_variance": 0.1899999976158142,
+        "variants": 3
+      },
+      "transform": {
+        "position": [
+          53.0,
+          0.0,
+          -24.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 714,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 0.09300000220537186,
+        "material": "",
+        "part": -1,
+        "source": "assets/models/shrub_02/shrub_02.gltf",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.5410000085830688,
+            0.7900000214576721,
+            0.42800000309944153
+          ],
+          "transmission": 0.6700000166893005,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.33000001311302185
+        }
+      },
+      "name": "Young alder",
+      "parent": 3,
+      "scatter": {
+        "align": 0.07000000029802322,
+        "avoid_path": 0.0,
+        "biome": 15,
+        "clumping": 0.5400000214576721,
+        "contact": "Rigid",
+        "count": 270,
+        "density": 0.4399999976158142,
+        "distance": 93.0,
+        "elevation": [
+          -500.0,
+          0.6299999952316284
+        ],
+        "ground_tint": 0.0,
+        "growth": 0.0,
+        "influence": 1.0,
+        "inner": 0.0,
+        "invert": false,
+        "offset": -0.08500000089406967,
+        "radius": 16.200000762939453,
+        "scale": [
+          0.699999988079071,
+          1.4600000381469727
+        ],
+        "seed": 98331,
+        "slope": 73.0,
+        "spacing": 0.9200000166893005,
+        "tint_variance": 0.1899999976158142,
+        "variants": 4
+      },
+      "transform": {
+        "position": [
+          22.0,
+          0.0,
+          -21.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "body": {
+        "bounce": 0.15000000596046448,
+        "ccd": false,
+        "density": 1.0,
+        "extents": [
           0.1599999964237213,
           2.6600000858306885,
           0.6100000143051147
@@ -12134,8 +12626,8 @@
     "sky_light": 0.4480000138282776,
     "sky_rotation": 0.0,
     "snow": 0.0,
-    "sun_altitude": 36.29999923706055,
-    "sun_azimuth": 46.5,
+    "sun_altitude": 35.77000045776367,
+    "sun_azimuth": 49.150001525878906,
     "sun_color": [
       1.0,
       0.859000027179718,
@@ -12159,7 +12651,7 @@
     "bias": 0.14000000059604645,
     "bounce": 1.6050000190734863,
     "enabled": true,
-    "file": "assets/lighting/eff480a6b2cfdca694b0.dlgi",
+    "file": "assets/lighting/e5e6e6b18f95ad21d403.dlgi",
     "grid": {
       "clamp": 5.800000190734863,
       "counts": [
@@ -17279,6 +17771,102 @@
         "transition": 5.0,
         "warp": 0.2540000081062317,
         "wavelength": 1.059999942779541,
+        "wetness": 0.0
+      },
+      {
+        "anchor": 0,
+        "band": [
+          0.0,
+          3.9000000953674316
+        ],
+        "clear": 0.0,
+        "combine": "Multiply",
+        "contrast": 0.18000000715255737,
+        "coverage": 0.6899999976158142,
+        "curvature": 0.0,
+        "domain": "Trail",
+        "elevation": [
+          -500.0,
+          1.899999976158142
+        ],
+        "enabled": true,
+        "falloff": 3.0999999046325684,
+        "feather": 1.399999976158142,
+        "height": 0.0,
+        "id": 15,
+        "input": 0,
+        "material": 2,
+        "material_filter": null,
+        "name": "Ravine floor",
+        "noise": 0.0,
+        "opacity": 1.0,
+        "outside": true,
+        "paint": [],
+        "points": [],
+        "relief": "Offset",
+        "seed": 192,
+        "slope": [
+          0.0,
+          90.0
+        ],
+        "span": 1.399999976158142,
+        "threshold": 0.4699999988079071,
+        "tint": [
+          0.4009999930858612,
+          0.6179999709129333,
+          0.3230000138282776
+        ],
+        "transition": 5.0,
+        "warp": 0.0,
+        "wavelength": 3.799999952316284,
+        "wetness": 0.0
+      },
+      {
+        "anchor": 0,
+        "band": [
+          0.0,
+          2.0
+        ],
+        "clear": 0.0,
+        "combine": "Subtract",
+        "contrast": 0.18000000715255737,
+        "coverage": 1.0,
+        "curvature": 0.0,
+        "domain": "Terrain",
+        "elevation": [
+          -500.0,
+          0.5
+        ],
+        "enabled": true,
+        "falloff": 2.0,
+        "feather": 0.6499999761581421,
+        "height": 0.0,
+        "id": 16,
+        "input": 10,
+        "material": null,
+        "material_filter": null,
+        "name": "Sheltered grove",
+        "noise": 0.3799999952316284,
+        "opacity": 1.0,
+        "outside": false,
+        "paint": [],
+        "points": [],
+        "relief": "Offset",
+        "seed": 192,
+        "slope": [
+          0.0,
+          90.0
+        ],
+        "span": 1.399999976158142,
+        "threshold": 0.4099999964237213,
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "transition": 5.0,
+        "warp": 0.0,
+        "wavelength": 5.0,
         "wetness": 0.0
       }
     ],

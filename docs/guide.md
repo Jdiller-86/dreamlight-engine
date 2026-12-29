@@ -87,6 +87,18 @@ The following commands run in the extracted Studio folder. In a source checkout 
 .\dreamlight-cli.exe record --sequence 1 --fps 24 -o departure-frames
 ```
 
+### Clear a path through generated foliage
+
+Select the camera or moving object in **Sequencer** and choose **Clearance**. The contacts menu jumps to the first sampled intersection with each mesh. **Exclude generated instances** records exceptions for the colliding sites. Neighboring plants keep their locations. Hand-placed objects stay editable and appear on the next check if they still block the track. Use Ctrl+Z to restore the whole group.
+
+For a denser check, run the CLI from the Studio folder. This example saves a new scene beside the original and checks it again. Choose an unused destination name.
+
+```powershell
+.\dreamlight-cli.exe clearance projects/Stillwater/Canopy.dream --sequence 1 --track 0 --samples 241 --padding 0.025 --trim-to projects/Stillwater/Cleared.dream
+```
+
+The check samples track poses against static triangle geometry. It can miss contacts between samples, wind motion and moving obstacles. Review the animation and replay gameplay after editing.
+
 ## Check and share a game
 
 In **Profiler → Objects**, select an expensive row to find its settings. The shadow columns show work on the current frame. A reused shadow map costs zero submissions that frame. Frame timing includes GPU counters on devices that expose timestamps.

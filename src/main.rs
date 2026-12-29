@@ -245,6 +245,9 @@ enum Command {
         padding: f32,
         #[arg(long)]
         fail_on_contact: bool,
+        /// Save a new sibling scene excluding only obstructing scatter, then recheck it.
+        #[arg(long)]
+        trim_to: Option<PathBuf>,
     },
     /// Check a scene document and its references.
     Check {
@@ -601,9 +604,9 @@ fn main() -> Result<()> {
                 world.save(&path)?;
             }
         }
-        Some(Command::Clearance { scene, sequence, track, samples, padding, fail_on_contact }) => {
+        Some(Command::Clearance { scene, sequence, track, samples, padding, fail_on_contact, trim_to }) => {
             let path = bundled(&scene);
-            let world = Scene::load(&path)?;
+            let mut world = Scene::load(&path)?;
             let mut renderer = Renderer::new(
                 Gpu::headless()?,
                 root_of(&path),
@@ -612,8 +615,28 @@ fn main() -> Result<()> {
                 &world.environment.sky,
             )?;
             renderer.prepare(&world)?;
-            let hits =
+            let mut hits =
                 dreamlight::clearance::check(&world, &renderer.resources, sequence, track, samples, padding)?;
+            if let Some(dest) = trim_to {
+                ensure!(
+                    dest.extension().is_some_and(|s| s.eq_ignore_ascii_case("dream"))
+                        && root_of(&dest).canonicalize()? == root_of(&path).canonicalize()?
+                        && !dest.try_exists()?,
+                    "Choose an unused .dream filename beside the source scene"
+                );
+                let removed = dreamlight::clearance::exclude_generated(&mut world, &renderer.resources, &hits)?;
+                renderer.prepare(&world)?;
+                hits = dreamlight::clearance::check(
+                    &world,
+                    &renderer.resources,
+                    sequence,
+                    track,
+                    samples,
+                    padding,
+                )?;
+                world.save(&dest)?;
+                eprintln!("Saved {} with {removed} generated instances excluded", dest.display());
+            }
             println!("{}", serde_json::to_string_pretty(&hits)?);
             ensure!(!fail_on_contact || hits.is_empty(), "Found {} obstructions", hits.len());
         }

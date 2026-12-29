@@ -324,6 +324,7 @@ impl Editor {
     }
     fn sequence(&mut self, ui: &mut Ui, r: &Renderer) {
         let mut audit = false;
+        let mut trim = false;
         let seqs = &mut self.scene.sequences;
         let t = &mut self.sequencer;
         let mut delete = false;
@@ -556,6 +557,16 @@ impl Editor {
                     ui.colored_label(MINT, "Clear");
                 } else {
                     ui.menu_button(format!("{} contacts", hits.len()), |ui| {
+                        let generated=hits.iter().filter(|h|h.site.is_some()).count();
+                        if generated>0 {
+                            if ui.button(format!("Exclude {generated} generated instances"))
+                                .on_hover_text("Remove only these sites from scatter. Undo restores them together. Authored objects stay in place.")
+                                .clicked() {
+                                trim=true;
+                                ui.close();
+                            }
+                            ui.separator();
+                        }
                         for hit in hits.iter().take(80) {
                             if ui.button(format!("{:.2} s    {}", hit.time, hit.name)).clicked() {
                                 t.time = hit.time;
@@ -734,7 +745,13 @@ impl Editor {
                 }
             }
         });
-        if audit {
+        if trim && let Some((_, _, hits)) = t.check.take() {
+            match crate::clearance::exclude_generated(&mut self.scene, &r.resources, &hits) {
+                Ok(n) => self
+                    .log(format!("Excluded {n} generated instances. Run Clearance to see remaining contacts.")),
+                Err(e) => self.error(e),
+            }
+        } else if audit {
             match crate::clearance::check(&self.scene, &r.resources, t.index, t.track, 120, 0.02) {
                 Ok(hits) => t.check = Some((t.index, t.track, hits)),
                 Err(e) => self.error(e),
