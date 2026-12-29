@@ -32,7 +32,8 @@ pub struct Instance {
     model: [[f32; 4]; 4],
     previous: [[f32; 4]; 4],
     base: [f32; 4],
-    emission: [f32; 4],
+    emission: [f32; 3],
+    transmission: u32,
     surface: [f32; 4],
     detail: [f32; 4],
     pub(super) flags: [u32; 4],
@@ -1126,7 +1127,14 @@ impl Instance {
             Coverage::Blend => -1.,
             Coverage::Glass => -2.,
         };
-        let trans = s.transmission.max(mat.transmission);
+        // A shared word carries the RGB filter, the material type flag
+        // and seven-bit transmission weight. The instance stride is unchanged.
+        let transmission = if let Some(t) = s.thin.as_ref().or(mat.thin.as_ref()) {
+            let [r, g, b] = t.filter.to_array().map(|x| (x.clamp(0., 1.).sqrt() * 255.).round() as u32);
+            r | (g << 8) | (b << 16) | (((t.amount.clamp(0., 1.) * 127.).round() as u32) << 24) | 0x8000_0000
+        } else {
+            ((s.transmission.max(mat.transmission).clamp(0., 1.) * 127.).round() as u32) << 24
+        };
         let wind = s.wind.max(mat.wind);
         let mut base = if mapped { Vec4::ONE } else { mat.base };
         if cutoff < 0. {
@@ -1163,7 +1171,8 @@ impl Instance {
             | (seam << 25);
         Self {
             base: (base * s.tint.extend(1.)).into(),
-            emission: (mat.emission + s.emission).extend(trans).into(),
+            emission: (mat.emission + s.emission).into(),
+            transmission,
             surface: [rough, metal, s.normal * mat.normal, cutoff],
             detail: [s.uv_scale.x, s.uv_scale.y, wind, 0.],
             flags: [id, 0, skin, flags],

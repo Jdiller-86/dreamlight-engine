@@ -588,7 +588,7 @@ impl Pipelines {
             "Frame",
             &[Uniform, Storage, Storage, Storage, Storage, Storage, Storage, Array, Storage],
         );
-        let material = layout(gpu, "Material", &[Array, Array, Array, Array, Sampler]);
+        let material = layout(gpu, "Material", &[Array, Array, Array, Array, Sampler, Array]);
         let screen = layout(
             gpu,
             "Geometry and sky",

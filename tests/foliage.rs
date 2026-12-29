@@ -240,3 +240,135 @@ mod conifers {
         assert!(tree.validate().is_err());
     }
 }
+
+fn sheet(dir: &Path) -> Result<(Value, dreamlight::scene::Scene)> {
+    use dreamlight::scene::*;
+    use glam::Vec3;
+    let mut model = card(dir, [0, 2, 3])?;
+    let ext = "KHR_materials_diffuse_transmission";
+    model["extensionsUsed"] = json!([ext]);
+    model["extensionsRequired"] = json!([ext]);
+    // The color alpha is deliberately zero. Only the separate scalar
+    // texture's alpha is allowed to influence the amount.
+    for (name, color) in [("amount", [180, 212, 17, 128]), ("back", [255, 140, 92, 0])] {
+        image::RgbaImage::from_pixel(80, 80, image::Rgba(color)).save(dir.join(format!("{name}.png")))?;
+    }
+    model["images"] = json!([{"uri":"back.png"},{"uri":"amount.png"}]);
+    model["textures"] = json!([{"source":0},{"source":1}]);
+    model["materials"] = json!([{
+        "name":"Leaf","doubleSided":true,
+        "pbrMetallicRoughness":{"metallicFactor":0.0,"baseColorFactor":[0.01,0.01,0.85,1.0]},
+        "extensions":{(ext):{"diffuseTransmissionFactor":0.8,"diffuseTransmissionColorFactor":[1.0,0.5,0.0],
+              "diffuseTransmissionTexture":{"index":1,"texCoord":1},"diffuseTransmissionColorTexture":{"index":0,"texCoord":1}}}
+    }]);
+    fs::write(dir.join("sheet.gltf"), serde_json::to_vec(&model)?)?;
+    let mut scene = Scene::default();
+    scene.environment.sun_azimuth = 15.;
+    scene.environment.sun_altitude = 12.;
+    scene.environment.sky_light = 0.02;
+    scene.entities.push(Entity::new(11, "Thin sheet", Vec3::ZERO).with_mesh("sheet.gltf"));
+    scene.camera.position = Vec3::new(0.5, 0.5, 0.92);
+    scene.camera.aim(Vec3::new(0.5, 0.5, 0.));
+    scene.save(&dir.join("Sheet.dream"))?;
+    Ok((model, scene))
+}
+
+#[test]
+fn required_thin_material_cooks_and_packs_both_textures() -> Result<()> {
+    use dreamlight::{project, render, scene::*};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let (mut model, mut scene) = sheet(root)?;
+    let entry = root.join("Sheet.dream");
+    let package = root.join("Sheet.dlpak");
+    let blocks = render::cook(&entry, Quality::High)?;
+    assert_eq!(blocks.written, 1);
+    project::pack_with_cache(&entry, &package, &blocks)?;
+    let mount = project::unpack(&package)?;
+    let dir = project::root_of(&mount.path);
+    let data = assets::load(dir, "sheet.gltf")?;
+    let mat = &data.parts[0].material;
+    assert_eq!(mat.thin.as_ref().unwrap().amount, 0.8);
+    assert_eq!(mat.maps.translucency, "back.png");
+    assert_eq!(mat.maps.transmission_mask, "amount.png");
+    assert!(dir.join("amount.png").is_file() && dir.join("back.png").is_file());
+    assert_eq!(render::cook(&mount.path, Quality::High)?.written, 0);
+    image::RgbaImage::from_pixel(80, 80, image::Rgba([0, 0, 0, 142])).save(root.join("amount.png"))?;
+    assert_eq!(render::cook(&entry, Quality::High)?.written, 1);
+    let mut invalid = ThinLayer::default();
+    invalid.filter.x = 1.03;
+    scene.entities[0].mesh.as_mut().unwrap().surface.thin = Some(invalid);
+    assert!(scene.validate().is_err());
+    for (key, bad) in [
+        ("diffuseTransmissionTexture", json!({"index":1,"texCoord":0})),
+        ("diffuseTransmissionTexture", json!({"index":2,"texCoord":1})),
+        ("diffuseTransmissionColorFactor", json!([0.1, 1.1, 0.5])),
+        ("diffuseTransmissionFactor", json!(-0.1)),
+    ] {
+        let field = &mut model["materials"][0]["extensions"]["KHR_materials_diffuse_transmission"][key];
+        let before = std::mem::replace(field, bad);
+        fs::write(root.join("sheet.gltf"), serde_json::to_vec(&model)?)?;
+        assert!(assets::load(root, "sheet.gltf").is_err());
+        model["materials"][0]["extensions"]["KHR_materials_diffuse_transmission"][key] = before;
+    }
+    model["extensionsRequired"] = json!(["unknown_compression"]);
+    fs::write(root.join("sheet.gltf"), serde_json::to_vec(&model)?)?;
+    assert!(assets::load(root, "sheet.gltf").is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn backlight_color_and_weight_are_independent_of_coverage_and_orientation() -> Result<()> {
+    use dreamlight::{
+        editor::{Editor, studio::Offscreen},
+        scene::*,
+    };
+    use glam::{Vec2, Vec3};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let (_, scene) = sheet(root)?;
+    let mut app = Offscreen::new(Editor::new(root.join("Sheet.dream"), scene, false), [1152, 704])?;
+    app.run(3)?;
+    let center = Vec2::splat(0.5);
+    let hit = app.studio.renderer.inspect(center)?;
+    assert_eq!(hit.id, 11);
+    assert!((hit.transmission - 0.4).abs() < 0.01);
+    assert!(hit.transmission_color.unwrap().abs_diff_eq(Vec3::new(1., 0.1311, 0.), 0.006));
+    assert_eq!(hit.emission, Vec3::ZERO);
+    assert!(hit.radiance.x > 2. * hit.radiance.y && hit.radiance.x > 0.2, "{:?}", hit.radiance);
+    // Keep the sun above the horizon and align the camera to it.
+    let to_sun = app.studio.editor.scene.environment.to_sun();
+    let p = Vec3::new(0.5, 0.5, 0.);
+    app.studio.editor.camera.position = p - to_sun * 0.92;
+    app.studio.editor.camera.aim(p);
+    app.run(2)?;
+    let aligned = app.studio.renderer.inspect(center)?;
+    assert!(aligned.radiance.x > hit.radiance.x * 0.9, "{:?}", aligned.radiance);
+    let cam = &mut app.studio.editor.camera;
+    cam.position = Vec3::new(0.5, 0.5, -0.92);
+    cam.aim(Vec3::new(0.5, 0.5, 0.));
+    app.run(3)?;
+    let front = app.studio.renderer.inspect(center)?;
+    assert_eq!(front.id, hit.id);
+    assert!(front.normal.dot(hit.normal) < -0.99);
+    assert!(front.radiance.z > 2. * front.radiance.x, "{:?}", front.radiance);
+    app.studio.editor.scene.entities[0].mesh.as_mut().unwrap().surface.thin =
+        Some(ThinLayer { amount: 0., ..Default::default() });
+    app.run(2)?;
+    let disabled = app.studio.renderer.inspect(center)?;
+    assert_eq!(disabled.transmission, 0.);
+    assert!(disabled.transmission_color.is_none());
+    assert!(disabled.radiance.z > front.radiance.z * 1.4);
+    let surface = &mut app.studio.editor.scene.entities[0].mesh.as_mut().unwrap().surface;
+    surface.thin = None;
+    let emission = Vec3::new(0.1, 3.7, 23.);
+    surface.emission = emission;
+    app.run(2)?;
+    let glowing = app.studio.renderer.inspect(center)?;
+    assert!(glowing.transmission_color.unwrap().abs_diff_eq(hit.transmission_color.unwrap(), 0.007));
+    assert!((glowing.emission / emission).abs_diff_eq(Vec3::ONE, 0.038));
+    assert!(glowing.radiance.z > 22.);
+    assert!((glowing.radiance.y - front.radiance.y - 3.7).abs() < 0.14);
+    Ok(())
+}

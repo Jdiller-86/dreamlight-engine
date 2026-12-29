@@ -89,7 +89,7 @@ fn gltf_files(root: &Path, path: &str) -> Result<Vec<String>> {
         Species::load(root, path)?;
         return Ok(vec![]);
     }
-    let model = gltf::Gltf::open(&file)?;
+    let model = assets::transmission::open(&file)?;
     let parent = Path::new(path).parent().unwrap_or(Path::new(""));
     let mut files = vec![];
     let mut insert = |uri: &str| -> Result<()> {
@@ -113,9 +113,11 @@ fn gltf_files(root: &Path, path: &str) -> Result<Vec<String>> {
             insert(uri)?;
         }
     }
-    let alpha = parent.join("alpha.png");
-    if root.join(&alpha).is_file() {
-        files.push(alpha.to_string_lossy().replace('\\', "/"));
+    for file in std::iter::once("alpha.png").chain(assets::transmission::FILTERS) {
+        let path = parent.join(file);
+        if root.join(&path).is_file() {
+            files.push(path.to_string_lossy().replace('\\', "/"));
+        }
     }
     Ok(files)
 }
@@ -311,7 +313,17 @@ impl Dependencies {
             return Ok(());
         }
         let maps = Maps::from_path(&self.root, name)?;
-        for p in [&maps.base, &maps.normal, &maps.arm, &maps.ao, &maps.emissive, &maps.opacity, &maps.height] {
+        for p in [
+            &maps.base,
+            &maps.normal,
+            &maps.arm,
+            &maps.ao,
+            &maps.emissive,
+            &maps.opacity,
+            &maps.height,
+            &maps.translucency,
+            &maps.transmission_mask,
+        ] {
             self.file(p)?;
         }
         Ok(())

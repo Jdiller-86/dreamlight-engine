@@ -3,6 +3,7 @@
 @group(1) @binding(2) var surface_map:texture_2d_array<f32>;
 @group(1) @binding(3) var glow_map:texture_2d_array<f32>;
 @group(1) @binding(4) var tex_sampler:sampler;
+@group(1) @binding(5) var through_map:texture_2d_array<f32>;
 
 struct Input {
     @location(0) p:vec3f,
@@ -940,6 +941,8 @@ struct GBuffer {
 fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     let o=objects[v.index];
     var s:Surface;
+    let tex_dx=dpdx(v.uv)*o.detail.xy;
+    let tex_dy=dpdy(v.uv)*o.detail.xy;
     let is_land=path==1u;
     var substrate=o;
     var point=v;
@@ -1017,7 +1020,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     }
     let base=s.base*o.base;
     var n=safe_unit(v.normal-vec3f(form.y,0.,form.z)*select(0.,v.normal.y,is_land));
-    if !front && o.emission.w<0.01 { n=-n; }
+    if !front { n=-n; }
     let t=safe_unit(v.tangent.xyz-n*dot(n,v.tangent.xyz));
     let b=cross(n,t)*v.tangent.w;
     let tn=vec3f(s.normal.xy*select(o.surface.z,1.,is_land),s.normal.z);
@@ -1033,7 +1036,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     // Only alpha-tested paths can discard. Keep derivatives together before
     // rejecting fragments so opaque materials retain early depth rejection.
     if (path==2u || path==3u) && base.a<o.surface.w {discard;}
-    if wear>0. && o.emission.w==0. && luma(o.emission.rgb)<0.01 && rough>0.22 {
+    if wear>0. && ((o.transmission>>24u)&127u)==0u && luma(o.emission.rgb)<0.01 && rough>0.22 {
         let p=v.local;
         let q=vec2f(p.x-p.z*0.73,p.y+0.13*p.z);
         let stain=noise(q*vec2f(29.,2.9)+3.1*noise(q*vec2f(6.8,0.53)));
@@ -1100,10 +1103,20 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         albedo=mix(albedo,vec3f(0.76,0.82,0.9),amount);
         rough=mix(rough,0.7,amount);
     }
-    let bits=(u32(clamp(o.emission.w,0.,1.)*127.)<<24u)|select(o.flags.w<<31u,0u,is_land);
+    var optical=o.transmission&0x7f000000u;
+    var glow=select(max(o.emission.rgb*s.glow,vec3f(0.)),s.glow,o.flags.y==1u);
+    if !is_land && optical!=0u && (o.transmission>>31u)!=0u {
+        // The alpha of the color scan never punches holes in a leaf.
+        // Coverage stays in the base texture. The linear amount mask
+        // controls only the fraction of diffuse energy that crosses it.
+        let uv=v.uv*o.detail.xy;
+        let map=textureSampleGrad(through_map,tex_sampler,uv,0,tex_dx,tex_dy);
+        optical=u32(round(f32(optical>>24u)*map.a))<<24u;
+        glow=store_sheet(sheet_factor(o.transmission)*map.rgb,glow);
+    }
+    let bits=optical|select(o.flags.w<<31u,0u,is_land);
     let old_uv=v.last.xy/max(v.last.w,0.0001)*vec2f(0.5,-0.5)+0.5;
     let motion=v.pos.xy*frame.resolution.zw-frame.temporal.xy-old_uv;
-    var glow=select(o.emission.rgb*s.glow,s.glow,o.flags.y==1u);
     if o.flags.y==1u && v.uv.x>=0. {
         let amount=clamp(v.uv.x,0.,1.);
         let ramp=mix(vec3f(0.007,0.025,0.054),vec3f(0.026,0.39,0.45),smoothstep(0.,0.5,amount));
@@ -1190,17 +1203,23 @@ fn forward_layer(v:Raster,front:bool)->vec4f {
     }else if !unlit {
         let spec=mix(vec3f(0.04),base,g.color.a);
         let fresnel=spec+(vec3f(1.)-spec)*pow5(1.-nv);
-        let sun=frame.sun_color.rgb*(frame.sun.w*max(dot(n,frame.sun.xyz),0.)/PI);
-        color=a*(base*(irradiance(n)*frame.sun_color.w+sun)*(1.-g.color.a)+env*fresnel);
+        let nl=dot(n,frame.sun.xyz);
+        let sun=frame.sun_color.rgb*(frame.sun.w/PI);
+        var diffuse=base*(irradiance(n)*frame.sun_color.w+sun*max(nl,0.));
+        if g.light.g<0.{
+            let transmitted=sheet_color(g.light.rgb)*(irradiance(-n)*frame.sun_color.w+sun*max(-nl,0.));
+            diffuse=mix(diffuse,transmitted,f32((g.id>>24u)&127u)/127.);
+        }
+        color=a*(diffuse*(1.-g.color.a)+env*fresnel);
     }else{
         color=base*a;
     }
     if a<=0.001{discard;}
     if frame.air.x>0.{
         let air=integrated_air(v.pos.xy*frame.resolution.zw,v.world);
-        return vec4f(air.rgb*opacity+(color+g.light.rgb*a)*air.a,opacity);
+        return vec4f(air.rgb*opacity+(color+emitted(g.light.rgb)*a)*air.a,opacity);
     }
-    return vec4f(mix(haze*opacity,color+g.light.rgb*a,fog),opacity);
+    return vec4f(mix(haze*opacity,color+emitted(g.light.rgb)*a,fog),opacity);
 }
 @fragment fn glass_fs(v:Raster,@builtin(front_facing) front:bool)->@location(0) vec4f {
     return forward_layer(v,front);

@@ -64,6 +64,8 @@ def asset_record(spec):
         alpha = next((k for k in ["Alpha", "opacity", "twigs_alpha", "twig_alpha", "leaves_alpha"] if k in meta), None)
         if alpha:
             add(f"models/{key}/alpha.png", meta[alpha][res]["png"])
+        if "translucency" in meta:
+            add(f"models/{key}/translucency.jpg", meta["translucency"][res]["jpg"])
     elif kind == "sky":
         add(f"sky/{key}.hdr", meta["hdri"][res]["hdr"])
     else:

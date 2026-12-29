@@ -1211,8 +1211,10 @@ impl Editor {
         options.selected = self.selection.id();
         if self.selection == Selection::Biomes && self.game.is_none() {
             options.preview_mask = if self.layers.overlay
-                && !matches!(options.view, ViewMode::Sediment | ViewMode::WaterDepth | ViewMode::PlantMotion)
-            {
+                && !matches!(
+                    options.view,
+                    ViewMode::Sediment | ViewMode::WaterDepth | ViewMode::PlantMotion | ViewMode::Transmission
+                ) {
                 self.layers.selected
             } else {
                 0

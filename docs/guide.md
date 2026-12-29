@@ -166,6 +166,14 @@ Shift-click a surface and follow **Edit material** in the sample window to find 
 
 Set **Coverage** to **Glass** for panes, then adjust opacity, roughness and weathering. For an ordinary translucent surface use **Blend**. **Cutout** keeps crisp edges on leaf cards. **Auto** follows imported alpha settings and treats a separate `alpha.png` silhouette as a cutout. Blended surfaces sort by instance, so split intersecting panes into separate pieces. Glass retains its own depth and motion for camera focus and selection.
 
+### Let light through a leaf
+
+Select **Periwinkle** in Canopy and open **Material**. **Check transmission** highlights the light coming through thin surfaces. Shift-click in the viewport to read the fraction and the linear filter color. Move around a sunlit plant in **Lit** view to see the difference between its two faces.
+
+Enable **Thin material override** to copy the imported setting. **Through light** moves diffuse energy from the front to the back. **Light filter** tints it. Set the amount to zero to suppress transmission, or clear the override to return to the source. A thin sheet can be completely opaque to the camera while transmitting sunlight. Use **Cutout** or **Opaque** for that effect. The simpler **Leaf scattering** slider uses the base color to approximate a backlit plant.
+
+Import a glTF with [diffuse transmission](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_diffuse_transmission), or put an sRGB `translucency.jpg` beside a masked plant model. PNG and WebP color maps also work. A custom material folder can include `translucency` for the filter and `transmission` for the linear amount in **alpha**. Keep `diff` for reflected color and `alpha` for the silhouette. All maps on a slot must share the same UV layout and transform. If the source has no diffuse transmission setting, enable the override to use the custom pair.
+
 ### Cut a rigid object into physical pieces
 
 In Canopy choose **Fracture** and select **Instrument case #540**. The workbench holds a copy above a test surface. Drag to orbit, scroll to zoom, and compare **Intact** with **Separate**. **Separation** moves the pieces for inspection without changing the mesh or launching physics. Click **Impact** to hit the object from your viewing direction, pause and step through the result. Use **Play speed** for slow motion. Switch to another drawer to return to the world.

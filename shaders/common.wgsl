@@ -43,7 +43,8 @@ struct Object {
     model: mat4x4f,
     previous: mat4x4f,
     base: vec4f,
-    emission: vec4f,
+    emission: vec3f,
+    transmission: u32, // filter RGB, strength and diffuse transmission flag
     surface: vec4f,
     detail: vec4f,
     flags: vec4u,
@@ -72,6 +73,46 @@ fn entity_at(bits:u32)->u32{
     let entry=bits&0xffffffu;
     if entry==0u{return 0u;}
     return objects[entry-1u].flags.x;
+}
+// Non-emissive thin surfaces store a filter in the negative half of the
+// existing lighting attachment. Terrain uses negative red only. The bias is
+// the smallest normal half float and keeps black filters distinguishable.
+const FILTER_BIAS=0.00006103515625;
+// Only pixels that both emit and transmit need a joint code. Each channel
+// has exactly 30*1024 normal, finite half floats. Divide those into 128
+// square-root filter levels times 240 logarithmic HDR emission levels.
+// (+,-,-) identifies this case. No extra G-buffer bandwidth is needed.
+fn store_sheet(c:vec3f, emission:vec3f)->vec3f {
+    if all(emission<=vec3f(0.)) {return -c-vec3f(FILTER_BIAS);}
+    let pigment=round(sqrt(saturate(c))*127.);
+    let energy=round(log2(1.+min(vec3f(65504.),max(emission,vec3f(0.)))*64.)*(239./22.));
+    let code=vec3u(pigment*240.+energy)+vec3u(1024u);
+    // Rebase the exponent from 15 to 127 and align ten mantissa bits.
+    let f=bitcast<vec3f>((code<<vec3u(13u))+vec3u(112u<<23u));
+    return f*vec3f(1.,-1.,-1.);
+}
+fn sheet_code(light:vec3f)->vec3u{
+    return (bitcast<vec3u>(abs(light))>>vec3u(13u))-vec3u(113u<<10u);
+}
+fn sheet_color(light:vec3f)->vec3f {
+    if light.x>0. {
+        let c=vec3f(sheet_code(light)/240u)/127.;
+        return c*c;
+    }
+    return max(-light-vec3f(FILTER_BIAS),vec3f(0.));
+}
+fn emitted(light:vec3f)->vec3f {
+    if light.g<0. && light.x>0. {
+        return (exp2(vec3f(sheet_code(light)%240u)*(22./239.))-1.)/64.;
+    }
+    return max(light,vec3f(0.));
+}
+fn sun_cavity(light:vec3f)->f32 {
+    return select(1.+clamp(light.r,-1.,0.),1.,light.g<0.);
+}
+fn sheet_factor(packed:u32)->vec3f{
+    let c=unpack4x8unorm(packed).rgb;
+    return c*c;
 }
 const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.28318530718;

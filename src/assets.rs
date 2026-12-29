@@ -19,6 +19,8 @@ pub struct Maps {
     pub ao: String,
     pub opacity: String,
     pub emissive: String,
+    pub translucency: String,
+    pub transmission_mask: String,
     pub height: String,
     /// Fraction of the occlusion channel to mix toward unoccluded white.
     pub occlusion_lift: u8,
@@ -46,6 +48,8 @@ impl Maps {
             ao: get("ao"),
             opacity: get("alpha"),
             emissive: get("emissive"),
+            translucency: get("translucency"),
+            transmission_mask: get("transmission"),
             height: get("height"),
             occlusion_lift: 0,
         };
@@ -71,6 +75,7 @@ pub struct Material {
     pub blend: bool,
     pub normal: f32,
     pub transmission: f32,
+    pub thin: Option<ThinLayer>,
     pub wind: f32,
     pub unlit: bool,
 }
@@ -90,6 +95,7 @@ impl Default for Material {
             blend: false,
             normal: 1.,
             transmission: 0.,
+            thin: None,
             wind: 0.,
             unlit: false,
         }
@@ -265,6 +271,7 @@ pub fn load(root: &Path, source: &str) -> Result<Model> {
     load_gltf(root, source).with_context(|| format!("Importing {source}"))
 }
 pub mod coverage;
+pub(crate) mod transmission;
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct UvMapping {
     channel: u32,
@@ -324,6 +331,7 @@ impl UvMapping {
         if let Some(map) = m.occlusion_texture() {
             mappings.push(Self::auxiliary(map.tex_coord(), map.extension_value("KHR_texture_transform"))?);
         }
+        transmission::mappings(m, &mut mappings)?;
         let mapping = mappings.first().copied().unwrap_or(Self::plain(0));
         ensure!(
             mapping.scale.is_finite() && mapping.offset.is_finite() && mapping.rotation.is_finite(),
@@ -386,7 +394,7 @@ fn authored_lods(
 
 fn gltf_buffers(root: &Path, source: &str) -> Result<(gltf::Document, Vec<Vec<u8>>)> {
     let path = resolve(root, source)?;
-    let gltf::Gltf { document: doc, mut blob } = gltf::Gltf::open(path)?;
+    let gltf::Gltf { document: doc, mut blob } = transmission::open(&path)?;
     let mut buffers = vec![];
     for buffer in doc.buffers() {
         let data = match buffer.source() {
@@ -447,7 +455,11 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
         fallback.push_str(" (default)");
     }
     let fallback = Arc::<str>::from(fallback);
-    let make_mat = |m: gltf::Material<'_>| {
+    let filter = transmission::FILTERS
+        .iter()
+        .map(|f| Path::new(source).with_file_name(f))
+        .find(|f| root.join(f).is_file());
+    let make_mat = |m: gltf::Material<'_>| -> Result<Material> {
         let p = m.pbr_metallic_roughness();
         let tex = |t: gltf::Texture<'_>| images[t.source().index()].clone();
         let mut maps = Maps {
@@ -472,7 +484,16 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
         // A separate silhouette map identifies vegetation card sets.
         // Keep them alpha-tested even when the source exporter wrote BLEND.
         let blend = m.alpha_mode() == gltf::material::AlphaMode::Blend && maps.opacity.is_empty();
-        Material {
+        let mut thin = transmission::load(&m, &doc, &images, &mut maps)?;
+        if cutoff > 0.
+            && thin.is_none()
+            && let Some(path) = &filter
+        {
+            maps.translucency = path.to_string_lossy().replace('\\', "/");
+            thin = Some(ThinLayer::default());
+        }
+        Ok(Material {
+            thin,
             blend,
             slot: m.index().map_or_else(|| fallback.clone(), |i| slots[i].clone()),
             bark: None,
@@ -496,7 +517,7 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
             } else {
                 0.
             },
-        }
+        })
     };
     let rig = &mut model.rig;
     rig.parents = vec![None; doc.nodes().len()];
@@ -645,7 +666,7 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
             );
             ensure!(g.vertices.iter().all(|v| v.p().is_finite()), "Invalid mesh positions");
             authored_lods(&p, &doc, &buffers, &mut g)?;
-            sources.push((mesh.index(), g, make_mat(p.material())));
+            sources.push((mesh.index(), g, make_mat(p.material())?));
         }
     }
     let cooked: Vec<_> = sources
@@ -691,7 +712,9 @@ pub fn read_binding(root: &Path, material: &str, local: &Surface) -> Result<Surf
         return Ok(local.clone());
     }
     let path = resolve(root, material)?;
-    Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+    let s: Surface = serde_json::from_slice(&std::fs::read(path)?)?;
+    ensure!(s.thin.as_ref().is_none_or(ThinLayer::valid), "Invalid diffuse transmission in {material}");
+    Ok(s)
 }
 #[cfg(test)]
 mod tests {

@@ -24,6 +24,12 @@ The generator stores flexibility as a negative vertex alpha, where −1 is fixed
 
 On a redwood, four vertices follow each [bark plate](../src/geometry/redwood/plates.rs) around a ring. The plate narrows and meanders with height. A portion of the bark UVs follows the measured circumference at the roots. Both sides of the seam share a position and a tangent frame. Old limbs and their [branch collars](../src/geometry/redwood/stubs.rs) attach to the displaced trunk triangles using barycentric coordinates. The silhouette, cast shadow and mesh scatter all use that geometry.
 
+## Thin surfaces
+
+The [material importer](../src/assets/transmission.rs) reads the factors, textures and common UV transform in [KHR_materials_diffuse_transmission](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_diffuse_transmission). One filtered array stores an sRGB color and a separate linear weight. Opacity remains a property of the base texture. Canopy uses a scanned [periwinkle light filter](https://polyhaven.com/a/periwinkle_plant) for this path. Other leaf cards approximate a wider forward lobe from their reflected color. Both turn the shading normal toward the visible face.
+
+The deferred pass partitions diffuse response by the filtered amount. It evaluates irradiance on the opposite hemisphere for the transmitted contribution and retains the reflection lobe. This models thin sheets. It does not trace interior paths, refract a background or cast colored shadows. The weight has seven bits. An instance uses its existing spare word for the uniform filter and amount. A non-emissive sheet stores per-pixel color using negative RGB in the lighting attachment, distinct from the negative red channel used by terrain. For surfaces that also glow, each finite half channel carries one of 128 square-root filter values and one of 240 logarithmic emission values. The [material probe](../src/render/inspect.rs) decodes both. Ordinary surfaces keep the existing half precision and the pass uses the same number of color targets.
+
 ## Canopy projection
 
 Studio resolves the terrain up to the requested layer and generates the same seeded source placements used by the scene. It samples the rest pose of the highest detail mesh. Variant selection, material slots, cutout alpha, nonuniform scale and wind drift all affect projected area. This is a static density estimate. Overlapping leaves accumulate, including leaves hidden by other foliage. Use the renderer's shadows for dynamic visibility.

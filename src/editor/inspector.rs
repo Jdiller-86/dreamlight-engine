@@ -184,6 +184,31 @@ fn camera(ui: &mut Ui, c: &mut Camera) {
     value(ui, "Near clip", &mut c.near, 0.005..=5., 0.005);
     value(ui, "Far clip", &mut c.far, 10.0..=65000., 1.);
 }
+fn transmission_control(ui: &mut Ui, s: &mut Surface, imported: Option<&ThinLayer>, view: &mut ViewMode) {
+    let mut filter = s.thin.is_some();
+    if ui
+        .checkbox(&mut filter, "Thin material override")
+        .on_hover_text(
+            "Edit the diffuse transmission of leaves, paper or cloth. Clear to use the source settings.",
+        )
+        .changed()
+    {
+        s.thin = filter.then(|| imported.cloned().unwrap_or_default());
+    }
+    if let Some(thin) = &mut s.thin {
+        slider(ui, "Through light", &mut thin.amount, 0.0..=1.);
+        rgb(ui, "Light filter", &mut thin.filter);
+        quiet(ui, "A translucency map supplies color. Transmission map alpha scales the amount.");
+    } else if let Some(t) = imported {
+        quiet(ui, format!("Imported transmission   {:.0}%", t.amount * 100.));
+    } else {
+        slider(ui, "Leaf scattering", &mut s.transmission, 0.0..=1.);
+    }
+    let active = *view == ViewMode::Transmission;
+    if flat(ui, "Check transmission", active).clicked() {
+        *view = if active { ViewMode::Lit } else { ViewMode::Transmission };
+    }
+}
 fn choose_material_slot(ui: &mut Ui, m: &mut Mesh, selected: &mut String, r: &Renderer) -> bool {
     if let Some(model) = r.resources.model(&m.source) {
         let slots: std::collections::BTreeSet<&str> =
@@ -1197,6 +1222,13 @@ impl Editor {
                     if !choose_material_slot(ui, m, selected, r) {
                         return;
                     }
+                    let source_filter = r.resources.model(&m.source).and_then(|model| {
+                        let mut materials = model.parts.iter()
+                            .filter(|p| selected.is_empty() || p.material.slot.as_ref() == selected.as_str())
+                            .map(|p| p.material.thin.as_ref());
+                        let first = materials.next()??;
+                        materials.all(|k| k == Some(first)).then_some(first)
+                    });
                     let (link, s) = m.edit_binding(selected);
                     file(
                         ui,
@@ -1240,7 +1272,7 @@ impl Editor {
                         vector(ui, "Emission", &mut s.emission, 0.05);
                         pair(ui, "UV scale", &mut s.uv_scale, 0.001, 1000.);
                         slider(ui, "Normals", &mut s.normal, 0.0..=3.);
-                        slider(ui, "Transmission", &mut s.transmission, 0.0..=1.);
+                        transmission_control(ui, s, source_filter, &mut self.options.view);
                         slider(ui, "Weathering", &mut s.weathering, 0.0..=1.);
                         value(ui, "Soil blend (m)", &mut s.ground_blend, 0.0..=1.5, 0.0005);
                         if s.ground_blend > 0. {

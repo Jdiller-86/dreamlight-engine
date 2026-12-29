@@ -417,6 +417,11 @@
         "source": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/periwinkle_plant/periwinkle_plant_opacity_1k.png",
         "size": 86094,
         "sha256": "e1dc2746b641606ae2772667c719e2b593b548759a51d86ce093322c22e903de"
+      },
+      "models/periwinkle_plant/translucency.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/periwinkle_plant/periwinkle_plant_translucency_1k.jpg",
+        "size": 359204,
+        "sha256": "388abd2765a351c98625cf6f1f76a483aad8590c7ccecf46f9d8ec02fc2d02cf"
       }
     }
   },

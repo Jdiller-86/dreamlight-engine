@@ -15,6 +15,7 @@ enum Channel {
     Normal,
     Surface,
     Emissive,
+    Transmission,
 }
 impl Channel {
     fn source(self, m: &Maps) -> &str {
@@ -23,6 +24,7 @@ impl Channel {
             Self::Normal => &m.normal,
             Self::Surface => &m.arm,
             Self::Emissive => &m.emissive,
+            Self::Transmission => &m.translucency,
         }
     }
     fn fallback(self) -> [u8; 4] {
@@ -32,7 +34,7 @@ impl Channel {
         }
     }
     fn srgb(self) -> bool {
-        matches!(self, Self::Base | Self::Emissive)
+        matches!(self, Self::Base | Self::Emissive | Self::Transmission)
     }
 }
 pub struct ImageBank<'a> {
@@ -69,6 +71,21 @@ impl ImageBank<'_> {
         let key = ch.source(m);
         let mut img =
             if key.is_empty() { RgbaImage::from_pixel(1, 1, Rgba(ch.fallback())) } else { self.open(key)? };
+        if matches!(ch, Channel::Transmission) {
+            if m.transmission_mask.is_empty() {
+                for p in img.pixels_mut() {
+                    p[3] = 255;
+                }
+            } else {
+                let mask = self.open(&m.transmission_mask)?;
+                let dims = [img.width().max(mask.width()), img.height().max(mask.height())];
+                img = resize(img, dims);
+                let mask = resize(mask, dims);
+                for (p, f) in img.pixels_mut().zip(mask.pixels()) {
+                    p[3] = f[3];
+                }
+            }
+        }
         if matches!(ch, Channel::Base) && !m.opacity.is_empty() {
             let alpha = self.open(&m.opacity)?;
             if key.is_empty() {
@@ -127,7 +144,7 @@ impl ImageBank<'_> {
             .zip(maps)
             .map(|(im, m)| -> Result<Vec<u8>> {
                 let base = resize(im, [width, height]);
-                let area = if matches!(ch, Channel::Surface | Channel::Normal)
+                let area = if matches!(ch, Channel::Surface | Channel::Normal | Channel::Transmission)
                     && !m.opacity.is_empty()
                     && width * height > 1
                 {
@@ -211,6 +228,7 @@ impl ImageBank<'_> {
                 Channel::Normal => "Normal",
                 Channel::Surface => "Surface",
                 Channel::Emissive => "Emission",
+                Channel::Transmission => "Transmission",
             };
             let label = maps
                 .iter()
@@ -221,6 +239,7 @@ impl ImageBank<'_> {
                     }
                     match ch {
                         Channel::Base => &m.opacity,
+                        Channel::Transmission => &m.transmission_mask,
                         Channel::Surface if !m.height.is_empty() => &m.height,
                         _ => &m.ao,
                     }
@@ -246,7 +265,12 @@ impl MaterialViews {
         // The terrain shader uses the fourth material slot for the detail
         // scan. Switching it in Studio leaves all three layer arrays resident.
         let v = &self.0;
-        bind(gpu, "Material", layout, &[T(&v[0]), T(&v[1]), T(&v[2]), T(grain.unwrap_or(&v[3])), S(sampler)])
+        bind(
+            gpu,
+            "Material",
+            layout,
+            &[T(&v[0]), T(&v[1]), T(&v[2]), T(grain.unwrap_or(&v[3])), S(sampler), T(&v[4])],
+        )
     }
 }
 /// Payload size includes all array slices and mip levels, excluding driver padding.

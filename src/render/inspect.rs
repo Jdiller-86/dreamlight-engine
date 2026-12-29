@@ -18,6 +18,8 @@ pub struct Pixel {
     pub roughness: f32,
     pub metal: f32,
     pub transmission: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transmission_color: Option<Vec3>,
     pub occlusion: f32,
     pub radiance: Vec3,
     pub emission: Vec3,
@@ -174,6 +176,18 @@ impl Renderer {
         });
         let (id, instance) = self.hits.decode(info.x as u32);
         let site = instance.and_then(|i| self.resources.placements(id)?.get(i).map(|p| p.site));
+        // Match the three lighting encodings in shaders/common.wgsl.
+        let light = extra.truncate();
+        let (emission, transmission_color) = if light.y >= 0. {
+            (light.max(Vec3::ZERO), None)
+        } else if light.x <= 0. {
+            (Vec3::ZERO, Some((-light - Vec3::splat(1. / 16384.)).max(Vec3::ZERO)))
+        } else {
+            let code = light.abs().to_array().map(|v| half::f16::from_f32(v).to_bits().saturating_sub(1024));
+            let color = Vec3::from(code.map(|v| ((v / 240) as f32 / 127.).powi(2)));
+            let emission = Vec3::from(code.map(|v| (((v % 240) as f32 * (22. / 239.)).exp2() - 1.) / 64.));
+            (emission, Some(color))
+        };
         Ok(Pixel {
             id,
             slot: self.hits.slot(info.x as u32),
@@ -185,9 +199,10 @@ impl Renderer {
             base: base.truncate(),
             roughness: n.w,
             metal: base.w,
-            emission: extra.truncate().max(Vec3::ZERO),
+            emission,
             occlusion: extra.w,
             transmission: info.y,
+            transmission_color,
             unlit: info.z > 0.,
             radiance: lighting.truncate(),
             motion: velocity.truncate().truncate(),

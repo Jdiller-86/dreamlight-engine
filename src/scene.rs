@@ -149,7 +149,8 @@ choices!(ViewMode {
     Sediment,
     Scattering,
     WaterDepth,
-    PlantMotion
+    PlantMotion,
+    Transmission
 });
 record!(Air {
     enabled: bool = false,
@@ -764,6 +765,15 @@ impl Coverage {
 fn source_opacity(v: &f32) -> bool {
     *v == -1.
 }
+record!(ThinLayer { amount: f32 = 0.5, filter: Vec3 = Vec3::ONE });
+impl ThinLayer {
+    pub fn valid(&self) -> bool {
+        (0.0..=1.).contains(&self.amount)
+            && self.filter.is_finite()
+            && self.filter.min_element() >= 0.
+            && self.filter.max_element() <= 1.
+    }
+}
 record!(Surface {
     #[serde(skip_serializing_if = "Coverage::inherited")]
     coverage: Coverage = Coverage::Auto,
@@ -779,6 +789,8 @@ record!(Surface {
     normal: f32 = 1.,
     cutoff: f32 = -1.,
     transmission: f32 = 0.,
+    #[serde(skip_serializing_if="Option::is_none")]
+    thin:Option<ThinLayer> = None,
     weathering: f32 = 0.,
     #[serde(skip_serializing_if = "unchanged")]
     ground_blend: f32 = 0.,
@@ -1536,9 +1548,11 @@ impl Scene {
                 ensure!(
                     (0.0..=1.5).contains(&m.surface.ground_blend)
                         && (0.0..=1.).contains(&m.surface.flexibility)
+                        && m.surface.thin.as_ref().is_none_or(ThinLayer::valid)
                         && m.slots.iter().all(|(key, slot)| !key.is_empty()
                             && (0.0..=1.5).contains(&slot.surface.ground_blend)
-                            && (0.0..=1.).contains(&slot.surface.flexibility))
+                            && (0.0..=1.).contains(&slot.surface.flexibility)
+                            && slot.surface.thin.as_ref().is_none_or(ThinLayer::valid))
                         && (0.0..=10000.).contains(&m.full_detail),
                     "Invalid material blend or detail range on {}",
                     e.name

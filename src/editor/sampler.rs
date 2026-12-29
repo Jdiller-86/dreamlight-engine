@@ -141,6 +141,9 @@ impl Editor {
                         ui.end_row();
                     }
                 });
+                if let Some(c) = hit.transmission_color {
+                    quiet(ui, format!("Light filter    {:.3}   {:.3}   {:.3}", c.x, c.y, c.z));
+                }
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Select source").clicked() {
                         select = Some(if hit.id == 0 { Selection::Terrain } else { Selection::Object(hit.id) });

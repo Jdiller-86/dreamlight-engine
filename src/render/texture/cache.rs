@@ -24,7 +24,8 @@ const CACHE: &str = ".dreamlight/blocks";
 const VERSION: &[u8; 8] = b"DLBC7001";
 const HEADER: u64 = 8 + 32 + 4 + 4;
 const DIGEST: u64 = 32;
-pub(super) const CHANNELS: [Channel; 4] = [Channel::Base, Channel::Normal, Channel::Surface, Channel::Emissive];
+pub(super) const CHANNELS: [Channel; 5] =
+    [Channel::Base, Channel::Normal, Channel::Surface, Channel::Emissive, Channel::Transmission];
 
 #[derive(Default)]
 pub struct CookReport {
@@ -54,8 +55,13 @@ impl Key {
         if matches!(ch, Channel::Base) {
             hash.update(b"alpha-area-1");
         }
-        let masked =
-            matches!(ch, Channel::Normal | Channel::Surface) && maps.iter().any(|m| !m.opacity.is_empty());
+        if matches!(ch, Channel::Transmission)
+            && maps.iter().all(|m| m.translucency.is_empty() && m.transmission_mask.is_empty())
+        {
+            return Ok(None);
+        }
+        let masked = matches!(ch, Channel::Normal | Channel::Surface | Channel::Transmission)
+            && maps.iter().any(|m| !m.opacity.is_empty());
         if masked {
             hash.update(b"masked-v1");
         }
@@ -69,6 +75,8 @@ impl Key {
             let companions: &[&str] = match ch {
                 Channel::Base => &[&m.opacity],
                 Channel::Normal if masked => &[&m.opacity],
+                Channel::Transmission if masked => &[&m.transmission_mask, &m.opacity],
+                Channel::Transmission => &[&m.transmission_mask],
                 Channel::Surface => {
                     hash.update(&[m.occlusion_lift]);
                     if !masked { &[&m.ao, &m.height] } else { &[&m.ao, &m.height, &m.opacity] }

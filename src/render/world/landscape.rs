@@ -262,7 +262,8 @@ impl Instance {
             previous: [d.neutral, d.height, d.normal, d.exposure],
             // Land has no emissive color, opacity or cutout. Carry the bank
             // material in those slots without allocating another GPU table.
-            emission: [d.rounding, d.banks.strength, d.banks.slope.to_radians().cos(), 0.],
+            emission: [d.rounding, d.banks.strength, d.banks.slope.to_radians().cos()],
+            transmission: 0,
             base: t.tint.extend(d.banks.layer as f32).into(),
             surface: [1., t.relief, frequency, d.banks.scale],
             detail: t.tile_size,

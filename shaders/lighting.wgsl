@@ -163,13 +163,15 @@ fn direct_radiance(q:vec3f,id:vec2i,out_dir:vec3f,flags:u32)->vec3f{
     if cosine<=0. && trans<0.01{return vec3f(0.);}
     let base=textureLoad(g_color,id,0);
     let gl=textureLoad(g_extra,id,0);
-    let lit=max(dot(n,frame.sun.xyz),0.)+trans*max(dot(-n,frame.sun.xyz),0.)*0.46;
     var source_color=base.rgb;
     if (flags>>31u)==0u{
-        let direct=lit*sun_filter(q,n,choose_cascade(q),false)*(1.+clamp(gl.x,-1.,0.));
+        let nl=dot(n,frame.sun.xyz)*select(-1.,1.,cosine>0.);
+        let direct=sun_filter(q,n,choose_cascade(q),false)*sun_cavity(gl.rgb);
+        source_color=base.rgb*(max(nl,0.)+trans*max(-nl,0.)*0.46);
+        if gl.g<0. {source_color=mix(base.rgb*max(nl,0.),sheet_color(gl.rgb)*max(-nl,0.),trans);}
         source_color*=(1.-base.a)*frame.sun_color.rgb*(frame.sun.w*direct/PI);
     }
-    let beam=source_color+max(gl.rgb,vec3f(0.));
+    let beam=source_color+emitted(gl.rgb);
     let alignment=smoothstep(0.,0.4,abs(cosine))*select(trans,1.,cosine>0.);
     return beam*alignment*min(1.,6./max(0.01,luma(beam)));
 }
@@ -340,6 +342,8 @@ struct Shading {
     rough:f32,
     nv:f32,
     transmit:f32,
+    through:vec3f,
+    filtered:bool,
     lambert:bool,
 }
 fn brdf(m:Shading,l:vec3f)->vec3f {
@@ -355,9 +359,27 @@ fn brdf(m:Shading,l:vec3f)->vec3f {
     let visibility=0.5/max(lambda_v+lambda_l,0.00001);
     let fresnel=m.f0+(vec3f(1.)-m.f0)*pow5(1.-lh);
     let fd=select(burley(m.nv,nl,lh,m.rough),1./PI,m.lambert);
-    let wrap=max(0.,0.32-signed_nl)*m.transmit;
-    let back=wrap*(0.18+0.22*pow(max(0.,dot(l,-m.v)),4.));
-    return (m.diffuse*fd+fresnel*(d*visibility))*nl+m.diffuse*back;
+    let spec=fresnel*(d*visibility)*nl;
+    if m.transmit==0. {return m.diffuse*(fd*nl)+spec;}
+    if m.filtered{
+        // Direct light arriving from behind is diffusely transmitted,
+        // with the transmitted fraction removed from front reflection.
+        if signed_nl<0. {
+            // The reflection half-vector vanishes for light directly
+            // opposite the eye. Use the incidence and exit angles here.
+            let enter=0.96*(1.-pow5(saturate(1.+signed_nl)));
+            let leave=0.96*(1.-pow5(1.-m.nv));
+            return m.through*(m.transmit*enter*leave*(-signed_nl)/PI);
+        }
+        return m.diffuse*(fd*nl*(1.-m.transmit))*(1.-fresnel)+spec;
+    }
+    // A foliage card without a separate filter uses a broad scattered
+    // response and a forward lobe when the sun is behind the leaf.
+    let reverse=clamp((0.145-signed_nl)*0.875,0.,1.);
+    let alignment=clamp(dot(l,-m.v),0.,1.);
+    let scatter=pow(alignment,5.);
+    let back=m.through*((reverse/PI)*(0.49+0.72*scatter)*m.transmit*(1.-0.36*pow5(1.-reverse)));
+    return m.diffuse*(fd*nl*(1.-0.17*m.transmit))+spec+back;
 }
 // Approximate the two-dimensional split-sum environment BRDF integral.
 fn environment_brdf(f0:vec3f,nv:f32,rough:f32)->vec3f {
@@ -455,7 +477,7 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     let metal=base.a;
     let rough=nr.a;
     // Non-emissive terrain stores sub-texel sun occlusion in negative red.
-    var sun_vis=shadow(p,n)*(1.+clamp(extra.x,-1.,0.));
+    var sun_vis=shadow(p,n)*sun_cavity(extra.rgb);
     if sun_vis>0.015 && dot(n,frame.sun.xyz)>-0.05 {
         sun_vis*=fine_shadow(p,dist,s.pixel.xy);
     }
@@ -502,13 +524,27 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     if mode==9u {
         return vec4f(fract(f32(entity_at(bits))*vec3f(0.617,0.278,0.865)),1.);
     }
-    if mode==10u {return vec4f(max(extra.rgb,vec3f(0.)),1.);}
+    if mode==10u {return vec4f(emitted(extra.rgb),1.);}
     if mode==11u {return vec4f((0.3+0.7*sun_vis)*array<vec3f,3>(vec3f(1.,0.28,0.14),vec3f(0.3,1.,0.25),vec3f(0.21,0.42,1.))[choose_cascade(p)],1.);}
     let albedo=select(base.rgb,vec3f(0.5),mode==8u);
     let f0=mix(vec3f(0.04),albedo,metal);
     let diffuse=albedo*(1.-metal);
     let lambert=frame.modes.y==1u || (frame.modes.y==2u && s.uv.x<0.5);
-    let material=Shading(n,v,diffuse,f0,rough,nv,transmit,lambert);
+    let filtered=extra.g<0.;
+    var through=vec3f(0.);
+    if transmit>0.{
+        if filtered{
+            through=sheet_color(extra.rgb)*(1.-metal);
+        }else{
+            let leaf=mix(diffuse,vec3f(luma(diffuse)),0.125)*vec3f(1.48,1.36,1.12);
+            through=min(leaf,vec3f(1.));
+        }
+    }
+    if mode==24u {
+        let neutral=vec3f(0.008,0.009,0.012)+vec3f(min(0.23,luma(base.rgb))*0.27);
+        return vec4f(select(neutral,sqrt(through*transmit),transmit>0.),1.);
+    }
+    let material=Shading(n,v,diffuse,f0,rough,nv,transmit,through,filtered,lambert);
     let sky=irradiance(n);
     let reflection=reflect(-v,n);
     let reflected_sky=radiance(reflection,rough*(frame.sky.w-1.))*frame.sun_color.w;
@@ -523,13 +559,18 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     if local_weight>0.001 && captures.dims.x>0u {
         spec_env=mix(spec_env,local_radiance(p,reflection,rough,reflected_sky),local_weight);
     }
-    let sky_spec=environment_brdf(f0,nv,rough)*spec_env*mix(1.,0.34,transmit);
+    let sky_spec=environment_brdf(f0,nv,rough)*spec_env*select(mix(1.,0.34,transmit),1.,filtered);
     let spec_ao=clamp(pow(nv+ao,exp2(-16.*rough-1.))-1.+ao,0.,1.);
     let bounce=indirect_light(p,n);
     if mode==12u{return vec4f(bounce.rgb,1.);}
     if mode==13u{return vec4f(vec3f(bounce.w),1.);}
     let diffuse_env=sky*frame.sun_color.w*bounce.w+bounce.rgb;
-    var color=(diffuse_env*ao+contact*extra.a)*diffuse+sky_spec*spec_ao*mix(1.,bounce.w,rough);
+    var indirect=diffuse_env*diffuse;
+    if transmit>0.{
+        let back=irradiance(-n)*frame.sun_color.w*bounce.w+bounce.rgb;
+        indirect=mix(indirect,back*through,transmit*select(0.31,1.,filtered));
+    }
+    var color=indirect*ao+contact*extra.a*diffuse+sky_spec*spec_ao*mix(1.,bounce.w,rough);
     color+=brdf(material,frame.sun.xyz)*frame.sun_color.xyz*frame.sun.w*sun_vis;
     for(var i=0u;i<frame.counts.x;i++){
         let light=lights[i];
@@ -546,7 +587,7 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
         color+=brdf(material,l)*light.color.rgb*(falloff*light.color.w);
     }
     if unlit { color=albedo; }
-    color+=max(extra.rgb,vec3f(0.));
+    color+=emitted(extra.rgb);
     if baking{return vec4f(color,dist);}
     return vec4f(fogged(s.uv,color,p,-v,ambient.y),1.);
 }
