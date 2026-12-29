@@ -470,7 +470,7 @@ pub struct Pipelines {
     pub screen: w::BindGroupLayout,
     pub reflections: w::BindGroupLayout,
     inputs: w::BindGroupLayout,
-    pub shadows: [[w::RenderPipeline; 3]; 3],
+    pub shadows: [[w::RenderPipeline; 4]; 3],
     pub geometry: [w::RenderPipeline; 4],
     transparency: [w::RenderPipeline; 2],
     transparent_depth: w::RenderPipeline,
@@ -564,6 +564,7 @@ impl Pipelines {
                 sun.build(gpu, &format!("depth{i}"), None),
                 sun.build(gpu, &format!("sun{i}"), Some("shadow_fs")),
                 sun.build(gpu, &format!("leaf{i}"), Some("shadow_fs")),
+                sun.build(gpu, &format!("terrain_depth{i}"), None),
             ]
         });
         let fullscreen = |fs: &str, format: F| {

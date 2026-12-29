@@ -331,10 +331,6 @@ struct ShadowRaster {
 fn shadow_vertex(v:Input,cascade:u32)->ShadowRaster {
     let object_id=visible_indices[v.instance];
     let o=objects[object_id];
-    if o.flags.y==1u {
-        let terrain_vertex=landscape_vertex(v,o);
-        return ShadowRaster(frame.cascades[cascade]*vec4f(terrain_vertex.world,1.),vec2f(0.),vec2f(0.,1.));
-    }
     let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,true).world;
     return ShadowRaster(frame.cascades[cascade]*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
 }
@@ -343,6 +339,15 @@ fn simple_shadow(v:Input,cascade:u32)->ShadowRaster {
     let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,false).world;
     return ShadowRaster(frame.cascades[cascade]*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
 }
+// Fully opaque terrain only writes depth. Reuse the exact displacement
+// function without invoking cutout sampling or a fragment stage.
+fn terrain_depth(v:Input,cascade:u32)->vec4f {
+    let o=objects[visible_indices[v.instance]];
+    return frame.cascades[cascade]*vec4f(landscape_vertex(v,o).world,1.);
+}
+@vertex fn terrain_depth0(v:Input)->@builtin(position) vec4f{return terrain_depth(v,0u);}
+@vertex fn terrain_depth1(v:Input)->@builtin(position) vec4f{return terrain_depth(v,1u);}
+@vertex fn terrain_depth2(v:Input)->@builtin(position) vec4f{return terrain_depth(v,2u);}
 @vertex fn depth0(v:Input)->@builtin(position) vec4f{return simple_shadow(v,0u).pos;}
 @vertex fn depth1(v:Input)->@builtin(position) vec4f{return simple_shadow(v,1u).pos;}
 @vertex fn depth2(v:Input)->@builtin(position) vec4f{return simple_shadow(v,2u).pos;}

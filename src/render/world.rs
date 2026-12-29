@@ -68,6 +68,7 @@ pub struct RenderStats {
 pub struct GpuMesh {
     vertex: w::Buffer,
     index: w::Buffer,
+    format: w::IndexFormat,
     ranges: [Range<u32>; 3],
     pub bounds: Bounds,
 }
@@ -81,8 +82,15 @@ impl GpuMesh {
             indices.extend_from_slice(l);
             ranges[n + 1] = if l.is_empty() { ranges[n].clone() } else { start..indices.len() as u32 };
         }
-        let index = gpu.buffer("Triangles", w::BufferUsages::INDEX, &indices);
-        Self { vertex, index, ranges, bounds: g.bounds() }
+        // Index width depends on the largest vertex index, independently
+        // of the number of faces and the combined length of the LODs.
+        let (index, format) = if g.vertices.len() <= usize::from(u16::MAX) + 1 {
+            let narrow: Vec<_> = indices.into_iter().map(|i| i as u16).collect();
+            (gpu.buffer("Triangles", w::BufferUsages::INDEX, &narrow), w::IndexFormat::Uint16)
+        } else {
+            (gpu.buffer("Triangles", w::BufferUsages::INDEX, &indices), w::IndexFormat::Uint32)
+        };
+        Self { vertex, index, format, ranges, bounds: g.bounds() }
     }
     pub fn bytes(&self) -> u64 {
         self.vertex.size() + self.index.size()
@@ -761,7 +769,7 @@ impl Resources {
             }
             if bound != Some(b.geo) {
                 pass.set_vertex_buffer(0, m.vertex.slice(..));
-                pass.set_index_buffer(m.index.slice(..), w::IndexFormat::Uint32);
+                pass.set_index_buffer(m.index.slice(..), m.format);
                 bound = Some(b.geo);
             }
             pass.draw_indexed(m.ranges[b.lod].clone(), 0, b.instances.clone());
@@ -778,7 +786,7 @@ struct Paths {
 impl Instance {
     fn paths(&self) -> Paths {
         if self.flags[1] == 1 {
-            return Paths { geometry: 1, shadow: 1 };
+            return Paths { geometry: 1, shadow: 3 };
         }
         if self.surface[3] < 0. {
             return Paths { geometry: 4, shadow: 0 };
