@@ -117,6 +117,7 @@ pub struct Uniform {
     pages: [[u32; 4]; 16],
     contact: V,
     grade: V,
+    meter: V,
     pub(super) air: V,
     ripples: [[V; 2]; 8],
 }
@@ -201,7 +202,9 @@ impl Uniform {
         let mut list = DrawList::new(camera.position, panes, options.quality, size, cache.update);
         list.plants = cache.plants;
         list.preview_lods = options.preview_lods;
-        list.shade_transparency = options.view == ViewMode::Lit || options.baking || options.capture;
+        list.shade_transparency =
+            matches!(options.view, ViewMode::Lit | ViewMode::Exposure) || options.baking || options.capture;
+        let meter = &post.local_exposure;
         list.shadow_texel = splits.map(|r| 2. * r / pixels);
         if !options.baking && !options.capture {
             list.limit_shadows(camera, env, splits);
@@ -234,7 +237,12 @@ impl Uniform {
                 post.fxaa as u8 as f32,
                 camera.near,
             ],
-            modes: [options.view as u32, post.diffuse as u32, post.tonemap as u32, options.selected],
+            modes: [
+                if options.view == ViewMode::Exposure { 0 } else { options.view as u32 },
+                post.diffuse as u32,
+                post.tonemap as u32,
+                options.selected,
+            ],
             splits: [splits[0], splits[1], splits[2], pixels.recip()],
             counts: [
                 0,
@@ -260,9 +268,10 @@ impl Uniform {
             grade: [
                 if post.grade.active() { post.grade.amount } else { 0. },
                 if options.grade_split { 0.5 } else { 0. },
-                0.,
-                0.,
+                f32::from(meter.active(options.view)),
+                f32::from(options.view == ViewMode::Exposure),
             ],
+            meter: [meter.shadows, meter.highlights, meter.edges, meter.detail],
             gi_origin: [0.; 4],
             gi_step: [1.; 4],
             gi_dims: [0; 4],
@@ -559,6 +568,7 @@ pub struct Pipelines {
     pub(super) visibility: Option<super::visibility::Kernels>,
     grade_inputs: w::BindGroupLayout,
     grade: w::BindGroupLayout,
+    exposure: super::exposure::Kernels,
     inputs: w::BindGroupLayout,
     pub shadows: [[w::RenderPipeline; 4]; 3],
     pub geometry: [w::RenderPipeline; 6],
@@ -740,6 +750,7 @@ impl Pipelines {
             visibility: super::visibility::Kernels::new(gpu),
             grade_inputs,
             grade,
+            exposure: super::exposure::Kernels::new(gpu),
             inputs,
             shadows,
             geometry,
@@ -772,6 +783,7 @@ pub struct Targets {
     pub(super) reflections: super::reflections::Bindings,
     pub(super) air: super::air::Grid,
     pub(super) grade: super::grade::Bindings,
+    exposure: super::exposure::Grid,
     ambient: Target,
     bounce: Target,
     pub(super) lit: Target,
@@ -848,6 +860,7 @@ impl Targets {
         let lit = Target::new(gpu, "Radiance", size, HDR);
         let composite = Target::new(gpu, "Reflections", size, HDR);
         let bloom = [2, 4, 8].map(|n| Target::new(gpu, "Bloom", smaller(n), HDR));
+        let exposure = super::exposure::Grid::new(gpu, &pipes.exposure, &bloom[0].view, size);
         let graded = Target::new(gpu, "Display transform", size, HDR);
         let history = std::array::from_fn(|_| Target::new(gpu, "Temporal history", size, HDR));
         let output = Target::new(gpu, "Viewport", size, OUTPUT);
@@ -881,7 +894,8 @@ impl Targets {
             screen,
             reflections: super::reflections::Bindings::empty(gpu, &pipes.reflections, sky, &air.integral),
             air,
-            grade: super::grade::Bindings::new(gpu, &pipes.grade),
+            grade: super::grade::Bindings::new(gpu, &pipes.grade, &exposure.view),
+            exposure,
             ambient,
             bounce,
             lit,
@@ -1060,8 +1074,12 @@ impl Targets {
         p: &Pipelines,
         frame: &w::BindGroup,
         phase: Option<usize>,
+        local_exposure: bool,
     ) {
         self.screen_pass(encoder, frame, 3, &p.prefilter, &self.bloom[0]);
+        if local_exposure {
+            self.exposure.encode(encoder, &p.exposure);
+        }
         self.screen_pass(encoder, frame, 4, &p.down, &self.bloom[1]);
         self.screen_pass(encoder, frame, 5, &p.down, &self.bloom[2]);
         self.screen_pass(encoder, frame, 3, &p.lens, &self.coc);

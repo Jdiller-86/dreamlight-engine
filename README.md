@@ -29,6 +29,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Backlight a material.** Use separate color, silhouette and transmitted-light maps to shade a leaf, a paper screen or thin cloth. Check the filter and the fraction of light crossing a surface with the pixel inspector.
 - **Light a scene.** Bake a directional light field and local HDR reflections. Use the mirror view to see which parts of the forest a moving vehicle reflects.
 - **Shape mist.** Place moving banks of fog and clearings. Light the air with the sun, points and spots. Inspect the scattered light and its GPU cost separately.
+- **Balance bright and shaded areas.** Meter exposure locally, check where the image changes and tune the shadow lift, highlight recovery and fine contrast.
 - **Grade the image.** Shape RGB and individual channel curves against a viewport histogram. Preview the result beside the original, then save a reusable `.cube` color table.
 - **Edit shaders live.** Change six WGSL sources in Studio or watch an external folder. Apply a new lighting model, inspect compiler errors and keep the last working renderer on screen.
 - **Compare settings.** Render a fixed view across nine combinations of lighting, grading or material controls. Select one to apply both values in a single undoable edit.

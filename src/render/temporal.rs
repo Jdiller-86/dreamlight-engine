@@ -1,6 +1,6 @@
 //! Stable sampling, previous transforms, and the rules for camera cuts.
 use super::frame::{Options, Uniform};
-use crate::scene::{Camera, Id, Pose, Quality, Scene, ViewMode};
+use crate::scene::{Camera, Id, LocalExposure, Pose, Quality, Scene, ViewMode};
 use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
 
@@ -9,6 +9,7 @@ pub(super) struct History {
     pub poses: HashMap<Id, Pose>,
     pub time: f32,
     camera: Option<Camera>,
+    meter: LocalExposure,
     pub plants: super::plants::Field,
     ticks: u32,
 }
@@ -41,6 +42,10 @@ impl History {
         if !active(scene, options) {
             self.reset();
             return None;
+        }
+        if self.meter != scene.post.local_exposure {
+            self.reset();
+            self.meter = scene.post.local_exposure.clone();
         }
         if self.camera.as_ref().is_some_and(|prev| {
             prev.position.distance_squared(cam.position) > 6.25

@@ -120,6 +120,13 @@ fn main() -> Result<()> {
                 ..Default::default()
             },
             exposure: 0.74,
+            local_exposure: LocalExposure {
+                enabled: true,
+                shadows: 1.31,
+                highlights: 0.39,
+                edges: 0.71,
+                detail: 0.142,
+            },
             contrast: 1.106,
             bloom: 0.043,
             temperature: 0.265,

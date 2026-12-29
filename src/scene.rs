@@ -150,7 +150,8 @@ choices!(ViewMode {
     Scattering,
     WaterDepth,
     PlantMotion,
-    Transmission
+    Transmission,
+    Exposure
 });
 record!(Air {
     enabled: bool = false,
@@ -217,7 +218,21 @@ record!(ColorGrade {
     curves:[Vec<Vec2>;4]=std::array::from_fn(|_|vec![Vec2::ZERO,Vec2::ONE]),
 });
 record!(ContactLight { enabled: bool = false, radius: f32 = 0.68, thickness: f32 = 0.11, strength: f32 = 1. });
+record!(LocalExposure {
+    enabled: bool = false,
+    shadows: f32 = 1.05,
+    highlights: f32 = 0.42,
+    edges: f32 = 0.58,
+    detail: f32 = 0.08,
+});
+impl LocalExposure {
+    pub fn active(&self, view: ViewMode) -> bool {
+        self.enabled && matches!(view, ViewMode::Lit | ViewMode::Lighting | ViewMode::Exposure)
+    }
+}
 record!(Post {
+    #[serde(skip_serializing_if = "unchanged")]
+    local_exposure: LocalExposure = LocalExposure::default(),
     #[serde(skip_serializing_if = "unchanged")]
     grade: ColorGrade = ColorGrade::default(),
     #[serde(skip_serializing_if = "unchanged")]
@@ -1447,6 +1462,14 @@ impl Scene {
             }
         }
         self.post.grade.validate()?;
+        let meter = &self.post.local_exposure;
+        ensure!(
+            (0.0..=3.).contains(&meter.shadows)
+                && (0.0..=3.).contains(&meter.highlights)
+                && (0.0..=1.).contains(&meter.edges)
+                && (-0.2..=0.4).contains(&meter.detail),
+            "Invalid local exposure"
+        );
         let c = &self.post.contact_light;
         ensure!(
             (0.01..=5.).contains(&c.radius)

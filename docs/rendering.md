@@ -118,6 +118,12 @@ The forward pass blends translucent shells in linear light. It sorts instances b
 
 Temporal accumulation uses subpixel camera jitter, previous transforms and a history reset on cuts. A still defaults to 16 samples when temporal filtering is active. Movie export and interactive rendering advance time. Pass `--samples 1` to look at the first, unaccumulated frame. Do not estimate play speed from a still capture, which includes loading and image encoding.
 
+## Local exposure
+
+The [exposure meter](../src/render/exposure.rs) retains a log luminance sample in the spare channel of each half-resolution bloom pixel. On a 16∶9 frame it measures roughly 60 × 34 tiles, each with 24 bins from −12 to +11 stops relative to a unit of exposed linear light. Each sample contributes a count and a first moment to adjacent bins. The [compute kernels](../shaders/exposure.wgsl) reduce them with workgroup-local integer atomics. A range filter and separable spatial blur leave the two values independent through the final trilinear lookup.
+
+The tone pass divides the moments by the interpolated weight and mixes in a wider spatial average. Sparse bins fall back to that average. Blending a wide blur with a bilateral estimate follows the discussion of ringing in [Jasmin Patry’s SIGGRAPH presentation](https://advances.realtimerendering.com/s2021/jpatry_advances2021/index.html). A smooth curve limits the correction around 18 percent gray. The fine contrast term uses the residual around the edge-aware estimate. The result is applied to the HDR color before tone mapping and color grading. The exposure field is spatial and has no history, CPU readback or impact on irradiance and reflection bakes. Disabling it skips all three dispatches.
+
 ## Visibility
 
 Frustum culling, spatial cells, level of detail and shadow caster rejection run by default. Opaque rock and bark have a separate rendering path so the GPU can discard covered fragments before material evaluation. Transparent and cutout surfaces still use coverage tests.

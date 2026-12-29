@@ -1,6 +1,7 @@
 //! Native deferred rendering, shared by editor, game and offline capture.
 mod air;
 mod effects;
+mod exposure;
 mod gpu;
 mod grade;
 mod impressions;
@@ -303,7 +304,9 @@ impl Renderer {
         if let Some(t) = &self.timer {
             t.mark(encoder, 3);
         }
-        let ponds = if !options.capture && matches!(options.view, ViewMode::Lit | ViewMode::WaterDepth) {
+        let ponds = if !options.capture
+            && matches!(options.view, ViewMode::Lit | ViewMode::WaterDepth | ViewMode::Exposure)
+        {
             self.resources.ponds()
         } else {
             None
@@ -317,14 +320,14 @@ impl Renderer {
             self.history.poses = poses;
             self.history.time = options.time;
         }
-        if options.view == ViewMode::Lit {
+        if matches!(options.view, ViewMode::Lit | ViewMode::Exposure) {
             self.effects.encode(&self.gpu, encoder, &self.targets, group);
             self.targets.transparent(encoder, &self.pipes, group, &self.resources, &sub);
         }
         if let Some(t) = &self.timer {
             t.mark(encoder, 4);
         }
-        self.targets.post(encoder, &self.pipes, group, phase);
+        self.targets.post(encoder, &self.pipes, group, phase, scene.post.local_exposure.active(options.view));
         if let Some(t) = &self.timer {
             t.end(encoder);
         }

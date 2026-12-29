@@ -14,8 +14,8 @@ use wgpu as w;
 pub(super) fn layout(gpu: &Gpu) -> w::BindGroupLayout {
     gpu.device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
         label: Some("Display color table"),
-        entries: &[w::BindGroupLayoutEntry {
-            binding: 5,
+        entries: &[5, 6].map(|binding| w::BindGroupLayoutEntry {
+            binding,
             visibility: w::ShaderStages::FRAGMENT,
             ty: w::BindingType::Texture {
                 sample_type: w::TextureSampleType::Float { filterable: true },
@@ -23,7 +23,7 @@ pub(super) fn layout(gpu: &Gpu) -> w::BindGroupLayout {
                 multisampled: false,
             },
             count: None,
-        }],
+        }),
     })
 }
 pub(super) struct Bindings {
@@ -34,7 +34,7 @@ pub(super) struct Bindings {
     split: bool,
 }
 impl Bindings {
-    pub fn new(gpu: &Gpu, layout: &w::BindGroupLayout) -> Self {
+    pub fn new(gpu: &Gpu, layout: &w::BindGroupLayout, meter: &w::TextureView) -> Self {
         let texture = gpu.device.create_texture(&w::TextureDescriptor {
             label: Some("Creative grade"),
             size: w::Extent3d { width: EDGE as u32, height: EDGE as u32, depth_or_array_layers: EDGE as u32 },
@@ -49,7 +49,10 @@ impl Bindings {
         let group = gpu.device.create_bind_group(&w::BindGroupDescriptor {
             label: Some("Creative grade"),
             layout,
-            entries: &[w::BindGroupEntry { binding: 5, resource: w::BindingResource::TextureView(&view) }],
+            entries: &[
+                w::BindGroupEntry { binding: 5, resource: w::BindingResource::TextureView(&view) },
+                w::BindGroupEntry { binding: 6, resource: w::BindingResource::TextureView(meter) },
+            ],
         });
         Self { texture, group, source: None, previous: ColorGrade::default(), split: false }
     }

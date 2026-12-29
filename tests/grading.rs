@@ -145,3 +145,86 @@ fn curve_edit_is_one_undoable_drag_and_survives_save() -> Result<()> {
     assert_eq!(app.studio.editor.scene, scene);
     Ok(())
 }
+
+#[test]
+fn metering_parameters_are_bounded_and_survive_a_project_save() -> Result<()> {
+    let mut scene = Scene::default();
+    assert!(!serde_json::to_value(&scene)?["post"].as_object().unwrap().contains_key("local_exposure"));
+    scene.post.local_exposure.enabled = true;
+    scene.post.local_exposure.shadows = 1.68;
+    let copy: Scene = serde_json::from_slice(&serde_json::to_vec(&scene)?)?;
+    assert_eq!(scene.post, copy.post);
+    assert!(!copy.post.local_exposure.active(ViewMode::Normals));
+    scene.post.local_exposure.edges = 1.02;
+    assert!(scene.validate().is_err());
+    scene.post.local_exposure.edges = 0.3;
+    scene.post.local_exposure.detail = f32::NAN;
+    assert!(scene.validate().is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a graphics device"]
+fn exposure_recovers_both_ends_without_changing_radiance_or_debug_views() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut world = Scene { terrain: None, ..Default::default() };
+    world.environment.fog_density = 0.;
+    world.camera.position = Vec3::Z * 2.;
+    world.camera.aim(Vec3::ZERO);
+    world.post = Post {
+        bloom: 0.,
+        vignette: 0.,
+        contrast: 1.,
+        temporal: false,
+        sharpness: 0.,
+        fxaa: false,
+        tonemap: Tone::Filmic,
+        ..Default::default()
+    };
+    for (id, x, luma) in [(20, -2., 0.02_f32), (21, 2., 1.55)] {
+        let mut swatch = Entity::new(id, "Meter", Vec3::X * x).with_mesh("cube");
+        swatch.transform.scale = Vec3::new(4., 5., 0.1);
+        let s = &mut swatch.mesh.as_mut().unwrap().surface;
+        s.unlit = true;
+        s.tint = Vec3::splat(luma.min(1.));
+        s.emission = Vec3::splat((luma - 1.).max(0.));
+        world.entities.push(swatch);
+    }
+    let mut opt = Options { quality: Quality::Balanced, ..Default::default() };
+    let mut r = Renderer::new(Gpu::headless()?, tmp.path(), [515, 253], opt.quality, "")?;
+    let render = |r: &mut Renderer, w: &Scene, settings: &Options| -> Result<_> {
+        r.render(w, &w.camera, settings)?;
+        r.capture()
+    };
+    let plain = render(&mut r, &world, &opt)?;
+    let p = Vec2::new(0.25, 0.5);
+    let dark = r.inspect(p)?.radiance;
+    opt.view = ViewMode::BaseColor;
+    let base = render(&mut r, &world, &opt)?;
+    world.post.local_exposure =
+        LocalExposure { enabled: true, shadows: 1.6, highlights: 1.1, detail: 0., ..Default::default() };
+    assert_eq!(base, render(&mut r, &world, &opt)?);
+    opt.view = ViewMode::Lit;
+    let adjusted = render(&mut r, &world, &opt)?;
+    assert_eq!(dark, r.inspect(p)?.radiance);
+    assert!(adjusted.get_pixel(100, 125)[0] > plain.get_pixel(100, 125)[0] + 8);
+    assert!(adjusted.get_pixel(407, 125)[0] + 8 < plain.get_pixel(407, 125)[0]);
+    opt.view = ViewMode::Exposure;
+    let map = render(&mut r, &world, &opt)?;
+    let lift = map.get_pixel(100, 125);
+    let lower = map.get_pixel(407, 125);
+    assert!(lift[0] > lift[2] && lower[2] > lower[0]);
+    opt.view = ViewMode::Lit;
+    world.post.local_exposure.enabled = false;
+    assert_eq!(render(&mut r, &world, &opt)?, plain);
+    world.post.local_exposure.enabled = true;
+    for size in [[17, 19], [127, 257], [513, 511], [515, 253]] {
+        r.resize(size, opt.quality, "")?;
+        let img = render(&mut r, &world, &opt)?;
+        assert_eq!(img.dimensions(), (size[0], size[1]));
+        if size == [515, 253] {
+            assert_eq!(img, adjusted);
+        }
+    }
+    Ok(())
+}

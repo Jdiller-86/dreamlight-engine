@@ -210,7 +210,9 @@ fn down(uv:vec2f)->vec3f {
 }
 @fragment fn bright_fs(s:Screen)->@location(0) vec4f {
     let c=down(s.uv)*frame.post.x;
-    return vec4f(c*max(0.,1.-0.90/max(luma(c),0.02)),1.);
+    var meter=1.;
+    if frame.grade.z>0.{meter=log2(max(luma(c),1./4096.));}
+    return vec4f(c*max(0.,1.-0.90/max(luma(c),0.02)),meter);
 }
 @fragment fn down_fs(s:Screen)->@location(0) vec4f {return vec4f(down(s.uv),1.);}
 fn tent(tex:texture_2d<f32>,uv:vec2f)->vec3f {
@@ -322,6 +324,28 @@ fn focal_sample(uv:vec2f)->vec3f {
     return mix(center,mix(b,c,alpha),defocus);
 }
 @group(3) @binding(5) var grade_table:texture_3d<f32>;
+@group(3) @binding(6) var meter_grid:texture_3d<f32>;
+fn local_adjustment(uv:vec2f,x:vec3f)->f32{
+    let stop=clamp(log2(max(luma(x),1./4096.)),-12.,11.);
+    let z=(stop+12.5)/24.;
+    let m=textureSampleLevel(meter_grid,bilinear,vec3f(uv,z),0.);
+    // Avoid divisions by tiny histogram masses, particularly at the
+    // boundary of an intense sub-pixel emissive and a shaded surface.
+    let valid=smoothstep(0.001,0.04,m.y);
+    let edge_mean=mix(m.z,m.x/max(m.y,0.001),valid);
+    let base=mix(m.z,edge_mean,frame.meter.z);
+    let delta=log2(0.18)-base;
+    let lift=select(frame.meter.y,frame.meter.x,delta>0.);
+    let detail=frame.meter.w*clamp(stop-edge_mean,-1.5,1.5);
+    // The smooth shoulder caps the EV shift in very dark corners and
+    // in the sky without a discontinuity at middle gray.
+    return lift*delta*inverseSqrt(13.+delta*delta)+valid*detail;
+}
+fn exposure_display(offset:f32,lit:vec3f)->vec3f{
+    let neutral=vec3f(0.25,0.26,0.29)+0.35*sqrt(saturate(luma(lit)/(1.+luma(lit))));
+    let tint=select(vec3f(0.035,0.42,0.91),vec3f(1.,0.58,0.115),offset>0.);
+    return mix(neutral,tint,1.-exp2(-2.8*abs(offset)));
+}
 @fragment fn tone_fs(s:Screen)->@location(0) vec4f {
     let uv=s.uv;
     if frame.modes.x!=0u && frame.modes.x!=8u {
@@ -329,7 +353,13 @@ fn focal_sample(uv:vec2f)->vec3f {
         return vec4f(select(raw,gamma_encode(raw),frame.modes.x==1u||frame.modes.x==10u),1.);
     }
     let bloom=tent(second,uv)*0.25+tent(third,uv)*0.35+tent(fourth,uv)*0.4;
-    let hdr=focal_sample(uv)*frame.post.x+frame.effects.x*bloom;
+    var hdr=focal_sample(uv)*frame.post.x+frame.effects.x*bloom;
+    var adjustment=0.;
+    if frame.grade.z>0. {
+        adjustment=local_adjustment(uv,hdr);
+        hdr*=exp2(adjustment);
+    }
+    if frame.grade.w>0. {return vec4f(exposure_display(adjustment,hdr),1.);}
     let corrected=hdr*vec3f(1.+frame.post.w*0.15,1.,1.-frame.post.w*0.18);
     var color=tone(corrected);
     color=mix(vec3f(luma(color)),color,frame.post.y);

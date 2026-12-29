@@ -20,6 +20,10 @@ pub enum Axis {
     Fog,
     Shafts,
     Exposure,
+    ShadowLift,
+    HighlightRecovery,
+    EdgeWeight,
+    FineContrast,
     Temperature,
     Contrast,
     Saturation,
@@ -53,6 +57,10 @@ impl Axis {
             Fog => ("Fog density", 0.004, 0., 0.5),
             Shafts => ("Light shafts", 0.1, 0., 4.),
             Exposure => ("Exposure", 0.4, -10., 10.),
+            ShadowLift => ("Shadow lift", 0.45, 0., 3.),
+            HighlightRecovery => ("Highlight recovery", 0.25, 0., 3.),
+            EdgeWeight => ("Edge weight", 0.2, 0., 1.),
+            FineContrast => ("Fine contrast", 0.08, -0.2, 0.4),
             Temperature => ("Temperature", 0.15, -1., 1.),
             Contrast => ("Contrast", 0.07, 0.25, 2.),
             Saturation => ("Saturation", 0.13, 0., 2.),
@@ -80,6 +88,10 @@ impl Axis {
             Fog => &mut s.environment.fog_density,
             Shafts => &mut s.environment.shafts,
             Exposure => &mut s.post.exposure,
+            ShadowLift => &mut s.post.local_exposure.shadows,
+            HighlightRecovery => &mut s.post.local_exposure.highlights,
+            EdgeWeight => &mut s.post.local_exposure.edges,
+            FineContrast => &mut s.post.local_exposure.detail,
             Temperature => &mut s.post.temperature,
             Contrast => &mut s.post.contrast,
             Saturation => &mut s.post.saturation,
@@ -172,6 +184,14 @@ impl Study {
                 && self.size[1] * self.rows <= 8192,
             "Study must fit in 8192 × 8192 pixels"
         );
+        if [self.x, self.y].iter().any(|axis| {
+            matches!(axis, Axis::ShadowLift | Axis::HighlightRecovery | Axis::EdgeWeight | Axis::FineContrast)
+        }) {
+            ensure!(
+                scene.post.local_exposure.enabled,
+                "Enable Local exposure in Film & exposure before comparing its controls"
+            );
+        }
         if [self.x, self.y].iter().any(|axis| matches!(axis, Axis::Bounce | Axis::BounceRadius)) {
             ensure!(
                 scene.post.contact_light.enabled && self.quality.rank() >= 2,
@@ -258,6 +278,30 @@ impl Study {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exposure_study_preserves_the_original_tile() -> Result<()> {
+        let mut scene = Scene::default();
+        let spec = Study {
+            x: Axis::ShadowLift,
+            y: Axis::HighlightRecovery,
+            step_x: 0.4,
+            step_y: 0.32,
+            ..Default::default()
+        };
+        assert!(spec.tiles(&scene).is_err());
+        scene.post.local_exposure.enabled = true;
+        let original = scene.clone();
+        let tiles = spec.tiles(&scene)?;
+        spec.apply(&mut scene, tiles[spec.original(&original)?])?;
+        assert_eq!(scene, original);
+        for tile in tiles {
+            spec.apply(&mut scene, tile)?;
+            assert_eq!(scene.post.local_exposure.shadows, tile.x);
+            assert_eq!(scene.post.local_exposure.highlights, tile.y);
+            scene.validate()?;
+        }
+        Ok(())
+    }
     #[test]
     fn screen_lighting_studies_only_offer_observable_changes() -> Result<()> {
         let mut s = Scene::default();

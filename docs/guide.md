@@ -117,6 +117,21 @@ Choose **Bake light** or **Rebake**. The editor keeps working while it captures 
 
 A scene can have up to eight captures. Begin at 128 or 256 pixels per face. A 256-pixel capture costs about 4 MiB with all mip levels. Size, fade and gain changes take effect immediately. Moving a capture temporarily disables it until rebaking. Rebuild after changing geometry, source textures or lighting. The game pack includes the local reflection atlas linked from the light field.
 
+## Recover detail in shade
+
+Open **Environment → Film & exposure**. Start with **Exposure** to set the overall brightness, then turn on **Local exposure**. In Canopy try **Forest floor** at 7.75 seconds. The same view contains sunlit leaves and a shaded bank.
+
+- **Shadows** and **Highlights** set the maximum change in stops for the surrounding light. A stop is a factor of two before the tone curve.
+- **Edge weight** helps a dark branch keep its own exposure against a bright sky. Reduce it if gentle gradients begin to look uneven.
+- **Fine contrast** controls small variations around the local brightness, such as grit and veins. Excessive values also bring out noise.
+
+Choose **Show exposure map**. Amber indicates a lift, blue indicates a reduction and gray indicates little or no adjustment. Measurements use the current frame, so a cut to a different shot needs no warm-up. Exposure works independently of the display color table. Turn local exposure off for a fixed, scene-wide response.
+
+```powershell
+.\dreamlight-cli.exe render --sequence 2 --time 7.75 --view Exposure -o Exposure.png
+.\dreamlight-cli.exe study --sequence 2 --time 7.75 --x shadow-lift --y highlight-recovery --dx 0.5 --dy 0.25 -o Range.png
+```
+
 ## Match color across scenes
 
 Choose **View → Color curves**. The graph starts with a snapshot of the viewport. Click to insert a point, drag to reshape the curve or edit **In** and **Out** numerically. The two endpoints control black and white. The curved arrow resets just the selected channel. Use **RGB** for a common transform or work on Red, Green and Blue individually. **Sample levels** updates the background histogram after a change in lighting or framing.

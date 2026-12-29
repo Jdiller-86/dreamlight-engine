@@ -722,6 +722,24 @@ impl Editor {
             }
             combo(ui, "Tone map", &mut post.tonemap, Tone::ALL);
             slider(ui, "Exposure", &mut post.exposure, -5.0..=5.);
+            let meter = &mut post.local_exposure;
+            ui.checkbox(&mut meter.enabled, "Local exposure")
+                .on_hover_text("Recover shaded and sunlit details while retaining the overall exposure.");
+            if meter.enabled {
+                slider(ui, "Shadows (EV)", &mut meter.shadows, 0.0..=3.);
+                slider(ui, "Highlights (EV)", &mut meter.highlights, 0.0..=3.);
+                slider(ui, "Edge weight", &mut meter.edges, 0.0..=1.);
+                slider(ui, "Fine contrast", &mut meter.detail, -0.2..=0.4);
+                let active = self.options.view == ViewMode::Exposure;
+                if flat(ui, "Show exposure map", active).clicked() {
+                    self.options.view = if active { ViewMode::Lit } else { ViewMode::Exposure };
+                }
+                if active {
+                    quiet(ui, "Amber lifts shadows. Blue restrains highlights. Gray holds exposure.");
+                }
+            } else if self.options.view == ViewMode::Exposure {
+                self.options.view = ViewMode::Lit;
+            }
             slider(ui, "Contrast", &mut post.contrast, 0.25..=2.);
             slider(ui, "Saturation", &mut post.saturation, 0.0..=2.);
             slider(ui, "Warmth", &mut post.temperature, -1.0..=1.);

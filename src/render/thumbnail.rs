@@ -100,7 +100,7 @@ impl Renderer {
         t.geometry(&mut encoder, &self.pipes, &stage.frame.group, &self.resources, &sub, (None, None));
         t.lighting(&mut encoder, &self.pipes, &stage.frame.group, None);
         t.transparent(&mut encoder, &self.pipes, &stage.frame.group, &self.resources, &sub);
-        t.post(&mut encoder, &self.pipes, &stage.frame.group, None);
+        t.post(&mut encoder, &self.pipes, &stage.frame.group, None, false);
         self.gpu.queue.submit([encoder.finish()]);
         let mut pixels = self.gpu.read_rgba(&t.output.tex, [0, 0], SIZE)?;
         let ids = self.gpu.read_rgba(&t.colors[3].tex, [0, 0], SIZE)?;

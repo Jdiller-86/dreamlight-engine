@@ -14687,7 +14687,7 @@
     "bias": 0.14000000059604645,
     "bounce": 1.7599999904632568,
     "enabled": true,
-    "file": "assets/lighting/e1b43c7a8a7ee05506c2.dlgi",
+    "file": "assets/lighting/fe08b70a29ad2b954b32.dlgi",
     "grid": {
       "clamp": 5.800000190734863,
       "counts": [
@@ -14905,6 +14905,13 @@
         ]
       ],
       "lut": ""
+    },
+    "local_exposure": {
+      "detail": 0.1420000046491623,
+      "edges": 0.7099999785423279,
+      "enabled": true,
+      "highlights": 0.38999998569488525,
+      "shadows": 1.309999942779541
     },
     "saturation": 0.9100000262260437,
     "sharpness": 0.3319999873638153,

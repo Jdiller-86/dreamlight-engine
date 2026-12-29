@@ -31,7 +31,8 @@ struct Frame {
     land: vec4u,
     pages: array<vec4u,16>,
     contact:vec4f, // world radius, solid thickness, bounce gain, water contacts
-    grade:vec4f, // display look amount, ungraded fraction
+    grade:vec4f, // display look amount, ungraded fraction, local exposure, visualization
+    meter:vec4f, // shadow lift, highlight protection, edge weight, fine contrast
     air:vec4f, // range (zero for analytic fog), variation, inverse scale, local lights
     ripples:array<vec4f,16>, // surface XYZ, age / pressure, length, speed, lifetime
 }
