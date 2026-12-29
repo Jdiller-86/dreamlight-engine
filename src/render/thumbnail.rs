@@ -99,6 +99,7 @@ impl Renderer {
         let t = &stage.targets;
         t.geometry(&mut encoder, &self.pipes, &stage.frame.group, &self.resources, &sub, None);
         t.lighting(&mut encoder, &self.pipes, &stage.frame.group);
+        t.transparent(&mut encoder, &self.pipes, &stage.frame.group, &self.resources, &sub);
         t.post(&mut encoder, &self.pipes, &stage.frame.group, None);
         self.gpu.queue.submit([encoder.finish()]);
         let mut pixels = self.gpu.read_rgba(&t.output.tex, [0, 0], SIZE)?;

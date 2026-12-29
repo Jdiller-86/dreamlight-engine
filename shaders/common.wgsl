@@ -132,3 +132,28 @@ fn local_radiance(p:vec3f,ray:vec3f,rough:f32,fallback:vec3f)->vec3f {
     }
     return value/max(weight,1.)+fallback*max(1.-weight,0.);
 }
+
+fn rotate_sky(d:vec3f)->vec3f {
+    return vec3f(d.x*frame.sky.x-d.z*frame.sky.y,d.y,d.z*frame.sky.x+d.x*frame.sky.y);
+}
+
+// Order-two real spherical harmonics with cosine convolution folded into the coefficients.
+fn irradiance(n:vec3f)->vec3f {
+    let a=rotate_sky(n);
+    var total=frame.sh[0].rgb*0.282095;
+    total+=0.488603*(a.y*frame.sh[1].rgb+a.z*frame.sh[2].rgb+a.x*frame.sh[3].rgb);
+    total+=1.092548*(a.x*a.y*frame.sh[4].rgb+a.y*a.z*frame.sh[5].rgb+a.x*a.z*frame.sh[7].rgb);
+    total+=0.315392*(3.*a.z*a.z-1.)*frame.sh[6].rgb+0.546274*(a.x*a.x-a.y*a.y)*frame.sh[8].rgb;
+    return mix(frame.ground.xyz,max(total,vec3f(0.02)),smoothstep(-1.,0.5,n.y));
+}
+
+
+fn transmittance(origin:vec3f,p:vec3f)->f32 {
+    let delta=p-origin;
+    let height=frame.ground.w;
+    let a=height*(max(origin.y-frame.water.y,0.));
+    let b=height*(max(p.y-frame.water.y,0.));
+    var integral=exp(-a);
+    if abs(a-b)>0.005 {integral=(exp(-a)-exp(-b))/(b-a);}
+    return exp(-frame.fog.w*max(0.,length(delta)-frame.atmosphere.x)*integral);
+}

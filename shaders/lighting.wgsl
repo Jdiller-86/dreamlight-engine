@@ -24,9 +24,6 @@ fn point_at(uv:vec2f)->vec3f {
     let p=pixel(uv);
     return reconstruct((vec2f(p)+0.5)*frame.resolution.zw,textureLoad(depth,p,0));
 }
-fn rotate_sky(d:vec3f)->vec3f {
-    return vec3f(d.x*frame.sky.x-d.z*frame.sky.y,d.y,d.z*frame.sky.x+d.x*frame.sky.y);
-}
 fn radiance(dir:vec3f,mip:f32)->vec3f {
     let d=rotate_sky(dir);
     let uv=vec2f(atan2(d.x,-d.z)/TAU+0.5,acos(clamp(d.y,-1.,1.))/PI);
@@ -41,16 +38,6 @@ fn sky_color(d:vec3f)->vec3f {
     let sky=radiance(d,0.)+frame.sun_color.xyz*frame.sun.w*(disc+glow);
     return mix(sky,sky*vec3f(0.31,0.37,0.45),frame.weather.z);
 }
-// Order-two real spherical harmonics with cosine convolution folded into the coefficients.
-fn irradiance(n:vec3f)->vec3f {
-    let a=rotate_sky(n);
-    var total=frame.sh[0].rgb*0.282095;
-    total+=0.488603*(a.y*frame.sh[1].rgb+a.z*frame.sh[2].rgb+a.x*frame.sh[3].rgb);
-    total+=1.092548*(a.x*a.y*frame.sh[4].rgb+a.y*a.z*frame.sh[5].rgb+a.x*a.z*frame.sh[7].rgb);
-    total+=0.315392*(3.*a.z*a.z-1.)*frame.sh[6].rgb+0.546274*(a.x*a.x-a.y*a.y)*frame.sh[8].rgb;
-    return mix(frame.ground.xyz,max(total,vec3f(0.02)),smoothstep(-1.,0.5,n.y));
-}
-
 fn shadow_coord(p:vec3f,i:i32)->vec3f {
     let q=frame.cascades[i]*vec4f(p,1.);
     return q.xyz*vec3f(0.5,-0.5,1.)+vec3f(0.5,0.5,0.);
@@ -207,15 +194,6 @@ fn occlusion_and_shafts(uv:vec2f,dist:f32)->vec2f {
         sum+=vec3f(v.xy,1.)*w;
     }}
     return sum.xy/max(sum.z,0.000001);
-}
-fn transmittance(origin:vec3f,p:vec3f)->f32 {
-    let delta=p-origin;
-    let height=frame.ground.w;
-    let a=height*(max(origin.y-frame.water.y,0.));
-    let b=height*(max(p.y-frame.water.y,0.));
-    var integral=exp(-a);
-    if abs(a-b)>0.005 {integral=(exp(-a)-exp(-b))/(b-a);}
-    return exp(-frame.fog.w*max(0.,length(delta)-frame.atmosphere.x)*integral);
 }
 fn fogged(color:vec3f,p:vec3f,dir:vec3f,shafts:f32)->vec3f {
     let trans=transmittance(frame.eye.xyz,p);

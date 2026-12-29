@@ -216,6 +216,7 @@ impl Renderer {
         }
         if options.view == ViewMode::Lit {
             self.effects.encode(&self.gpu, encoder, &self.targets, group);
+            self.targets.transparent(encoder, &self.pipes, group, &self.resources, &sub);
         }
         if let Some(t) = &self.timer {
             t.mark(encoder, 3);

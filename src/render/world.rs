@@ -774,6 +774,9 @@ impl Instance {
         if self.flags[1] == 1 {
             return Paths { geometry: 1, shadow: 1 };
         }
+        if self.surface[3] < 0. {
+            return Paths { geometry: 4, shadow: 0 };
+        }
         let draped = (self.flags[3] & (3 << 18)) != 0;
         let coated = self.flags[3] >> 25 != 0;
         let cutout = self.surface[3] > 0.;
@@ -816,10 +819,32 @@ impl Instance {
         } else {
             mat.rough
         };
-        let cutoff = if s.cutoff < 0. { mat.cutoff } else { s.cutoff };
+        // Positive thresholds clip silhouettes. Negative values identify the
+        // transparent draw path, leaving alpha free for texture coverage.
+        let cutoff = match s.coverage {
+            Coverage::Auto if s.cutoff >= 0. => s.cutoff,
+            Coverage::Auto if mat.blend => -1.,
+            Coverage::Auto => mat.cutoff,
+            Coverage::Opaque => 0.,
+            Coverage::Cutout if s.cutoff < 0. => 0.5,
+            Coverage::Cutout => s.cutoff.max(0.0001),
+            Coverage::Blend => -1.,
+            Coverage::Glass => -2.,
+        };
         let trans = s.transmission.max(mat.transmission);
         let wind = s.wind.max(mat.wind);
-        let base = if mapped { Vec4::ONE } else { mat.base };
+        let mut base = if mapped { Vec4::ONE } else { mat.base };
+        if cutoff < 0. {
+            base.w = if s.opacity >= 0. {
+                s.opacity.min(1.)
+            } else if mat.blend {
+                mat.base.w
+            } else if s.coverage == Coverage::Glass {
+                0.25
+            } else {
+                base.w
+            };
+        }
         let wear = (s.weathering.clamp(0., 1.) * 255.).round() as u32;
         let bark = mat.bark.map_or(0, |a| 512 | (((a.clamp(0., 1.) * 255.) as u32) << 10));
         let debris = mat.debris.map_or(0, |d| (1 + d as u32) << 20);
@@ -868,10 +893,14 @@ pub struct Submission {
     pub update: [bool; 3],
     pub indices: Vec<u32>,
     pub batches: [Vec<Batch>; 4],
+    pub transparent: Vec<Batch>,
 }
 type Buckets = BTreeMap<(usize, usize, usize, usize), Vec<u32>>;
 pub struct DrawList {
     buckets: [Buckets; 4],
+    // Distance, material, geometry, LOD and visible object index.
+    transparent: Vec<(f32, usize, usize, usize, u32)>,
+    pub(super) shade_transparency: bool,
     frusta: [Frustum; 4],
     update: [bool; 3],
     eye: Vec3,
@@ -904,6 +933,8 @@ impl DrawList {
             shadow_texel: [0.; 3],
             update,
             buckets: Default::default(),
+            transparent: vec![],
+            shade_transparency: true,
             frusta: matrices.map(Frustum::new),
             eye,
             lod_scale,
@@ -1007,12 +1038,23 @@ impl DrawList {
                 self.stats.visible += 1;
                 self.stats.objects[lod] += 1;
             }
+            if paths.geometry == 4 {
+                if i == 0 {
+                    if self.shade_transparency {
+                        self.transparent.push((d, mat, geo, lod, idx));
+                    } else {
+                        self.buckets[0].entry((2, mat, geo, lod)).or_default().push(idx);
+                    }
+                }
+                break;
+            }
             let path = if i == 0 { paths.geometry } else { paths.shadow };
             self.buckets[i].entry((path, mat, geo, lod)).or_default().push(idx);
         }
     }
     pub fn flatten(&mut self, res: &Resources) -> Result<Submission> {
-        let count = self.buckets.iter().flat_map(|b| b.values()).map(Vec::len).sum::<usize>();
+        let count =
+            self.transparent.len() + self.buckets.iter().flat_map(|b| b.values()).map(Vec::len).sum::<usize>();
         ensure!(count <= 3_400_000, "Exceeded visible instance budget");
         let mut sub =
             Submission { update: self.update, indices: Vec::with_capacity(count), ..Default::default() };
@@ -1030,6 +1072,16 @@ impl DrawList {
                 sub.indices.append(batch);
                 sub.batches[i].push(Batch { path, mat, geo, lod, instances: start..sub.indices.len() as u32 });
             }
+        }
+        // Do not batch equal materials across shells. The inside and outside
+        // of a distant shell must both be blended before either near surface.
+        self.transparent.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, mat, geo, lod, index) in self.transparent.drain(..) {
+            let start = sub.indices.len() as u32;
+            sub.indices.push(index);
+            self.stats.triangles += res.meshes[geo].ranges[lod].len() as u64;
+            sub.transparent.push(Batch { path: 0, mat, geo, lod, instances: start..start + 1 });
+            self.stats.draws += 3;
         }
         self.stats.frame_bytes = (sub.indices.len() * 4 + self.dynamic.len() * size_of::<Instance>()) as u64;
         Ok(sub)
@@ -1058,7 +1110,7 @@ impl GeometryCost {
 impl Submission {
     pub(super) fn breakdown(&self, res: &Resources, queue: &DrawList, scene: &Scene) -> Vec<GeometryCost> {
         let mut index = HashMap::<Id, GeometryCost>::new();
-        for (pass, batches) in self.batches.iter().enumerate() {
+        for (pass, batches) in self.batches.iter().enumerate().chain(std::iter::once((4, &self.transparent))) {
             for b in batches {
                 let count = res.meshes[b.geo].ranges[b.lod].len() as u64 / 3;
                 for &i in &self.indices[b.instances.start as usize..b.instances.end as usize] {
@@ -1071,9 +1123,9 @@ impl Submission {
                         name: scene.get(id).map_or_else(|| "Terrain".into(), |e| e.name.clone()),
                         ..Default::default()
                     });
-                    if pass == 0 {
+                    if pass == 0 || pass == 4 {
                         row.instances += 1;
-                        row.lod[b.lod] += count;
+                        row.lod[b.lod] += count * if pass == 4 { 3 } else { 1 };
                     } else {
                         row.shadows[pass - 1] += count;
                     }

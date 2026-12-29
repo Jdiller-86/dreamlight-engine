@@ -147,6 +147,7 @@ impl Uniform {
         let panes = [vp, cascades[0], cascades[1], cascades[2]];
         cache.matrices = cascades;
         let mut list = DrawList::new(camera.position, panes, options.quality, size, cache.update);
+        list.shade_transparency = options.view == ViewMode::Lit || options.baking || options.capture;
         list.shadow_texel = splits.map(|r| 2. * r / pixels);
         list.zoom = (0.5359 / (0.5 * camera.fov.to_radians()).tan()).clamp(1., 3.);
         if options.baking {
@@ -435,6 +436,8 @@ pub struct Pipelines {
     inputs: w::BindGroupLayout,
     pub shadows: [[w::RenderPipeline; 3]; 3],
     pub geometry: [w::RenderPipeline; 4],
+    transparency: [w::RenderPipeline; 2],
+    transparent_depth: w::RenderPipeline,
     ambient: w::RenderPipeline,
     lighting: w::RenderPipeline,
     surface: w::RenderPipeline,
@@ -505,6 +508,20 @@ impl Pipelines {
             ("rigid_vs", "cutout_fs"),
         ]
         .map(|(vs, fs)| geo.build(gpu, vs, Some(fs)));
+        let transparent_depth = geo.build(gpu, "geometry_vs", Some("glass_depth"));
+        let mut read_only = depth_state(false);
+        read_only.as_mut().unwrap().depth_write_enabled = Some(false);
+        let transparency = [w::Face::Front, w::Face::Back].map(|face| {
+            Pipeline {
+                module: &mesh,
+                layouts: &[&frame, &material, &material, &reflections],
+                vertices: geo.vertices,
+                colors: &[HDR],
+                depth: read_only.clone(),
+                blend: Some(w::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            }
+            .build_culled(gpu, "geometry_vs", Some("glass_fs"), Some(face))
+        });
         let sun = Pipeline { colors: &[], depth: depth_state(true), ..geo };
         let shadows = std::array::from_fn(|i| {
             [
@@ -541,6 +558,8 @@ impl Pipelines {
             inputs,
             shadows,
             geometry,
+            transparency,
+            transparent_depth,
             ambient,
             lighting,
             surface,
@@ -710,6 +729,44 @@ impl Targets {
         });
         pass.set_bind_group(0, frame, &[]);
         res.draw(&mut pass, &sub.batches[0], &pipes.geometry);
+    }
+    pub(super) fn transparent(
+        &self,
+        encoder: &mut w::CommandEncoder,
+        pipes: &Pipelines,
+        frame: &w::BindGroup,
+        res: &Resources,
+        sub: &Submission,
+    ) {
+        if sub.transparent.is_empty() {
+            return;
+        }
+        {
+            let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
+                label: Some("Blended and glazed surfaces"),
+                color_attachments: &[self.composite.color(false)],
+                depth_stencil_attachment: Some(depth(&self.depth.view, false)),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, frame, &[]);
+            pass.set_bind_group(3, &self.reflections.group, &[]);
+            for batch in &sub.transparent {
+                for pipe in &pipes.transparency {
+                    res.draw(&mut pass, std::slice::from_ref(batch), std::slice::from_ref(pipe));
+                }
+            }
+        }
+        // A final visibility pass keeps the front pane's normals,
+        // motion, depth and original selection id available to Studio and TAA.
+        let attachments = self.colors.each_ref().map(|t| t.color(false));
+        let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
+            label: Some("Transparent front surface"),
+            color_attachments: &attachments,
+            depth_stencil_attachment: Some(depth(&self.depth.view, false)),
+            ..Default::default()
+        });
+        pass.set_bind_group(0, frame, &[]);
+        res.draw(&mut pass, &sub.transparent, std::slice::from_ref(&pipes.transparent_depth));
     }
     fn screen_pass(
         &self,

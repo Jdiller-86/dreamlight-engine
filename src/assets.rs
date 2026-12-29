@@ -67,6 +67,7 @@ pub struct Material {
     pub metal: f32,
     pub emission: Vec3,
     pub cutoff: f32,
+    pub blend: bool,
     pub normal: f32,
     pub transmission: f32,
     pub wind: f32,
@@ -84,6 +85,7 @@ impl Default for Material {
             metal: 0.,
             emission: Vec3::ZERO,
             cutoff: 0.,
+            blend: false,
             normal: 1.,
             transmission: 0.,
             wind: 0.,
@@ -335,7 +337,11 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
         if cutoff > 0. && root.join(&sidecar).is_file() {
             maps.opacity = sidecar.clone();
         }
+        // A separate silhouette map identifies vegetation card sets.
+        // Keep them alpha-tested even when the source exporter wrote BLEND.
+        let blend = m.alpha_mode() == gltf::material::AlphaMode::Blend && maps.opacity.is_empty();
         Material {
+            blend,
             slot: m.index().map_or_else(|| fallback.clone(), |i| slots[i].clone()),
             bark: None,
             debris: None,

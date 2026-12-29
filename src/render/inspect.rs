@@ -122,7 +122,7 @@ impl Renderer {
                 T(&g[2].view),
                 T(&g[3].view),
                 T(&targets.depth.view),
-                T(&targets.lit.view),
+                T(&targets.composite.view),
                 T(&g[4].view),
             ],
         );

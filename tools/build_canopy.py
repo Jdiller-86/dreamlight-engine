@@ -14,7 +14,12 @@ pale = paint("Lacquered zinc", (0.465,0.493,0.443),0.65,0.46)
 patina = paint("Waxed iron", (0.133,0.127,0.101),0.6,0.57)
 rail = paint("Handrail", (0.20,0.186,0.15),0.54,0.57)
 sea = paint("Storm blue", (0.074,0.16,0.16),0.35,0.49)
-glazing = paint("Insulated glass", (0.014,0.052,0.059),0.72,0.136)
+glazing = paint("Insulated glass", (0.055,0.127,0.145),0.012,0.089)
+glazing.node_tree.nodes.get("Principled BSDF").inputs["Alpha"].default_value=0.34
+glazing.surface_render_method="BLENDED"
+linen = paint("Worn leather", (0.21,0.067,0.024),0,0.76)
+inside = paint("Interior enamel", (0.56,0.493,0.351),0.07,0.65)
+sole = paint("Resin mat", (0.036,0.047,0.046),0.02,0.72)
 rust = paint("Oxide", (0.312,0.093,0.035),0.45,0.65)
 signal = paint("Vermilion", (0.73,0.111,0.022),0.22,0.42)
 yellow = paint("Primer", (0.72,0.32,0.046),0.23,0.435)
@@ -23,11 +28,15 @@ cork = paint("Timber", (0.26,0.135,0.059),0,0.88)
 tire = paint("Rubber", (0.021,0.021,0.018),0.025,0.93)
 red = paint("Deep oxide", (0.197,0.028,0.012),0.37,0.61)
 
-def shell(levels,mat,bevel=0):
+def shell(levels,mat,bevel=0,open_top=False,open_bottom=False):
     v=[]
     for z,w,d,r in levels:
         v.extend([(w-r,-d,z),(w,-d+r,z),(w,d-r,z),(w-r,d,z),(-w+r,d,z),(-w,d-r,z),(-w,-d+r,z),(-w+r,-d,z)])
-    f=[tuple(range(7,-1,-1)),tuple(range(len(v)-8,len(v)))]
+    f=[]
+    if not open_bottom:
+        f.append(tuple(range(7,-1,-1)))
+    if not open_top:
+        f.append(tuple(range(len(v)-8,len(v))))
     for layer in range(len(levels)-1):
         for j in range(8):
             lo=layer*8+j
@@ -47,13 +56,59 @@ def spar(a,b,w,h,material,bevel=0.007):
     o.rotation_euler=delta.to_track_quat('Z','Y').to_euler()
     return o
 
+def interior():
+    # Contrasting interior sill, sealed floor, two benches and a route chart.
+    shell([(1.115,1.072,.723,.191),(1.273,1.228,.871,.206),(1.99,1.267,.886,.197)],inside,.012,True)
+    shell([(1.211,1.158,.81,.184),(1.237,1.181,.829,.191)],sole,.004)
+    for j in range(14):
+        box((-.716+.11*j,0,1.241),(.015,1.646,.01),coal)
+    for s in (-1,1):
+        box((s*.956,0,1.487),(.386,1.263,.457),sea,.022)
+        box((s*.947,0,1.715),(.501,1.332,.101),linen,.043)
+        box((s*1.159,0,1.971),(.103,1.324,.496),linen,.045,(0,.103*s,0))
+        for j in range(-2,3):
+            box((s*1.09,j*.24,1.982),(.024,.012,.388),rust,.004,(0,.103*s,0))
+        for y in (-.58,.58):
+            rod((s*1.205,y,1.71),(s*1.117,y,2.298),.023,pale,0,12)
+        rod((s*1.117,-.58,2.298),(s*1.117,.58,2.298),.021,pale,0,12)
+        for x in (-1,1):
+            # Cabin floor-to-ceiling stanchions and rolled edge of the window rubber.
+            rod((x*.677,s*.579,1.241),(x*.677,s*.579,3.109),.025,yellow,0,12)
+            disc((x*.677,s*.579,3.085),Z,.066,.048,patina,0,12)
+            disc((x*.677,s*.579,1.287),Z,.05,.082,patina,0,12)
+            for z in (1.84,2.483):
+                rod((x*.677,s*.579,z),(x*.677,s*.922,z),.019,rail,0,12)
+        box((0,s*.917,2.026),(2.199,.054,.049),tire,.009)
+        box((0,s*.969,3.082),(2.346,.05,.074),tire,.011)
+        box((s*1.277,0,2.035),(.05,1.484,.063),tire,.009)
+        box((s*1.389,0,3.084),(.054,1.582,.06),tire,.009)
+        box((s*1.25,0,2.006),(.12,1.418,.044),patina,.008)
+        box((0,s*.901,2.006),(2.22,.11,.055),patina,.007)
+        # Webbing and hand loops suspended on brushed steel bars.
+        rod((-1.09,s*.338,3.05),(1.09,s*.338,3.05),.023,pale,0,14)
+        for j in range(3):
+            x=(j-1)*.497+.127*s
+            disc((x,s*.338,3.05),X,.032,.059,patina,0,12)
+            box((x,s*.338,2.956),(.038,.013,.199),linen)
+            ring((x,s*.338,2.783),Y,.085,.014,yellow,18)
+        box((s*.61,0,3.077),(.114,.65,.068),patina,.009)
+        box((s*.61,0,3.034),(.072,.58,.029),lamp,.009)
+    box((0,.928,2.854),(.689,.071,.377),sea,.014)
+    box((0,.889,2.854),(.637,.016,.326),inside,.006)
+    letters("NORTH RIDGE",(0,.876,2.94),.056,patina)
+    box((0,.876,2.81),(.512,.007,.012),red)
+    for k in range(3):
+        disc((-.239+k*.239,.871,2.81),Y,.025,.007,red,0,10)
+        disc((-.239+k*.239,.864,2.81),Y,.014,.007,cream,0,10)
+
 def cabin():
-    shell([(1.06,1.08,0.73,0.185),(1.29,1.25,0.895,0.225),(1.97,1.306,0.925,0.212)],cream,0.026)
+    shell([(1.06,1.08,0.73,0.185),(1.29,1.25,0.895,0.225),(1.97,1.306,0.925,0.212)],cream,0.026,True)
     shell([(0.99,1.074,0.729,0.185),(1.13,1.151,0.79,0.208)],sea,0.018)
-    shell([(1.25,1.247,0.899,0.216),(1.42,1.279,0.917,0.214)],signal,0.012)
-    shell([(1.465,1.28,0.919,0.216),(1.501,1.282,0.923,0.217)],red,0.006)
-    shell([(1.948,1.312,0.939,0.212),(2.024,1.311,0.941,0.21)],patina,0.013)
-    shell([(2.01,1.295,0.918,0.205),(3.143,1.404,0.978,0.226)],glazing,0.028)
+    shell([(1.25,1.247,0.899,0.216),(1.42,1.279,0.917,0.214)],signal,0.012,True,True)
+    shell([(1.465,1.28,0.919,0.216),(1.501,1.282,0.923,0.217)],red,0.006,True,True)
+    shell([(1.948,1.312,0.939,0.212),(2.024,1.311,0.941,0.21)],patina,0.013,True,True)
+    interior()
+    shell([(2.01,1.295,0.918,0.205),(3.143,1.404,0.978,0.226)],glazing,0.015,True,True)
     shell([(3.108,1.425,0.997,0.21),(3.222,1.438,1.034,0.249),(3.324,1.262,0.91,0.207)],cream,0.029)
     shell([(3.226,1.44,1.039,0.25),(3.25,1.413,1.023,0.239)],patina,0.004)
     shell([(3.31,1.26,0.907,0.206),(3.36,1.196,0.85,0.173)],pale,0.016)
@@ -303,5 +358,6 @@ def receiver():
 
 if __name__=="__main__":
     cabin()
-    station()
-    receiver()
+    if '--car-only' not in sys.argv:
+        station()
+        receiver()

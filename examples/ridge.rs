@@ -619,6 +619,12 @@ fn main() -> Result<()> {
         e.transform.scale = Vec3::splat(1.02);
         let mesh = e.mesh.as_mut().unwrap();
         mesh.surface.weathering = 0.91;
+        if id == 300 {
+            let (_, glass) = mesh.edit_binding("Insulated glass");
+            glass.coverage = Coverage::Glass;
+            glass.opacity = 0.38;
+            glass.weathering = 0.38;
+        }
         if id == 301 {
             let (_, boards) = mesh.edit_binding("Timber");
             boards.maps = layer("weathered_brown_planks");

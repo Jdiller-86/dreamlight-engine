@@ -893,3 +893,76 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     if frame.modes.x==15u {glow=vec3f(pressure.w,max(0.,-pressure.x)*32.,max(0.,pressure.x)*150.);}
     return GBuffer(vec4f(albedo,metal),vec4f(n,rough),vec4f(glow,s.arm.r),(v.index+1u)|bits,clamp(motion,vec2f(-2.),vec2f(2.)));
 }
+
+// Blended layers draw after opaque lighting, still in scene-linear HDR.
+// Closed shells submit their inside before the outside. A later pass records
+// the nearest covered surface for focus, editor selection and reprojection.
+fn coverage(v:Raster,o:Object)->f32 {
+    let alpha=textureSample(base_map,tex_sampler,v.uv*o.detail.xy,0).a;
+    return clamp(alpha*o.base.a*v.color.a,0.,1.);
+}
+@fragment fn glass_depth(v:Raster,@builtin(front_facing) front:bool)->GBuffer {
+    let a=coverage(v,objects[v.index]);
+    let g=shade(v,front,2u);
+    if a<0.015{discard;}
+    return g;
+}
+fn forward_layer(v:Raster,front:bool)->vec4f {
+    let o=objects[v.index];
+    let a=coverage(v,o);
+    let g=shade(v,front,2u);
+    let glass=o.surface.w < -1.5;
+    let unlit=(o.flags.w&1u)!=0u;
+    let eye=safe_unit(frame.eye.xyz-v.world);
+    let wear=f32((o.flags.w>>1u)&255u)/255.;
+    let st=vec2f(v.local.x+v.local.z*0.81,v.local.y);
+    let footprint=max(length(dpdx(v.local)),length(dpdy(v.local)));
+    var n=g.normal.xyz;
+    var rough=g.normal.w;
+    var dust=0.;
+    if glass && wear>0. {
+        let broad=noise(st*6.1);
+        let streaks=noise(st*vec2f(72.,3.3)+broad);
+        let fine=noise(st*188.);
+        let thin=1.-smoothstep(0.003,0.022,footprint);
+        dust=wear*smoothstep(0.52,0.86,0.45*broad+0.37*streaks+0.18*mix(0.5,fine,thin));
+        rough=clamp(rough+dust*0.32,0.03,0.98);
+        let slope=vec2f(broad-0.5,streaks-0.5)*0.021*wear;
+        n=safe_unit(n+v.tangent.xyz*slope.x+cross(n,v.tangent.xyz)*slope.y);
+    }
+    let nv=clamp(abs(dot(n,eye)),0.,1.);
+    let dir=reflect(-eye,n);
+    let r=rotate_sky(dir);
+    let uv=vec2f(atan2(r.x,-r.z)/TAU+0.5,acos(clamp(r.y,-1.,1.))/PI);
+    let sky=textureSampleLevel(panorama,local_filter,uv,rough*frame.sky.w).rgb;
+    let ambient=mix(frame.ground.rgb,sky,smoothstep(-0.14,0.01,dir.y))*frame.sky.z*frame.sun_color.w;
+    let env=local_radiance(v.world,dir,rough,ambient);
+    let base=g.color.rgb;
+    let fog=transmittance(frame.eye.xyz,v.world);
+    let haze=frame.fog.rgb*(0.22+frame.sun_color.w*0.73);
+    var opacity=a;
+    var color=base;
+    if glass {
+        // Two air/glass interfaces with incoherent internal reflections.
+        let f=0.042+0.958*pow5(1.-nv);
+        let fresnel=2.*f/(1.+f);
+        let absorbed=1.-pow(1.-a,1./sqrt(0.567+0.433*nv*nv));
+        let diffuse=min(1.,absorbed+0.31*dust);
+        let reflected=fresnel*select(0.35,1.,front)*(1.-0.66*rough);
+        opacity=reflected+(1.-reflected)*diffuse;
+        let tint=base*(0.11+irradiance(n)*frame.sun_color.w*0.39);
+        color=env*reflected+tint*(diffuse*(1.-reflected))+dust*vec3f(0.105,0.079,0.045);
+    }else if !unlit {
+        let spec=mix(vec3f(0.04),base,g.color.a);
+        let fresnel=spec+(vec3f(1.)-spec)*pow5(1.-nv);
+        let sun=frame.sun_color.rgb*(frame.sun.w*max(dot(n,frame.sun.xyz),0.)/PI);
+        color=a*(base*(irradiance(n)*frame.sun_color.w+sun)*(1.-g.color.a)+env*fresnel);
+    }else{
+        color=base*a;
+    }
+    if a<=0.001{discard;}
+    return vec4f(mix(haze*opacity,color+g.light.rgb*a,fog),opacity);
+}
+@fragment fn glass_fs(v:Raster,@builtin(front_facing) front:bool)->@location(0) vec4f {
+    return forward_layer(v,front);
+}

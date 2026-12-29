@@ -594,7 +594,20 @@ impl Litter {
         Ok(recipe)
     }
 }
+choices!(Coverage { Auto, Opaque, Cutout, Blend, Glass });
+impl Coverage {
+    fn inherited(&self) -> bool {
+        matches!(self, Self::Auto)
+    }
+}
+fn source_opacity(v: &f32) -> bool {
+    *v == -1.
+}
 record!(Surface {
+    #[serde(skip_serializing_if = "Coverage::inherited")]
+    coverage: Coverage = Coverage::Auto,
+    #[serde(skip_serializing_if = "source_opacity")]
+    opacity: f32 = -1.,
     // Empty inherits the model. A directory provides diff.jpg, normal.jpg, arm.jpg, alpha.png.
     maps: String = String::new(),
     tint: Vec3 = Vec3::ONE,

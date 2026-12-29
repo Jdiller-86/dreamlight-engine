@@ -57,6 +57,10 @@ Select an imported model and open **Material → Slot**. The whole mesh provides
 
 Shift-click a surface and follow **Edit material** in the sample window to find its slot, including on a generated plant. On the west anchorage, try the **Timber** slot. The board scan runs along each plank and leaves metal bolts and painted braces independent. Use unique names when exporting a model. Fallback names for duplicate or unnamed materials depend on export order.
 
+Set **Coverage** to **Glass** for panes, then adjust opacity, roughness and weathering. For an ordinary translucent surface use **Blend**. **Cutout** keeps crisp edges on leaf cards. **Auto** follows imported alpha settings and treats a separate `alpha.png` silhouette as a cutout. Blended surfaces sort by instance, so split intersecting panes into separate pieces. Glass retains its own depth and motion for camera focus and selection.
+
+### Add a script
+
 For your own project, **Ctrl+N** creates a scene with a cube. Import assets with **Ctrl+I**. Use glTF or GLB for models and keep external buffers and textures beside the source file. A script runs once per fixed tick on each object that owns it. In the **Script** drawer, try a rotating object with a message on interaction.
 
 ```rhai

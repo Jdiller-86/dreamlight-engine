@@ -957,7 +957,13 @@ impl Editor {
                         rgb(ui, "Tint", &mut s.tint);
                         present(ui, "Roughness", &mut s.roughness);
                         present(ui, "Metallic", &mut s.metallic);
-                        present(ui, "Alpha cut", &mut s.cutoff);
+                        combo(ui, "Coverage", &mut s.coverage, Coverage::ALL);
+                        if matches!(s.coverage, Coverage::Blend | Coverage::Glass | Coverage::Auto) {
+                            present(ui, "Opacity", &mut s.opacity);
+                        }
+                        if matches!(s.coverage, Coverage::Cutout | Coverage::Auto) {
+                            present(ui, "Alpha cut", &mut s.cutoff);
+                        }
                         vector(ui, "Emission", &mut s.emission, 0.05);
                         pair(ui, "UV scale", &mut s.uv_scale, 0.001, 1000.);
                         slider(ui, "Normals", &mut s.normal, 0.0..=3.);

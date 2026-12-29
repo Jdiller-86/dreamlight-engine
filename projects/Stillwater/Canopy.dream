@@ -7305,6 +7305,38 @@
         "lod_bias": 1.0,
         "material": "",
         "part": -1,
+        "slots": {
+          "Insulated glass": {
+            "material": "",
+            "surface": {
+              "coverage": "Glass",
+              "cutoff": -1.0,
+              "emission": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maps": "",
+              "metallic": -1.0,
+              "normal": 1.0,
+              "opacity": 0.3799999952316284,
+              "roughness": -1.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "transmission": 0.0,
+              "unlit": false,
+              "uv_scale": [
+                1.0,
+                1.0
+              ],
+              "weathering": 0.3799999952316284,
+              "wind": 0.0
+            }
+          }
+        },
         "source": "assets/instruments/cable_car.glb",
         "surface": {
           "cutoff": -1.0,

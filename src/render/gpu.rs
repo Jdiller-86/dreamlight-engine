@@ -245,6 +245,15 @@ pub struct Pipeline<'a> {
 }
 impl Pipeline<'_> {
     pub fn build(&self, gpu: &Gpu, vs: &str, fs: Option<&str>) -> w::RenderPipeline {
+        self.build_culled(gpu, vs, fs, None)
+    }
+    pub fn build_culled(
+        &self,
+        gpu: &Gpu,
+        vs: &str,
+        fs: Option<&str>,
+        cull_mode: Option<w::Face>,
+    ) -> w::RenderPipeline {
         let name = fs.unwrap_or(vs);
         let groups: Vec<_> = self.layouts.iter().copied().map(Some).collect();
         let layout = gpu.device.create_pipeline_layout(&w::PipelineLayoutDescriptor {
@@ -268,7 +277,7 @@ impl Pipeline<'_> {
                 buffers: self.vertices,
                 compilation_options: Default::default(),
             },
-            primitive: w::PrimitiveState { cull_mode: None, ..Default::default() },
+            primitive: w::PrimitiveState { cull_mode, ..Default::default() },
             fragment: fs.map(|entry| w::FragmentState {
                 module: self.module,
                 entry_point: Some(entry),
