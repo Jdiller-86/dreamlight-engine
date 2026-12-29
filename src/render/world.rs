@@ -67,8 +67,28 @@ pub struct RenderStats {
     pub frame_bytes: u64,
     pub terrain_triangles: u64,
 }
+// Keep position and UV at full precision for both material and depth passes.
+// Rigid meshes share an all-zero second stream instead of storing twenty-four
+// empty bytes of skinning data per vertex. Static terrain also uses the extra
+// stream for its per-vertex tints.
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub(super) struct Attributes {
+    position: [f32; 3],
+    uv: [f32; 2],
+    normal: [f32; 3],
+    tangent: [f32; 4],
+    color: [f32; 4],
+}
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub(super) struct Weights {
+    joints: [u16; 4],
+    weights: [f32; 4],
+}
 pub struct GpuMesh {
     vertex: w::Buffer,
+    skin: Option<w::Buffer>,
     index: w::Buffer,
     format: w::IndexFormat,
     ranges: [Range<u32>; 3],
@@ -76,7 +96,25 @@ pub struct GpuMesh {
 }
 impl GpuMesh {
     pub fn upload(gpu: &Gpu, g: &Geometry) -> Self {
-        let vertex = gpu.buffer("Vertices", w::BufferUsages::VERTEX, &g.vertices);
+        let attributes: Vec<_> = g
+            .vertices
+            .iter()
+            .map(|v| Attributes {
+                position: v.position,
+                uv: v.uv,
+                normal: v.normal,
+                tangent: v.tangent,
+                color: v.color,
+            })
+            .collect();
+        let vertex = gpu.buffer("Vertices", w::BufferUsages::VERTEX, &attributes);
+        let skin = if g.vertices.iter().any(|v| v.joints != [0; 4] || v.weights != [0.; 4]) {
+            let weights: Vec<_> =
+                g.vertices.iter().map(|v| Weights { joints: v.joints, weights: v.weights }).collect();
+            Some(gpu.buffer("Joint attributes", w::BufferUsages::VERTEX, &weights))
+        } else {
+            None
+        };
         let mut indices = g.indices.clone();
         let mut ranges = [0..indices.len() as u32, 0..0, 0..0];
         for (n, l) in g.lods.iter().enumerate() {
@@ -92,10 +130,10 @@ impl GpuMesh {
         } else {
             (gpu.buffer("Triangles", w::BufferUsages::INDEX, &indices), w::IndexFormat::Uint32)
         };
-        Self { vertex, index, format, ranges, bounds: g.bounds() }
+        Self { vertex, skin, index, format, ranges, bounds: g.bounds() }
     }
     pub fn bytes(&self) -> u64 {
-        self.vertex.size() + self.index.size()
+        self.vertex.size() + self.index.size() + self.skin.as_ref().map_or(0, w::Buffer::size)
     }
 }
 struct Loaded {
@@ -214,6 +252,7 @@ pub struct Resources {
     patches: Patches,
     models: HashMap<String, Loaded>,
     meshes: Vec<GpuMesh>,
+    rigid: w::Buffer,
     groups: Vec<w::BindGroup>,
     textures: HashMap<Vec<Maps>, (usize, MaterialViews)>,
     grains: HashMap<String, w::TextureView>,
@@ -249,6 +288,7 @@ impl Resources {
             patches: Default::default(),
             models: HashMap::new(),
             meshes: vec![],
+            rigid: gpu.alloc("No joints", w::BufferUsages::VERTEX, size_of::<Weights>() as u64),
             groups: vec![],
             textures: HashMap::new(),
             grains: HashMap::new(),
@@ -586,6 +626,17 @@ impl Resources {
             self.shadows_dirty = true;
             self.models.insert(key, Loaded { model, parts });
         }
+        let capacity = self
+            .meshes
+            .iter()
+            .filter(|m| m.skin.is_none())
+            .map(|m| m.vertex.size() / size_of::<Attributes>() as u64)
+            .max()
+            .unwrap_or(0);
+        let bytes = capacity * size_of::<Weights>() as u64;
+        if bytes > self.rigid.size() {
+            self.rigid = gpu.alloc("No joints", w::BufferUsages::VERTEX, bytes);
+        }
         // Resolve mesh layers after all assets and ground populations. Entity order
         // in a file is unrelated to the scene hierarchy.
         for e in &scene.entities {
@@ -659,7 +710,7 @@ impl Resources {
             list.resident_slots = self.residents.slots.clone();
             list.stats.resident = list.resident.len() as u32;
         }
-        list.stats.meshes = self.meshes.iter().map(GpuMesh::bytes).sum();
+        list.stats.meshes = self.meshes.iter().map(GpuMesh::bytes).sum::<u64>() + self.rigid.size();
         if let (Some(f), Some(_)) = (&self.field, &scene.terrain) {
             let t = &f.spec;
             if t.detail.geometry {
@@ -839,6 +890,8 @@ impl Resources {
         let mut last = None;
         let mut bound = None;
         let mut pipeline = None;
+        let mut skinned = false;
+        pass.set_vertex_buffer(1, self.rigid.slice(..));
         for b in set {
             if pipeline != Some(b.path) {
                 pass.set_pipeline(&pipes[b.path]);
@@ -851,6 +904,10 @@ impl Resources {
             }
             if bound != Some(b.geo) {
                 pass.set_vertex_buffer(0, m.vertex.slice(..));
+                if skinned || m.skin.is_some() {
+                    pass.set_vertex_buffer(1, m.skin.as_ref().unwrap_or(&self.rigid).slice(..));
+                    skinned = m.skin.is_some();
+                }
                 pass.set_index_buffer(m.index.slice(..), m.format);
                 bound = Some(b.geo);
             }

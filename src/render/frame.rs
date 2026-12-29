@@ -1,5 +1,5 @@
 use super::{gpu::*, texture::Sky, world::*};
-use crate::{geometry::Vertex, scene::*};
+use crate::scene::*;
 use bytemuck::{Pod, Zeroable};
 use glam::{
     Mat4, Vec3,
@@ -535,9 +535,14 @@ impl Pipelines {
         let mesh = module(gpu, "Geometry", mesh_src.into());
         let light = module(gpu, "Light transport", screen_src.into());
         let vertices = w::VertexBufferLayout {
-            array_stride: size_of::<Vertex>() as u64,
+            array_stride: size_of::<Attributes>() as u64,
             step_mode: w::VertexStepMode::Vertex,
-            attributes: &w::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4,3=>Float32x2,4=>Float32x4,5=>Uint16x4,6=>Float32x4],
+            attributes: &w::vertex_attr_array![0=>Float32x3,3=>Float32x2,1=>Float32x3,2=>Float32x4,4=>Float32x4],
+        };
+        let skin = w::VertexBufferLayout {
+            array_stride: size_of::<Weights>() as u64,
+            step_mode: w::VertexStepMode::Vertex,
+            attributes: &w::vertex_attr_array![5=>Uint16x4,6=>Float32x4],
         };
         let depth_state = |shadow: bool| {
             Some(w::DepthStencilState {
@@ -555,7 +560,7 @@ impl Pipelines {
         let geo = Pipeline {
             module: &mesh,
             layouts: &[&frame, &material, &material],
-            vertices: &[Some(vertices)],
+            vertices: &[Some(vertices), Some(skin)],
             colors: &MRT,
             depth: depth_state(false),
             blend: None,
