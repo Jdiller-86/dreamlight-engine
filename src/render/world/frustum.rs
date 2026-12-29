@@ -6,18 +6,45 @@ use super::*;
 pub(in crate::render) const TURN: f32 = 0.043;
 pub(in crate::render) const MOTION: [f32; 3] = [0.035, 0.025, 0.035];
 
-#[derive(Clone, Copy)]
+// Test four planes per vector. Zero-filled lanes always accept a box.
+#[derive(Clone, Copy, Default)]
+struct Planes {
+    x: Vec4,
+    y: Vec4,
+    z: Vec4,
+    w: Vec4,
+}
+impl Planes {
+    #[inline]
+    fn distances(self, p: Vec3, h: Vec3) -> (Vec4, Vec4) {
+        let s = self.x * p.x + self.y * p.y + self.z * p.z + self.w;
+        let r = self.x.abs() * h.x + self.y.abs() * h.y + self.z.abs() * h.z;
+        (s, r)
+    }
+}
+#[derive(Clone, Copy, Default)]
 pub(super) struct Frustum {
     // Six clip planes and up to nine support planes for the swept volume.
-    planes: [Vec4; 15],
+    groups: [Planes; 4],
     count: usize,
 }
 impl Frustum {
     pub(super) fn new(m: Mat4) -> Self {
         let [x, y, z, w] = m.transpose().to_cols_array_2d().map(Vec4::from);
-        let mut planes = [Vec4::ZERO; 15];
-        planes[..6].copy_from_slice(&[w + x, w - x, w + y, w - y, z, w - z]);
-        Self { planes, count: 6 }
+        let mut f = Self::default();
+        for v in [w + x, w - x, w + y, w - y, z, w - z] {
+            f.push(v);
+        }
+        f
+    }
+    fn push(&mut self, plane: Vec4) {
+        let i = self.count % 4;
+        let pack = &mut self.groups[self.count / 4];
+        pack.x[i] = plane.x;
+        pack.y[i] = plane.y;
+        pack.z[i] = plane.z;
+        pack.w[i] = plane.w;
+        self.count += 1;
     }
     fn limit(&mut self, cam: &Camera, sun: Vec3, aspect: f32, distance: f32, guard: f32) {
         let f = cam.forward();
@@ -40,8 +67,7 @@ impl Frustum {
             if n.length_squared() < 1.0e-9 {
                 return;
             }
-            self.planes[self.count] = n.extend(p.w - n.dot(cam.position) + guard * n.length());
-            self.count += 1;
+            self.push(n.extend(p.w - n.dot(cam.position) + guard * n.length()));
         };
         // Extrude every receiver toward the sun. A plane that faces the
         // light already contains this extrusion. At a silhouette, combine
@@ -62,20 +88,20 @@ impl Frustum {
     }
     #[inline]
     pub(super) fn contains(&self, center: Vec3, half: Vec3) -> bool {
-        self.planes[..self.count]
-            .iter()
-            .all(|p| p.truncate().dot(center) + p.w + p.truncate().abs().dot(half) >= 0.)
+        self.groups[..self.count.div_ceil(4)].iter().all(|g| {
+            let (s, r) = g.distances(center, half);
+            s.cmpge(-r).all()
+        })
     }
     #[inline]
     fn covers(&self, center: Vec3, half: Vec3) -> Option<bool> {
         let mut inside = true;
-        for &p in &self.planes[..self.count] {
-            let s = p.truncate().dot(center) + p.w;
-            let r = p.truncate().abs().dot(half);
-            if s < -r {
+        for g in &self.groups[..self.count.div_ceil(4)] {
+            let (s, r) = g.distances(center, half);
+            if s.cmplt(-r).any() {
                 return None;
             }
-            inside &= s >= r;
+            inside &= s.cmpge(r).all();
         }
         Some(inside)
     }
@@ -131,6 +157,35 @@ mod tests {
     use super::*;
     use glam::Vec2;
     #[test]
+    fn grouped_planes_match_scalar_classification() {
+        let mut rng = crate::terrain::Rng(75231);
+        let mut planes = vec![];
+        let mut f = Frustum::default();
+        for _ in 0..15 {
+            let p = rng.sphere().extend(rng.range(-3., 6.));
+            f.push(p);
+            planes.push(p);
+            for _ in 0..200 {
+                let center = rng.sphere() * rng.range(0., 7.);
+                let half = rng.sphere().abs() * rng.range(0., 4.);
+                let mut expected = Some(true);
+                for p in &planes {
+                    let d = p.truncate().dot(center) + p.w;
+                    let r = p.truncate().abs().dot(half);
+                    if d < -r {
+                        expected = None;
+                        break;
+                    }
+                    if d < r {
+                        expected = Some(false);
+                    }
+                }
+                assert_eq!(expected, f.covers(center, half));
+                assert_eq!(expected.is_some(), f.contains(center, half));
+            }
+        }
+    }
+    #[test]
     fn visible_receivers_keep_occluders_for_all_sun_directions() {
         let mut r = crate::terrain::Rng(9043);
         for _ in 0..64 {
@@ -149,9 +204,8 @@ mod tests {
             };
             let sun = env.to_sun();
             let aspect = r.range(0.6, 2.8);
-            let mut volume = Frustum::new(Mat4::IDENTITY);
             // Test the swept planes separately from the orthographic bounds.
-            volume.count = 0;
+            let mut volume = Frustum::default();
             let guard = 1.42;
             volume.limit(&cam, sun, aspect, 70., guard);
             for y in 0..=6 {
@@ -172,8 +226,7 @@ mod tests {
     #[test]
     fn off_camera_trees_are_kept_only_on_the_lit_side() {
         let cam = Camera { position: Vec3::ZERO, pitch: 0., ..Default::default() };
-        let mut v = Frustum::new(Mat4::IDENTITY);
-        v.count = 0;
+        let mut v = Frustum::default();
         v.limit(&cam, Vec3::X, 1., 10., 0.1);
         assert!(v.contains(Vec3::new(25., 0., -4.), Vec3::ONE));
         assert!(!v.contains(Vec3::new(-25., 0., -4.), Vec3::ONE));

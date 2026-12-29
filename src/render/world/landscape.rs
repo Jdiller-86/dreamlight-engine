@@ -203,7 +203,7 @@ impl TerrainMesh {
                     list.stats.terrain_triangles += triangles;
                 }
                 let path = if pass == 0 { 1 } else { 3 };
-                list.buckets[pass].entry((path, mat, geometry, 0)).or_default().push(idx);
+                list.buckets[pass].push((path, mat, geometry), 0, idx);
             }
             list.stats.submitted += 1;
         };

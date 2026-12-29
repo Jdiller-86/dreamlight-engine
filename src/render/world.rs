@@ -978,14 +978,43 @@ pub struct Submission {
     pub batches: [Vec<Batch>; 4],
     pub transparent: Vec<Batch>,
 }
-type Buckets = BTreeMap<(usize, usize, usize, usize), Vec<u32>>;
+type BatchKey = (usize, usize, usize);
+// Each stand emits long runs of one mesh and material. Keep the three
+// LOD queues together so a change in distance never causes a tree lookup.
+#[derive(Default)]
+pub(super) struct Buckets {
+    slots: BTreeMap<BatchKey, usize>,
+    bins: Vec<[Vec<u32>; 3]>,
+    last: Option<(BatchKey, usize)>,
+    count: usize,
+}
+impl Buckets {
+    #[inline]
+    fn push(&mut self, key: BatchKey, level: usize, id: u32) {
+        let index = match self.last {
+            Some((k, i)) if k == key => i,
+            _ => self.select(key),
+        };
+        self.bins[index][level].push(id);
+        self.count += 1;
+    }
+    fn select(&mut self, key: BatchKey) -> usize {
+        let index = *self.slots.entry(key).or_insert_with(|| {
+            self.bins.push(Default::default());
+            self.bins.len() - 1
+        });
+        self.last = Some((key, index));
+        index
+    }
+}
 pub struct DrawList {
-    buckets: [Buckets; 4],
+    pub(super) buckets: [Buckets; 4],
     // Distance, material, geometry, LOD and visible object index.
     transparent: Vec<(f32, usize, usize, usize, u32)>,
     pub(super) shade_transparency: bool,
     frusta: [Frustum; 4],
     update: [bool; 3],
+    active_passes: u8,
     eye: Vec3,
     lod_scale: f32,
     range_scale: f32,
@@ -1015,6 +1044,10 @@ impl DrawList {
         Self {
             zoom: 1.,
             shadow_texel: [0.; 3],
+            active_passes: 1
+                | (u8::from(update[0]) << 1)
+                | (u8::from(update[1]) << 2)
+                | (u8::from(update[2]) << 3),
             update,
             buckets: Default::default(),
             transparent: vec![],
@@ -1111,18 +1144,24 @@ impl DrawList {
                 2
             });
         }
-        for (i, frustum) in self.frusta.iter().enumerate() {
-            if i > 0
-                && (!self.update[i - 1]
-                    || !cast
-                    || (i == 3 && size < 0.95)
-                    || (i == 2 && size < 0.1024)
-                    || (i == 1 && size < 0.0025))
-            {
-                continue;
-            }
+        let mut mask = passes.any
+            & if cast && size >= 0.0025 {
+                let cascades = if size < 0.1024 {
+                    3
+                } else if size < 0.95 {
+                    7
+                } else {
+                    15
+                };
+                cascades & self.active_passes
+            } else {
+                1
+            };
+        while mask != 0 {
+            let i = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
             let bit = 1 << i;
-            if passes.any & bit == 0 || (passes.full & bit == 0 && !frustum.contains(center, half)) {
+            if passes.full & bit == 0 && !self.frusta[i].contains(center, half) {
                 continue;
             }
             let lod = if i == 0 {
@@ -1141,34 +1180,48 @@ impl DrawList {
                     if self.shade_transparency {
                         self.transparent.push((d, mat, geo, lod, idx));
                     } else {
-                        self.buckets[0].entry((2, mat, geo, lod)).or_default().push(idx);
+                        self.buckets[0].push((2, mat, geo), lod, idx);
                     }
                 }
                 break;
             }
             let path = if i == 0 { paths.geometry } else { paths.shadow };
-            self.buckets[i].entry((path, mat, geo, lod)).or_default().push(idx);
+            self.buckets[i].push((path, mat, geo), lod, idx);
         }
     }
     pub fn flatten(&mut self, res: &Resources) -> Result<Submission> {
-        let count =
-            self.transparent.len() + self.buckets.iter().flat_map(|b| b.values()).map(Vec::len).sum::<usize>();
+        let count = self.transparent.len() + self.buckets.iter().map(|b| b.count).sum::<usize>();
         ensure!(count <= 3_400_000, "Exceeded visible instance budget");
         let mut sub =
             Submission { update: self.update, indices: Vec::with_capacity(count), ..Default::default() };
         for (i, set) in self.buckets.iter_mut().enumerate() {
-            for (&(path, mat, geo, lod), batch) in set {
-                let start = sub.indices.len() as u32;
-                let tris = res.meshes[geo].ranges[lod].len() as u64 / 3 * batch.len() as u64;
-                if i == 0 {
-                    self.stats.draws += 1;
-                    self.stats.triangles += tris;
-                } else {
-                    self.stats.shadow_draws += 1;
-                    self.stats.shadow_triangles += tris;
+            if set.count == 0 {
+                continue;
+            }
+            set.count = 0;
+            for (&(path, mat, geo), &index) in &set.slots {
+                for (lod, batch) in set.bins[index].iter_mut().enumerate() {
+                    if batch.is_empty() {
+                        continue;
+                    }
+                    let start = sub.indices.len() as u32;
+                    let tris = res.meshes[geo].ranges[lod].len() as u64 / 3 * batch.len() as u64;
+                    if i == 0 {
+                        self.stats.draws += 1;
+                        self.stats.triangles += tris;
+                    } else {
+                        self.stats.shadow_draws += 1;
+                        self.stats.shadow_triangles += tris;
+                    }
+                    sub.indices.append(batch);
+                    sub.batches[i].push(Batch {
+                        path,
+                        mat,
+                        geo,
+                        lod,
+                        instances: start..sub.indices.len() as u32,
+                    });
                 }
-                sub.indices.append(batch);
-                sub.batches[i].push(Batch { path, mat, geo, lod, instances: start..sub.indices.len() as u32 });
             }
         }
         // Do not batch equal materials across shells. The inside and outside

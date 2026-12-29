@@ -30,6 +30,7 @@ pub struct Renderer {
     pub generation: u64,
     pipes: Pipelines,
     frame: FrameBuffers,
+    batches: [world::Buckets; 4],
     sky: Sky,
     targets: Targets,
     mini: Option<thumbnail::Stage>,
@@ -64,6 +65,7 @@ impl Renderer {
             effects,
             pipes,
             frame,
+            batches: Default::default(),
             sky,
             targets,
             geometry_costs: None,
@@ -85,6 +87,7 @@ impl Renderer {
     }
     pub fn reload(&mut self, root: &Path) {
         self.soil = Default::default();
+        self.batches = Default::default();
         self.resources =
             Resources::new(&self.gpu, root, &self.pipes.material, self.targets.quality.texture_size());
         self.shadows.invalidate();
@@ -101,6 +104,7 @@ impl Renderer {
         }
         if self.targets.quality != quality {
             self.soil = Default::default();
+            self.batches = Default::default();
             self.resources =
                 Resources::new(&self.gpu, &self.resources.root, &self.pipes.material, quality.texture_size());
         }
@@ -194,9 +198,11 @@ impl Renderer {
         }
         let phase = self.history.sample(scene, camera, options, &mut uniform);
         self.inverse_view = glam::Mat4::from_cols_array_2d(&uniform.inv_vp);
+        queue.buckets = std::mem::take(&mut self.batches);
         self.resources.queue(scene, &poses, &mut queue, options.time, phase.map(|_| &self.history));
         self.soil.submit(&mut queue);
         let sub = queue.flatten(&self.resources)?;
+        self.batches = std::mem::take(&mut queue.buckets);
         if let Some(costs) = &mut self.geometry_costs {
             *costs = sub.breakdown(&self.resources, &queue, scene);
         }
