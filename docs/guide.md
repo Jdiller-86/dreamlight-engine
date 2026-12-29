@@ -113,6 +113,23 @@ Shift-click a surface and follow **Edit material** in the sample window to find 
 
 Set **Coverage** to **Glass** for panes, then adjust opacity, roughness and weathering. For an ordinary translucent surface use **Blend**. **Cutout** keeps crisp edges on leaf cards. **Auto** follows imported alpha settings and treats a separate `alpha.png` silhouette as a cutout. Blended surfaces sort by instance, so split intersecting panes into separate pieces. Glass retains its own depth and motion for camera focus and selection.
 
+### Cut a rigid object into physical pieces
+
+In Canopy choose **Fracture** and select **Instrument case #540**. The workbench holds a copy above a test surface. Drag to orbit, scroll to zoom, and compare **Intact** with **Separate**. **Separation** moves the pieces for inspection without changing the mesh or launching physics. Click **Impact** to hit the object from your viewing direction, pause and step through the result. Use **Play speed** for slow motion. Switch to another drawer to return to the world.
+
+For your own asset, select a rigid object and use **Add breakable**. A rigid body in the Inspector gives the player something to hit. **Health** sets the damage threshold. **Impulse**, **Lifetime** and **Blast** govern ejection, cleanup and nearby impacts. Adjust **Crater** in the Inspector to dig into soft terrain. In Canopy, two left clicks on an instrument case will break it.
+
+- **Cells** cuts the source triangles. **Pieces** sets the requested count up to 96. **Seed** gives a repeatable layout. Increase one **Stretch** axis to make longer splinters in that local direction. Empty cells are omitted.
+- **Cut finish** sets stone, wood, alloy or foam. Adjust reflectance and color after choosing a preset. Changes participate in scene undo. Save the scene to keep the recipe. The preview camera, moving pieces and floor stay in the workbench.
+- Choose closed, rigid geometry for solid cuts. The tool leaves flat labels and sheets thin. Open or intersecting contours can leave gaps. An alert reports sections it could not close. The simulator uses a convex hull per piece and a thin box if a hull cannot be built. Use **Chips** for inexpensive box debris or for skinned assets.
+
+The CLI creates a matching PNG and JSON geometry report. Use `--intact` for the original or `--gap 0` for a fit check. The impact view advances at 60 physics steps per second.
+
+```powershell
+.\dreamlight-cli.exe fracture --entity 540 --gap 0.52 --distance 3.2 -o pieces.png
+.\dreamlight-cli.exe fracture --entity 540 --impact 0.14 --distance 4.6 -o impact.png
+```
+
 ### Add a script
 
 For your own project, **Ctrl+N** creates a scene with a cube. Import assets with **Ctrl+I**. Use glTF or GLB for models and keep external buffers and textures beside the source file. A script runs once per fixed tick on each object that owns it. In the **Script** drawer, try a rotating object with a message on interaction.

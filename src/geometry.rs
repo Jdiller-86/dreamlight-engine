@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3, Vec4};
 use std::f32::consts::{PI, TAU};
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+#[derive(Clone, Copy, Default, Debug, Pod, Zeroable)]
 pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],

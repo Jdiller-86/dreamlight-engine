@@ -995,7 +995,19 @@ fn main() -> Result<()> {
             Surface { weathering: 0.95, tint: Vec3::new(0.94, 0.83, 0.69), ..Default::default() };
         cargo.body =
             Some(Body { extents: Vec3::new(0.43, 0.245, 0.29), offset: Vec3::Y * 0.245, ..Default::default() });
-        cargo.breakable = Some(Breakable { health: 24., fragments: 17, impulse: 3.26, ..Default::default() });
+        cargo.breakable = Some(Breakable {
+            health: 24.,
+            fragments: 17,
+            impulse: 3.26,
+            fracture: Fracture {
+                core: Core::Alloy,
+                tint: Vec3::new(0.235, 0.246, 0.253),
+                roughness: 0.41,
+                metal: 0.83,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
         scene.entities.push(cargo);
     }
     let walk = Sequence {

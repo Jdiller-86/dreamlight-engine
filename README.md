@@ -27,6 +27,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Grade the image.** Shape RGB and individual channel curves against a viewport histogram. Preview the result beside the original, then save a reusable `.cube` color table.
 - **Edit shaders live.** Change six WGSL sources in Studio or watch an external folder. Apply a new lighting model, inspect compiler errors and keep the last working renderer on screen.
 - **Compare settings.** Render a fixed view across nine combinations of lighting, grading or material controls. Select one to apply both values in a single undoable edit.
+- **Break a prop.** Cut a static mesh into seeded cells. Inspect the fit, change the material on exposed faces and step through a physical impact in isolation.
 - **Give the scene behavior.** Add collision, lights, emitters, spatial audio, animated glTF models, navigation agents and event rules. Extend individual entities with Rhai scripts. Play operates on a separate simulation copy.
 - **Record a take.** Press **F8**, walk the scene and press **Esc**. Edit the camera path and timed foot contacts or replay the recorded controls through physics and game logic. Render PNG frames with WAV audio or encode MP4 using FFmpeg.
 - **Find the cost.** Press **F2** for the profiler. Inspect pass timing and per-object geometry costs by detail level and shadow cascade. Sort through the largest material arrays, compress them in the background and compare them with the source images. Build a player folder containing the scene and its reachable assets.
@@ -63,6 +64,6 @@ The trail uses material heights, a camera-adaptive mesh, drainage and physical s
 
 ## Scope and credits
 
-Dreamlight is an early independent engine. It targets small, authored desktop projects. It has no multiplayer replication, console backends, distributed asset farm or full rigid-body fracture system. Its visual target draws on public rendering and terrain research, including work by DICE. It has no affiliation with EA or DICE. No visual, feature or performance equivalence with Frostbite has been established.
+Dreamlight is an early independent engine. It targets small, authored desktop projects. It has no multiplayer replication, console backends, distributed asset farm or large-scale structural collapse simulation. Its visual target draws on public rendering and terrain research, including work by DICE. It has no affiliation with EA or DICE. No visual, feature or performance equivalence with Frostbite has been established.
 
 The code and original sample work are available under the [MIT license](LICENSE). Photogrammetry, materials, models and the HDR sky from [Poly Haven](https://polyhaven.com/license) are CC0. See the [asset inventory](projects/Stillwater/assets/sources.json) for the individual creators, source URLs and hashes. Canopy uses sound effects generated with OpenAI Sound. Fonts, icons and libraries retain their own licenses. [Third-party notices](tools/notices.py) are generated from the locked dependencies and included with binary distributions.

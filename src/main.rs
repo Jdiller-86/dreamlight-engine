@@ -18,6 +18,36 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Inspect a breakable mesh in isolation and export a GPU capture and geometry report.
+    Fracture {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(long)]
+        entity: u32,
+        #[arg(short, long, default_value = "artifacts/fracture.png")]
+        output: PathBuf,
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        #[arg(long, default_value_t = 800)]
+        height: u32,
+        #[arg(long, default_value_t = 0.42)]
+        gap: f32,
+        #[arg(long)]
+        intact: bool,
+        /// Simulate this many seconds after impact, instead of separating the cells.
+        #[arg(long)]
+        impact: Option<f32>,
+        #[arg(long, default_value_t = 26., allow_hyphen_values = true)]
+        turn: f32,
+        #[arg(long, default_value_t = 21.)]
+        elevation: f32,
+        #[arg(long, default_value_t = 3.8)]
+        distance: f32,
+        #[arg(long)]
+        pieces: Option<u32>,
+        #[arg(long)]
+        seed: Option<u32>,
+    },
     /// Export the built-in shader set to an empty folder or check a local set.
     Shaders {
         folder: PathBuf,
@@ -308,6 +338,74 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Fracture {
+            scene,
+            entity,
+            output,
+            width,
+            height,
+            gap,
+            intact,
+            impact,
+            turn,
+            elevation,
+            distance,
+            pieces,
+            seed,
+        }) => {
+            use anyhow::Context;
+            use dreamlight::fracture;
+            ensure!(
+                (64..=8192).contains(&width)
+                    && (64..=8192).contains(&height)
+                    && (0.0..=5.).contains(&gap)
+                    && (0.25..=24.).contains(&distance)
+                    && turn.is_finite()
+                    && (0.1..=89.).contains(&elevation)
+                    && impact.is_none_or(|t| (0.0..=30.).contains(&t)),
+                "Invalid fracture view"
+            );
+            let path = bundled(&scene);
+            let root = root_of(&path);
+            let world = Scene::load(&path)?;
+            let mut item = world.get(entity).context("Select an existing entity")?.clone();
+            let mesh = item.mesh.as_ref().context("Choose a mesh")?;
+            let b = item.breakable.get_or_insert_with(Default::default);
+            if let Some(n) = pieces {
+                b.fragments = n;
+            }
+            if let Some(k) = seed {
+                b.fracture.seed = k;
+            }
+            let source = dreamlight::assets::load(root, &mesh.source)?;
+            let start = Instant::now();
+            let assembly = fracture::cut(&source, mesh.part, b)?;
+            println!("{} pieces in {:.3} ms", assembly.fragments.len(), start.elapsed().as_secs_f64() * 1000.);
+            let stage = fracture::stage::Stage::new(&item, assembly.bounds, &world.environment.sky);
+            let cam = stage.camera(turn, elevation, distance, width as f32 / height as f32);
+            let mut r =
+                Renderer::new(Gpu::headless()?, root, [width, height], Quality::High, &world.environment.sky)?;
+            let state = if intact {
+                stage.world
+            } else if let Some(t) = impact {
+                let g = stage.impact(root, None, &cam, t)?;
+                println!(
+                    "Simulated {} steps, {} moving fragments, {:?}",
+                    g.ticks,
+                    g.scene.entities.len().saturating_sub(3),
+                    g.diagnostics
+                );
+                g.scene
+            } else {
+                stage.separate(&assembly, gap)?
+            };
+            for _ in 0..12 {
+                r.render(&state, &cam, &Options { time: impact.unwrap_or(0.), ..Default::default() })?;
+            }
+            r.save(&output)?;
+            atomic_write(&output.with_extension("json"), &serde_json::to_vec_pretty(&assembly.stats)?)?;
+            println!("{}   {:?}", output.display(), assembly.stats);
+        }
         Some(Command::Shaders { folder, init }) => {
             use dreamlight::render::shaders::ShaderSet;
             if init {
@@ -404,6 +502,7 @@ fn main() -> Result<()> {
                 "console" => Drawer::Console,
                 "script" => Drawer::Script,
                 "shaders" | "wgsl" => Drawer::Shaders,
+                "fracture" => Drawer::Fracture,
                 _ => anyhow::bail!("Unknown tools panel {panel}"),
             };
             if panel.eq_ignore_ascii_case("objects") {

@@ -9969,6 +9969,23 @@
       "breakable": {
         "blast_radius": 0.0,
         "crater": 0.0,
+        "fracture": {
+          "core": "Alloy",
+          "metal": 0.8299999833106995,
+          "pattern": "Cells",
+          "roughness": 0.4099999964237213,
+          "seed": 72491,
+          "stretch": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tint": [
+            0.23499999940395355,
+            0.2460000067949295,
+            0.2529999911785126
+          ]
+        },
         "fragments": 17,
         "health": 24.0,
         "impulse": 3.259999990463257,
@@ -10055,6 +10072,23 @@
       "breakable": {
         "blast_radius": 0.0,
         "crater": 0.0,
+        "fracture": {
+          "core": "Alloy",
+          "metal": 0.8299999833106995,
+          "pattern": "Cells",
+          "roughness": 0.4099999964237213,
+          "seed": 72491,
+          "stretch": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tint": [
+            0.23499999940395355,
+            0.2460000067949295,
+            0.2529999911785126
+          ]
+        },
         "fragments": 17,
         "health": 24.0,
         "impulse": 3.259999990463257,
@@ -10141,6 +10175,23 @@
       "breakable": {
         "blast_radius": 0.0,
         "crater": 0.0,
+        "fracture": {
+          "core": "Alloy",
+          "metal": 0.8299999833106995,
+          "pattern": "Cells",
+          "roughness": 0.4099999964237213,
+          "seed": 72491,
+          "stretch": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tint": [
+            0.23499999940395355,
+            0.2460000067949295,
+            0.2529999911785126
+          ]
+        },
         "fragments": 17,
         "health": 24.0,
         "impulse": 3.259999990463257,

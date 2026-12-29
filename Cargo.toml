@@ -23,6 +23,7 @@ kira = { version = "0.12", default-features = false, features = ["cpal", "wav", 
 meshopt = "0.7"
 pollster = "0.4"
 rapier3d = "0.36"
+spade = { version = "2.15", default-features = false }
 rayon = "1"
 rfd = "0.18"
 rhai = { version = "1.28", features = ["sync", "f32_float", "no_module"] }

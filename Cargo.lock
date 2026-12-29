@@ -808,6 +808,7 @@ dependencies = [
  "rhai",
  "serde",
  "serde_json",
+ "spade",
  "tempfile",
  "urlencoding",
  "wgpu",

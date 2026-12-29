@@ -208,16 +208,22 @@ impl Editor {
     }
     pub(super) fn scene_view(&mut self, ui: &mut Ui, r: &mut Renderer, texture: eg::TextureId, dt: f32) {
         if !self.maximized {
-            eg::Panel::top("View tools")
-                .resizable(false)
-                .exact_size(39.)
-                .frame(panel(BAR, 6))
-                .show(ui, |ui| self.toolbar(ui));
+            eg::Panel::top("View tools").resizable(false).exact_size(39.).frame(panel(BAR, 6)).show(ui, |ui| {
+                if self.fracture_active() {
+                    self.bench.tools(ui, r);
+                } else {
+                    self.toolbar(ui)
+                }
+            });
         }
         eg::CentralPanel::default().frame(panel(VOID, 0)).show(ui, |ui| {
             let response = image(ui, texture);
             let rect = response.rect;
             self.viewport = rect;
+            if self.fracture_active() {
+                self.bench.orbit(ui, &response);
+                return;
+            }
             let sample_camera = self.sequence_preview.as_ref().map_or(&self.camera, |(_, c)| c);
             if self.game.is_none()
                 && let Some(world) = self.pixel.as_ref().and_then(|s| s.world)

@@ -44,9 +44,10 @@ fn subject_controls(ui: &mut Ui, s: &mut Sequence, entities: &[Entity], post: &P
         line(ui);
     }
 }
-const TABS: [(Drawer, &str, &str); 9] = [
+const TABS: [(Drawer, &str, &str); 10] = [
     (Drawer::Assets, ic::FOLDER_OPEN, "Assets"),
     (Drawer::Biomes, ic::LEAF, "Biomes"),
+    (Drawer::Fracture, ic::LIGHTNING, "Fracture"),
     (Drawer::Timeline, ic::FILM_STRIP, "Sequencer"),
     (Drawer::Logic, ic::FLOW_ARROW, "Logic"),
     (Drawer::Script, ic::CODE, "Script"),
@@ -167,6 +168,7 @@ impl Editor {
         match self.drawer {
             Drawer::Assets => self.asset_browser(ui, r),
             Drawer::Biomes => self.biome_drawer(ui, r),
+            Drawer::Fracture => self.fracture_drawer(ui),
             Drawer::Timeline => self.sequence(ui, r),
             Drawer::Logic => self.logic(ui),
             Drawer::Script => self.script_editor(ui),

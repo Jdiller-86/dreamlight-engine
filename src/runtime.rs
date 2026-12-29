@@ -3,8 +3,9 @@ mod take;
 mod tracks;
 use crate::{
     audio::Cue,
+    fracture::{self, Assembly},
     navigation::Steering,
-    physics::{Physics, STEP},
+    physics::{CookedBreak, Physics, STEP},
     render::Resources,
     scene::*,
     script::{ScriptInput, Scripts},
@@ -95,6 +96,7 @@ pub struct Game {
     pub scripts: Scripts,
     trigger_logic: Logic,
     debris: HashMap<Id, f32>,
+    assemblies: HashMap<Id, Arc<CookedBreak>>,
     until_message: f32,
     vertical_speed: f32,
     next_fire: f32,
@@ -158,6 +160,7 @@ impl Game {
             grounded: false,
             trigger_logic: Logic::default(),
             debris: HashMap::new(),
+            assemblies: HashMap::new(),
             until_message: 0.,
             vertical_speed: 0.,
             next_fire: 0.,
@@ -168,6 +171,7 @@ impl Game {
             accumulator: 0.,
             seed: Rng(8152),
         };
+        s.prepare_breakables(root, resources)?;
         let poses = scene.poses();
         for e in &scene.entities {
             let p = poses[&e.id];
@@ -185,6 +189,54 @@ impl Game {
         }
         s.update_interaction();
         Ok(s)
+    }
+    fn prepare_breakables(&mut self, root: &Path, resources: Option<&Resources>) -> Result<()> {
+        let mut cooked = HashMap::new();
+        let poses = self.scene.poses();
+        let mut notes = vec![];
+        for e in &self.scene.entities {
+            let (Some(mesh), Some(b)) = (&e.mesh, &e.breakable) else {
+                continue;
+            };
+            if b.fragments == 0 || b.fracture.pattern == BreakPattern::Chips || e.scatter.is_some() {
+                continue;
+            }
+            let scale = poses[&e.id].model.to_scale_rotation_translation().0;
+            let key = (
+                &mesh.source,
+                mesh.part,
+                b.fragments,
+                serde_json::to_string(&b.fracture)?,
+                scale.to_array().map(|s| (s as f64 * 1e5).round() as i64),
+            );
+            if let Some(cached) = cooked.get(&key) {
+                self.assemblies.insert(e.id, Arc::clone(cached));
+                continue;
+            }
+            let local;
+            let model = match resources.and_then(|r| r.model(&mesh.source)) {
+                Some(m) => m,
+                None => {
+                    local = crate::assets::load(root, &mesh.source)?;
+                    &local
+                }
+            };
+            match fracture::cut(model, mesh.part, b) {
+                Ok(assembled) => {
+                    let assembly = Arc::new(CookedBreak::new(assembled, scale));
+                    self.assemblies.insert(e.id, Arc::clone(&assembly));
+                    cooked.insert(key, assembly);
+                }
+                Err(error) => notes.push(format!("{} uses chip debris. {error}", e.name)),
+            }
+        }
+        for note in notes {
+            self.note(note);
+        }
+        Ok(())
+    }
+    pub fn assembly(&self, id: Id) -> Option<&Assembly> {
+        self.assemblies.get(&id).map(|a| &a.assembly)
     }
     pub fn note(&mut self, text: impl Into<String>) {
         self.diagnostics.push_back(text.into());
@@ -562,6 +614,9 @@ impl Game {
         if let Some(b) = &e.breakable {
             self.health.insert(new_id, b.health);
         }
+        if let Some(a) = self.assemblies.get(&id).cloned() {
+            self.assemblies.insert(new_id, a);
+        }
         self.scene.entities.push(e);
         Ok(new_id)
     }
@@ -657,7 +712,48 @@ impl Game {
                 }
             }
         }
-        let count = b.fragments.min(64).min(768u32.saturating_sub(self.debris.len() as u32));
+        let available = 768usize
+            .saturating_sub(self.debris.len())
+            .min(MAX_ENTITIES.saturating_sub(self.scene.entities.len()))
+            .min(16_000_000u32.saturating_sub(self.scene.next_id()) as usize);
+        if let Some(assembly) = self.assemblies.get(&id).cloned() {
+            let inherited = self.physics.velocity(id).unwrap_or_default();
+            let density = e.body.as_ref().map_or(1., |body| body.density);
+            let friction = e.body.as_ref().map_or(0.65, |body| body.friction);
+            for (index, (next, piece)) in
+                (self.scene.next_id()..).zip(assembly.assembly.fragments.iter().take(available)).enumerate()
+            {
+                let Ok(mut part) = piece.entity(&e, next, matrix) else {
+                    continue;
+                };
+                let bounds = piece.0.model.bounds(-1);
+                let falloff = (part.transform.position - point).normalize_or_zero();
+                let radial = (part.transform.position - center).normalize_or_zero();
+                let speed = inherited
+                    + (falloff * 0.42 + radial * 0.75 + self.seed.sphere() * 0.22 + Vec3::Y * 0.48) * b.impulse;
+                let body = Body {
+                    shape: Collider::Hull,
+                    motion: MotionType::Dynamic,
+                    extents: bounds.half().max(Vec3::splat(0.001)),
+                    density,
+                    friction,
+                    bounce: 0.23,
+                    velocity: speed,
+                    ccd: true,
+                    ..Default::default()
+                };
+                part.body = Some(body);
+                if let Err(error) = self.physics.insert_fragment(&mut part, &assembly, index) {
+                    self.note(format!("Debris skipped. {error}"));
+                    continue;
+                }
+                self.physics.spin(next, self.seed.sphere() * b.impulse.min(8.) * 1.35);
+                self.debris.insert(next, self.time + b.lifetime.max(0.15));
+                self.scene.entities.push(part);
+            }
+            return;
+        }
+        let count = b.fragments.min(96).min(available as u32);
         let divisions = (count as f32).cbrt().ceil().max(1.) as u32;
         for (next, k) in (self.scene.next_id()..).zip(0..count) {
             let coord = Vec3::new(

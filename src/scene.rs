@@ -731,6 +731,9 @@ impl Contact {
 }
 record!(MaterialSlot { material: String = String::new(), surface: Surface = Surface::default() });
 record!(Mesh {
+    // Shared runtime geometry. Scene authoring keeps the intact source mesh.
+    #[serde(skip)]
+    fragment:Option<crate::fracture::Fragment> = None,
     // Unlisted slots inherit the whole-object material.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     slots: std::collections::BTreeMap<String,MaterialSlot> = Default::default(),
@@ -787,7 +790,35 @@ record!(Body {
     ccd: bool = false,
     velocity: Vec3 = Vec3::ZERO,
 });
+choices!(BreakPattern { Cells, Chips });
+choices!(Core { Stone, Wood, Alloy, Foam });
+record!(Fracture {
+    pattern: BreakPattern = BreakPattern::Cells,
+    core: Core = Core::Stone,
+    seed: u32 = 72491,
+    stretch: Vec3 = Vec3::ONE,
+    tint: Vec3 = Vec3::new(0.30, 0.20, 0.12),
+    roughness: f32 = 0.84,
+    metal: f32 = 0.,
+});
+impl Fracture {
+    fn unchanged(&self) -> bool {
+        self == &Self::default()
+    }
+    pub fn valid(&self) -> bool {
+        self.stretch.is_finite()
+            && self.stretch.min_element() >= 0.1
+            && self.stretch.max_element() <= 10.
+            && self.tint.is_finite()
+            && self.tint.min_element() >= 0.
+            && self.tint.max_element() <= 1.
+            && (0.0..=1.).contains(&self.roughness)
+            && (0.0..=1.).contains(&self.metal)
+    }
+}
 record!(Breakable {
+    #[serde(skip_serializing_if = "Fracture::unchanged")]
+    fracture: Fracture = Fracture::default(),
     health: f32 = 20.,
     fragments: u32 = 12,
     impulse: f32 = 4.,
@@ -1363,6 +1394,18 @@ impl Scene {
                     e.name
                 );
             }
+            if let Some(b) = &e.breakable {
+                ensure!(
+                    b.fracture.valid()
+                        && b.health.is_finite()
+                        && b.health > 0.
+                        && [b.lifetime, b.impulse, b.blast_radius, b.crater]
+                            .iter()
+                            .all(|v| v.is_finite() && *v >= 0.),
+                    "Invalid breakable settings on {}",
+                    e.name
+                );
+            }
             if let Some(b) = &e.body {
                 ensure!(b.extents.min_element() > 0. && b.density > 0., "Invalid collider on {}", e.name);
                 ensure!(
@@ -1487,6 +1530,10 @@ impl Scene {
     }
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.validate()?;
+        ensure!(
+            !self.entities.iter().any(|e| e.mesh.as_ref().is_some_and(|m| m.fragment.is_some())),
+            "Save the source scene before fracture. Simulated debris is temporary"
+        );
         let mut v = serde_json::to_value(self)?;
         // Keep diffs useful. Defaults are frozen per format version.
         let defaults = serde_json::to_value(Entity::default())?;

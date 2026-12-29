@@ -12,7 +12,39 @@ use rapier3d::{
     parry::utils::Array2,
     prelude as r,
 };
+use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
+
+/// Hull cooking runs during level preparation, never on a normal impact.
+/// Rapier shape clones share their actual mesh data.
+pub(crate) struct CookedBreak {
+    pub assembly: crate::fracture::Assembly,
+    scale: Vec3,
+    hulls: Vec<Option<r::SharedShape>>,
+}
+impl CookedBreak {
+    pub fn new(assembly: crate::fracture::Assembly, scale: Vec3) -> Self {
+        let hulls = assembly
+            .fragments
+            .par_iter()
+            .map(|part| {
+                let model = &part.0.model;
+                let points: Vec<_> = model
+                    .parts
+                    .iter()
+                    .flat_map(|p| {
+                        p.geometry
+                            .vertices
+                            .iter()
+                            .map(|v| vector(model.rest[p.node].transform_point3(v.p()) * scale))
+                    })
+                    .collect();
+                r::SharedShape::convex_hull(&points)
+            })
+            .collect();
+        Self { assembly, scale, hulls }
+    }
+}
 
 pub const STEP: f32 = 1. / 60.;
 fn vector(v: Vec3) -> r::Vector {
@@ -162,6 +194,39 @@ impl Physics {
     ) -> Result<()> {
         let Some(b) = &e.body else { return Ok(()) };
         let (scale, _, _) = model_matrix.to_scale_rotation_translation();
+        let c = collider(b, scale, model)?;
+        self.attach(e.id, b, model_matrix, active, c);
+        Ok(())
+    }
+    pub(crate) fn insert_fragment(
+        &mut self,
+        part: &mut Entity,
+        prepared: &CookedBreak,
+        index: usize,
+    ) -> Result<()> {
+        let pose = part.transform.matrix();
+        let scale = part.transform.scale;
+        if prepared.scale.abs_diff_eq(scale, 1e-5) {
+            if let Some(hull) = prepared.hulls[index].clone() {
+                let body = part.body.as_ref().context("Missing fragment body")?;
+                let collider = r::ColliderBuilder::new(hull)
+                    .density(body.density)
+                    .friction(body.friction.clamp(0., 5.))
+                    .restitution(body.bounce);
+                self.attach(part.id, body, pose, true, collider);
+                return Ok(());
+            }
+        } else {
+            let model = &prepared.assembly.fragments[index].0.model;
+            if self.insert(part, pose, true, Some((model, -1))).is_ok() {
+                return Ok(());
+            }
+        }
+        // A flat sheet has no convex volume. Keep it as a thin box.
+        part.body.as_mut().context("Missing fragment body")?.shape = Collider::Box;
+        self.insert(part, pose, true, None)
+    }
+    fn attach(&mut self, id: Id, b: &Body, model_matrix: Mat4, active: bool, c: r::ColliderBuilder) {
         let rb = match b.motion {
             MotionType::Dynamic => r::RigidBodyBuilder::dynamic(),
             MotionType::Kinematic => r::RigidBodyBuilder::kinematic_position_based(),
@@ -171,11 +236,9 @@ impl Physics {
         .linvel(vector(b.velocity))
         .ccd_enabled(b.ccd)
         .enabled(active)
-        .user_data(e.id as u128);
-        let c = collider(b, scale, model)?.user_data(e.id as u128);
-        let (handle, _) = self.world.insert(rb, c);
-        self.handles.insert(e.id, handle);
-        Ok(())
+        .user_data(id as u128);
+        let (handle, _) = self.world.insert(rb, c.user_data(id as u128));
+        self.handles.insert(id, handle);
     }
     pub fn remove(&mut self, id: Id) {
         if let Some(h) = self.handles.remove(&id) {

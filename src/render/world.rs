@@ -4,6 +4,7 @@ use super::{
 };
 use crate::{
     assets::{self, Maps, Material, Model},
+    fracture::Fragment,
     geometry::{self, Bounds, Geometry},
     scene::*,
     terrain::{self, Field, Placement},
@@ -88,6 +89,7 @@ pub(super) struct Weights {
     joints: [u16; 4],
     weights: [f32; 4],
 }
+#[derive(Clone)]
 pub struct GpuMesh {
     vertex: w::Buffer,
     skin: Option<w::Buffer>,
@@ -137,6 +139,12 @@ impl GpuMesh {
     pub fn bytes(&self) -> u64 {
         self.vertex.size() + self.index.size() + self.skin.as_ref().map_or(0, w::Buffer::size)
     }
+}
+#[derive(Default)]
+struct Debris {
+    slots: HashMap<Fragment, Vec<(usize, usize)>>,
+    vacant: Vec<usize>,
+    placeholder: Option<GpuMesh>,
 }
 struct Loaded {
     model: Model,
@@ -255,6 +263,7 @@ pub struct Resources {
     pub field: Option<Arc<Field>>,
     patches: Patches,
     models: HashMap<String, Loaded>,
+    debris: Debris,
     pub(super) meshes: Vec<GpuMesh>,
     rigid: w::Buffer,
     groups: Vec<w::BindGroup>,
@@ -291,6 +300,7 @@ impl Resources {
             field: None,
             patches: Default::default(),
             models: HashMap::new(),
+            debris: Default::default(),
             meshes: vec![],
             texture_costs: vec![],
             use_blocks: true,
@@ -320,6 +330,9 @@ impl Resources {
         Some(self.placements.get(&id)?.surface.as_ref()?.stats)
     }
     pub fn bounds(&self, mesh: &Mesh) -> Option<Bounds> {
+        if let Some(piece) = &mesh.fragment {
+            return Some(piece.0.model.bounds(-1));
+        }
         let loaded = self.models.get(&mesh.source)?;
         let mut b = Bounds::default();
         let part = if loaded.model.variants { mesh.part.max(0) } else { mesh.part };
@@ -581,10 +594,72 @@ impl Resources {
         self.update_residents(scene);
         Ok(())
     }
+    pub fn fragment_count(&self) -> usize {
+        self.debris.slots.len()
+    }
+    fn sync_fragments(
+        &mut self,
+        gpu: &Gpu,
+        live: std::collections::HashSet<&Fragment>,
+        scene: &Scene,
+    ) -> Result<()> {
+        let pool = &mut self.debris;
+        // GPU indices in baked populations must never move. Release unused
+        // buffers in place, then reuse their slots on the next break.
+        pool.slots.retain(|piece, parts| {
+            if live.contains(piece) {
+                return true;
+            }
+            let empty = pool.placeholder.get_or_insert_with(|| {
+                let b = gpu.alloc("Unused debris slot", w::BufferUsages::VERTEX | w::BufferUsages::INDEX, 4);
+                GpuMesh {
+                    vertex: b.clone(),
+                    skin: None,
+                    index: b,
+                    format: w::IndexFormat::Uint16,
+                    ranges: [0..0, 0..0, 0..0],
+                    bounds: Bounds::default(),
+                }
+            });
+            for &(geo, _) in parts.iter() {
+                self.meshes[geo] = empty.clone();
+                pool.vacant.push(geo);
+            }
+            self.shadows_dirty = true;
+            false
+        });
+        for piece in scene.entities.iter().filter_map(|e| e.mesh.as_ref()?.fragment.as_ref()) {
+            if self.debris.slots.contains_key(piece) {
+                continue;
+            }
+            let mut parts = Vec::with_capacity(piece.0.model.parts.len());
+            // Orphaned exterior slots reuse textures registered by the intact
+            // glTF. The procedural caps use the shared neutral map.
+            for sub in &piece.0.model.parts {
+                let mat = self.material(gpu, vec![sub.material.maps.clone()], &HashMap::new())?;
+                let geometry = GpuMesh::upload(gpu, &sub.geometry);
+                let slot = if let Some(slot) = self.debris.vacant.pop() {
+                    self.meshes[slot] = geometry;
+                    slot
+                } else {
+                    self.meshes.push(geometry);
+                    self.meshes.len() - 1
+                };
+                parts.push((slot, mat));
+            }
+            self.debris.slots.insert(piece.clone(), parts);
+            self.shadows_dirty = true;
+        }
+        Ok(())
+    }
     pub(super) fn sync_objects(&mut self, gpu: &Gpu, scene: &Scene, poses: &HashMap<Id, Pose>) -> Result<()> {
         let mut new = vec![];
+        let mut fragments = std::collections::HashSet::new();
         for e in &scene.entities {
             let Some(m) = &e.mesh else { continue };
+            if let Some(f) = &m.fragment {
+                fragments.insert(f);
+            }
             if !self.models.contains_key(&m.source) && !new.contains(&m.source) {
                 new.push(m.source.clone());
             }
@@ -631,6 +706,9 @@ impl Resources {
             }
             self.shadows_dirty = true;
             self.models.insert(key, Loaded { model, parts });
+        }
+        if !self.debris.slots.is_empty() || !fragments.is_empty() {
+            self.sync_fragments(gpu, fragments, scene)?;
         }
         let capacity = self
             .meshes
@@ -767,8 +845,12 @@ impl Resources {
                 }
                 continue;
             }
-            let Some(loaded) = self.models.get(&m.source) else { continue };
-            let model = &loaded.model;
+            let (model, bindings) = if let Some(f) = &m.fragment {
+                (&f.0.model, &self.debris.slots[f])
+            } else {
+                let Some(loaded) = self.models.get(&m.source) else { continue };
+                (&loaded.model, &loaded.parts)
+            };
             let globals = e
                 .animation
                 .as_ref()
@@ -783,7 +865,7 @@ impl Resources {
             });
             let globals = globals.as_ref().unwrap_or(&model.rest);
             let old_globals = old.as_ref().unwrap_or(globals);
-            for (part, &(geo, mat)) in model.parts.iter().zip(&loaded.parts) {
+            for (part, &(geo, mat)) in model.parts.iter().zip(bindings) {
                 let start = list.dynamic.len();
                 let (link, local) = m.binding(&part.material.slot);
                 let surf = self.surfaces.get(link).unwrap_or(local);
@@ -1020,14 +1102,18 @@ impl Instance {
         }
         let wear = (s.weathering.clamp(0., 1.) * 255.).round() as u32;
         let bark = mat.bark.map_or(0, |a| 512 | (((a.clamp(0., 1.) * 255.) as u32) << 10));
-        let debris = mat.debris.map_or(0, |d| (1 + d as u32) << 20);
+        let surface_class = match (mat.core, mat.debris) {
+            (Some(core), _) => 12 + core as u32,
+            (_, Some(litter)) => 1 + litter as u32,
+            _ => 0,
+        };
         // Square-law encoding spends most of seven bits on the first few
         // centimetres, without increasing the stride of every grass instance.
         let seam = ((s.ground_blend.clamp(0., 1.5) / 1.5).sqrt() * 127.).round() as u32;
         let flags = ((mat.unlit || s.unlit) as u32)
             | (wear << 1)
             | bark
-            | debris
+            | (surface_class << 20)
             | ((mapped as u32) << 24)
             | (seam << 25);
         Self {

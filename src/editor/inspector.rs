@@ -1223,6 +1223,7 @@ impl Editor {
             component(ui, ic::LIGHTNING, "Breakable", true, &mut e.breakable, |ui, b| {
                 value(ui, "Health", &mut b.health, 0.1..=100000., 1.);
                 uint(ui, "Fragments", &mut b.fragments, 96);
+                if primary(ui,"Preview fracture",MINT).clicked(){drawer=Some(Drawer::Fracture);}
                 value(ui, "Impulse", &mut b.impulse, 0.0..=500., 0.05);
                 value(ui, "Lifetime", &mut b.lifetime, 0.05..=600., 0.05);
                 value(ui, "Blast radius", &mut b.blast_radius, 0.0..=300., 0.05);

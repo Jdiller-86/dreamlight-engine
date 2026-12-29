@@ -4,6 +4,7 @@ mod biomes;
 mod chrome;
 mod cook;
 mod drawer;
+mod fracture;
 mod grading;
 mod inspector;
 mod record;
@@ -65,6 +66,7 @@ pub enum Drawer {
     Logic,
     Script,
     Shaders,
+    Fracture,
     Mixer,
     Profiler,
     Console,
@@ -218,6 +220,7 @@ pub struct Editor {
     material_slot: String,
     script: ScriptPad,
     shader_pad: shaders::Panel,
+    bench: fracture::Bench,
     brush: Stroke,
     tracks: tracks::TrackTools,
     layers: biomes::LayerTools,
@@ -313,6 +316,7 @@ impl Editor {
             material_slot: String::new(),
             script: Default::default(),
             shader_pad: Default::default(),
+            bench: Default::default(),
             brush: Default::default(),
             tracks: Default::default(),
             layers: Default::default(),
@@ -423,6 +427,7 @@ impl Editor {
         Ok(())
     }
     pub fn play(&mut self, r: &mut Renderer) -> Result<()> {
+        self.bench.close(r);
         self.playback = None;
         r.prepare(&self.scene)?;
         let game = Game::start(&self.scene, self.root(), Some(&r.resources))?;
@@ -488,6 +493,7 @@ impl Editor {
         }
     }
     fn reload(&mut self, r: &mut Renderer) -> Result<()> {
+        self.bench.close(r);
         self.assets = project::scan(self.root())?;
         self.previews.clear();
         self.preview_failures.clear();
@@ -1069,6 +1075,7 @@ impl Editor {
         if !self.maximized {
             self.chrome(ui, r);
         }
+        self.tick_fracture(ui, r, dt);
         self.scene_view(ui, r, texture, dt);
         self.overlays(ui, r);
         if !self.dropped.is_empty() && self.requested.is_none() {
@@ -1192,6 +1199,15 @@ impl Editor {
             options.selected = 0;
             options.time = g.time;
             (&g.scene, &g.camera)
+        } else if self.fracture_active()
+            && let Some((scene, cam, t)) = self.bench.world()
+        {
+            options.grid = false;
+            options.grade_split = false;
+            options.selected = 0;
+            options.time = t;
+            options.view = ViewMode::Lit;
+            (scene, cam)
         } else if let Some((scene, camera)) = &self.sequence_preview {
             options.selected = 0;
             options.time = self.sequencer.time;

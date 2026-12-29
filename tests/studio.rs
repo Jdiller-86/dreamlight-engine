@@ -436,3 +436,38 @@ fn study_uses_snapshot_and_applies_one_undoable_change() -> Result<()> {
     assert_eq!(app.studio.editor.scene, scene);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn fracture_preview_receives_input_and_preserves_the_authoring_scene() -> Result<()> {
+    let path = std::path::PathBuf::from("projects/Stillwater/Canopy.dream");
+    let scene = Scene::load(&path)?;
+    let mut editor = Editor::new(path, scene.clone(), false);
+    editor.options.quality = Quality::Balanced;
+    editor.selection = Selection::Object(540);
+    editor.drawer = Drawer::Fracture;
+    let mut app = Offscreen::new(editor, [1600, 960])?;
+    app.run(5)?;
+    let origin = app.studio.editor.viewport.left_top();
+    assert_eq!(app.studio.renderer.resources.fragment_count(), 17);
+    click(&mut app, origin + vec2(34., -19.))?;
+    assert_eq!(app.studio.renderer.resources.fragment_count(), 0);
+    click(&mut app, origin + vec2(183., -19.))?;
+    app.run(8)?;
+    assert_eq!(app.studio.renderer.resources.fragment_count(), 17);
+    assert!(app.studio.renderer.stats.particles > 0);
+    assert_eq!(app.studio.editor.scene, scene);
+    app.studio.editor.drawer = Drawer::Assets;
+    app.run(3)?;
+    assert!(app.studio.renderer.resources.field.is_some());
+    assert_eq!(app.studio.renderer.resources.fragment_count(), 0);
+    assert!(app.studio.renderer.stats.resident > 90000);
+    assert_eq!(app.studio.editor.scene, scene);
+    key(&mut app, Key::F5, false)?;
+    app.run(2)?;
+    let game = app.studio.editor.game.as_ref().unwrap();
+    assert_eq!(game.assembly(540).unwrap().fragments.len(), 17);
+    assert!(std::ptr::eq(game.assembly(540).unwrap(), game.assembly(541).unwrap()));
+    assert!(game.scene.get(540).unwrap().active);
+    Ok(())
+}

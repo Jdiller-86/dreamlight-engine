@@ -776,6 +776,55 @@ fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
     m.arm.r*=cavity;
     return m;
 }
+// Projected UVs are measured in metres in the unbroken model. Both sides
+// of the same cut sample the same patch, even as the rigid bodies spin.
+fn broken_surface(v:Raster,kind:u32,s:Surface)->Surface{
+    var m=s;
+    let p=v.uv;
+    let pixel=max(length(dpdx(p)),length(dpdy(p)));
+    let near=1.-smoothstep(0.0007,0.004,pixel);
+    let mid=1.-smoothstep(0.002,0.013,pixel);
+    let wide=1.-smoothstep(0.01,0.067,pixel);
+    let bend=vec2f(noise(p*19.),noise(p*29.+8.1))-0.5;
+    let q=p+0.004*bend;
+    let grain=(noise(q*587.)-0.5)*near;
+    let chips=vec2f(noise(q*165.),noise(q*183.+5.1))-0.5;
+    var relief=vec2f(grain,grain*0.65)+mid*chips;
+    var diffuse=1.+0.52*grain+0.39*mid*chips.y;
+    if kind==12u {
+        // Fresh granular stone with rough fracture ridges.
+        let facet=(noise(p*36.+bend*1.1)-0.5)*wide;
+        let crystals=smoothstep(0.25,0.57,grain+chips.y*mid)*near;
+        diffuse*=0.95+0.74*facet+0.37*crystals;
+        m.arm.g*=1.-0.34*crystals;
+        relief+=vec2f(facet,noise(p*65.+4.)-0.5)*wide;
+    }else if kind==13u{
+        // Split wood. Maintain long fibres at oblique viewing angles.
+        let t=p.y+0.006*bend.y+0.0011*noise(q*82.);
+        let rings=sin(579.*t)*mid;
+        let fibres=(noise(vec2f(p.x*24.,t*727.))-0.5)*near;
+        diffuse*=0.88+0.15*rings+fibres*0.78+bend.x*wide*0.19;
+        relief=vec2f(grain*0.44,0.25*rings+fibres*1.2+0.12*mid*chips.x);
+    }else if kind==14u{
+        // Smeared alloy and specks at the shear front.
+        let rake=vec2f(q.x+q.y*0.35,q.y-q.x*0.35);
+        let scrape=(noise(rake*vec2f(31.,512.))-0.5)*near;
+        let bruise=(noise(rake*vec2f(24.,94.)+bend*1.3)-0.5)*mid;
+        let shear=(noise(q*61.)-0.5)*wide;
+        diffuse=1.+0.66*scrape+0.35*bruise+shear*0.29+grain*0.31;
+        relief=vec2f(grain*0.4+shear*0.48,0.78*scrape+0.55*bruise+mid*chips.y*0.45);
+        m.arm.g*=1.12-0.69*scrape+0.34*shear;
+    }else{
+        // Porous fill with exposed pockets and a fibrous binder.
+        let pits=smoothstep(0.08,0.46,mid*chips.x+grain*0.64);
+        diffuse*=0.94+0.29*wide*bend.x-pits*0.7;
+        m.arm.r*=1.-pits*0.56;
+        relief+=vec2f(pits*0.5,grain);
+    }
+    m.base*=vec4f(vec3f(max(0.04,diffuse)),1.);
+    m.normal=safe_unit(m.normal+vec3f(relief*0.79,0.));
+    return m;
+}
 // Each level stores the marks that fit in half a grid cell. The conservative
 // table also contains hash collisions. Confirm the owner, instance and sphere
 // before using a record. Overlaps use the strongest mark, never repeated darkening.
@@ -902,7 +951,8 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
             let color=v.color.rgb/vec3f(0.089,0.043,0.018);
             s.base*=vec4f(mix(color,vec3f(luma(color)),0.51),1.);
         }else{s.base*=v.color;}
-        if debris!=0u {s=litter_material(v,debris,s);}
+        if debris>=12u {s=broken_surface(v,debris,s);}
+        else if debris!=0u {s=litter_material(v,debris,s);}
     }
     let base=s.base*o.base;
     var n=safe_unit(v.normal-vec3f(form.y,0.,form.z)*select(0.,v.normal.y,is_land));

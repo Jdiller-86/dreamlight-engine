@@ -80,6 +80,14 @@ Enable **Cull hidden detail** in the profiler or pass `--occlusion` to `bench` o
 
 Small batches, unsupported GPUs, thumbnails and lighting bakes use direct draws. The depth pass can cost more than the skipped geometry in open views. Compare the same route and settings with both configurations before enabling it. Geometry counts are pre-occlusion. Where GPU profiling is supported, hidden instance and triangle counters describe the savings separately.
 
+## Fracturing a rigid model
+
+The [fracture tool](../src/fracture.rs) generates an anisotropic Voronoi partition in the unscaled mesh coordinate system. Each cell clips the original triangles using double precision planes and interpolates UVs, shading frames and vertex color. Material boundaries remain independent of welded positions. Each pair of adjacent cells shares a bisecting section. The cutter triangulates closed contours, tracks parity across constrained edges to preserve holes, clips to the shared cell face and emits both orientations of the cut. Labels and other planar shells have zero thickness. Empty and zero-area triangles are excluded.
+
+Game startup shares a prepared fracture and convex shapes across matching props. The runtime transfers the source velocity to each piece, adds impact and radial motion, then recycles the transient geometry slots after the physics bodies expire. Up to 768 fragments can be active. A cut accepts up to 220,000 source triangles and a product of at most 8 million source triangles times requested cells. Use a simpler mesh or reduce the count for larger assets. An unsupported asset uses box debris and adds a diagnostic.
+
+The geometry report is in model space. Surface areas are in square metres for assets authored at metre scale. Signed volume is meaningful for closed, consistently oriented surfaces. Intersecting solids contribute independently to that measure. A convex collision shape can bridge a concavity in the rendered fragment.
+
 ## Live shader changes
 
 The [shader set](../src/render/shaders.rs) assembles four WGSL modules from six editable files. Diagnostics translate combined source offsets back to the file and line in Studio. Naga checks each changed module and compares host resource layouts, vertex inputs, render targets and workgroup sizes with the embedded version. Vertex to fragment varyings can change together. The graphics device builds and links candidate pipelines inside a validation scope. Studio swaps them only after the entire set succeeds. A swap resets temporal history, shadow reuse and visibility state. The current world, meshes, texture cache and live particles stay resident. This tool never loads shader programs just because a scene contains WGSL files.

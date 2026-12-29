@@ -8,6 +8,7 @@ pub mod clearance;
 pub mod desktop;
 pub mod ecology;
 pub mod editor;
+pub mod fracture;
 pub mod geometry;
 pub mod grade;
 pub mod navigation;
