@@ -200,6 +200,21 @@ fn rotate_sky(d:vec3f)->vec3f {
     return vec3f(d.x*frame.sky.x-d.z*frame.sky.y,d.y,d.z*frame.sky.x+d.x*frame.sky.y);
 }
 
+// GGX reflects a broad range of directions. The peak moves away from
+// the mirror ray towards the normal as the slope distribution broadens.
+fn specular_direction(n:vec3f,v:vec3f,rough:f32)->vec3f{
+    let alpha=rough*rough;
+    let smoothness=1.-alpha;
+    let mirror=smoothness*(alpha+sqrt(smoothness));
+    return safe_unit(mix(n,reflect(-v,n),mirror));
+}
+fn sky_mip(rough:f32)->f32{
+    return pow(max(rough,0.),2./3.)*frame.sky.w;
+}
+fn filtered_radiance(env:vec4f)->vec3f{
+    return (env.rgb+frame.ground.rgb*(1.-env.a))*frame.sky.z;
+}
+
 // Order-two real spherical harmonics with cosine convolution folded into the coefficients.
 fn irradiance(n:vec3f)->vec3f {
     let a=rotate_sky(n);

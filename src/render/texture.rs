@@ -1,13 +1,13 @@
 pub(super) mod cache;
+mod sky;
 use super::gpu::{Gpu, bind};
 use crate::{assets::Maps, scene::resolve};
 use anyhow::{Context, Result, ensure};
 use glam::Vec3;
-use half::f16;
 use image::{Rgba, RgbaImage, imageops};
 use rayon::prelude::*;
 use std::{collections::HashMap, path::Path};
-use wgpu::{self as w, util::DeviceExt};
+use wgpu as w;
 
 #[derive(Clone, Copy, Debug)]
 enum Channel {
@@ -502,7 +502,7 @@ fn basis(d: Vec3) -> [f32; 9] {
 impl Sky {
     pub fn load(gpu: &Gpu, root: &Path, key: &str) -> Result<Self> {
         use std::f32::consts::{PI, TAU};
-        let (mut w, mut h, mut pixels) = if key.is_empty() {
+        let (w, h, mut pixels) = if key.is_empty() {
             let (w, h) = (256, 128);
             let pixels = (0..w * h)
                 .map(|i| {
@@ -525,7 +525,6 @@ impl Sky {
             )
         };
         let size = w::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
-        let levels = w.max(h).ilog2() + 1;
         let mut mean = 0.;
         let mut omega = 0.;
         for y in 0..h / 2 {
@@ -561,49 +560,8 @@ impl Sky {
                 }
             }
         }
-        let mut data = Vec::with_capacity(w as usize * h as usize * 6);
-        for i in 0..levels {
-            for p in &pixels {
-                data.extend_from_slice(&[f16::from_f32(p.x), f16::from_f32(p.y), f16::from_f32(p.z), f16::ONE]);
-            }
-            if i + 1 == levels {
-                break;
-            }
-            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-            for y in 0..nh {
-                for x in 0..nw {
-                    let j = (2 * y * w + 2 * x) as usize;
-                    let k = if w == 1 { j } else { j + 1 };
-                    let r = if h == 1 { 0 } else { w as usize };
-                    pixels[(y * nw + x) as usize] =
-                        (pixels[j] + pixels[k] + pixels[j + r] + pixels[k + r]) * 0.25;
-                }
-            }
-            pixels.truncate((nw * nh) as usize);
-            w = nw;
-            h = nh;
-        }
-        let tex = gpu.device.create_texture_with_data(
-            &gpu.queue,
-            &w::TextureDescriptor {
-                label: Some("Sky radiance"),
-                size,
-                mip_level_count: levels,
-                sample_count: 1,
-                dimension: w::TextureDimension::D2,
-                format: w::TextureFormat::Rgba16Float,
-                usage: w::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            w::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&data),
-        );
-        Ok(Self {
-            view: tex.create_view(&Default::default()),
-            sh: sh.map(|v| v.extend(0.).to_array()),
-            key: key.into(),
-            highest_mip: (levels - 1) as f32,
-        })
+        let (view, highest_mip) = sky::filtered(gpu, size, &pixels);
+        Ok(Self { view, sh: sh.map(|v| v.extend(0.).to_array()), key: key.into(), highest_mip })
     }
 }
 

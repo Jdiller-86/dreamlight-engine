@@ -27,8 +27,7 @@ fn point_at(uv:vec2f)->vec3f {
 fn radiance(dir:vec3f,mip:f32)->vec3f {
     let d=rotate_sky(dir);
     let uv=vec2f(atan2(d.x,-d.z)/TAU+0.5,acos(clamp(d.y,-1.,1.))/PI);
-    let env=textureSampleLevel(sky_tex,sky_sampler,uv,mip).rgb;
-    return mix(frame.ground.xyz,env,smoothstep(-0.14,0.01,dir.y))*frame.sky.z;
+    return filtered_radiance(textureSampleLevel(sky_tex,sky_sampler,uv,mip));
 }
 fn sky_color(d:vec3f)->vec3f {
     let angle=max(dot(frame.sun.xyz,d),0.);
@@ -558,8 +557,8 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     }
     let material=Shading(n,v,diffuse,f0,rough,nv,transmit,through,filtered,lambert);
     let sky=irradiance(n);
-    let reflection=reflect(-v,n);
-    let reflected_sky=radiance(reflection,rough*(frame.sky.w-1.))*frame.sun_color.w;
+    let reflection=specular_direction(n,v,rough);
+    let reflected_sky=radiance(reflection,sky_mip(rough))*frame.sun_color.w;
     // Rough diffuse surfaces have almost no directional response. Fade to the
     // irradiance field's sky occlusion there and preserve the local detail on metal.
     var spec_env=reflected_sky;

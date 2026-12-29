@@ -10,6 +10,10 @@ fn decal_projection() {
     validate(format!("{}\n{}", include_str!("../shaders/common.wgsl"), include_str!("../shaders/decal.wgsl")));
 }
 #[test]
+fn angular_sky_filter() {
+    validate(include_str!("../shaders/sky_filter.wgsl").to_owned());
+}
+#[test]
 fn exposure_meter() {
     validate(include_str!("../shaders/exposure.wgsl").to_owned());
 }

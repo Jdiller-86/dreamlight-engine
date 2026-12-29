@@ -88,22 +88,28 @@ struct Tap {
 
 // Split-sum approximation, N=V. Generate the GGX half-vector distribution
 // once per mip. The solid angle represented by a sample selects its source LOD.
-fn kernel(rough: f32, edge: usize, samples: u32) -> Vec<Tap> {
+pub(super) fn ggx_lobe(rough: f32, samples: u32) -> impl Iterator<Item = (Vec3, f32)> {
     let a2 = rough.powi(4);
-    let mut taps = Vec::new();
-    let mut weight = 0.;
-    for i in 0..samples {
+    (0..samples).filter_map(move |i| {
         let u = (i as f32 + 0.5) / samples as f32;
         let phi = std::f32::consts::TAU * (i.reverse_bits() as f32 * 2.328_306_4e-10);
         let nh2 = (1. - u) / (1. + (a2 - 1.) * u);
         let nl = 2. * nh2 - 1.;
         if nl <= 0. {
-            continue;
+            return None;
         }
         let sin = (1. - nl * nl).max(0.).sqrt();
         let local = Vec3::new(phi.cos() * sin, phi.sin() * sin, nl);
         let d = 1. + (a2 - 1.) * nh2;
         let pdf = a2 / (4. * std::f32::consts::PI * d * d);
+        Some((local, pdf))
+    })
+}
+fn kernel(rough: f32, edge: usize, samples: u32) -> Vec<Tap> {
+    let mut taps = Vec::new();
+    let mut weight = 0.;
+    for (local, pdf) in ggx_lobe(rough, samples) {
+        let nl = local.z;
         let ratio = 6. * (edge * edge) as f32 / (4. * std::f32::consts::PI * pdf * samples as f32);
         let level = (ratio.log2() * 0.5).round().clamp(0., edge.ilog2() as f32) as usize;
         taps.push(Tap { local, level, weight: nl });

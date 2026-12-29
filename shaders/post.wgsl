@@ -132,7 +132,7 @@ struct PoolRaster {
     let trans=exp(-vec3f(2.8,2.19,1.83)*thickness);
     let tint=frame.water_color.rgb*(0.35+0.081*vis*frame.sun.w);
     let body=mix(tint,fetch(behind)*vec3f(0.79,0.78,0.76),trans);
-    let horizon=radiance(dir,1.6)*frame.sun_color.w;
+    let horizon=radiance(dir,sky_mip(0.152))*frame.sun_color.w;
     var reflected=mix(frame.fog.rgb*frame.sun_color.w,local_radiance(p,dir,0.078,horizon),fog);
     if frame.counts.y>0u && d<72. {
         let hit=trace(p+n*0.009,dir,0.06);
@@ -157,7 +157,7 @@ fn water_surface(p:vec3f,v:vec3f,d:f32,scene_p:vec3f,uv:vec2f)->vec3f {
     let sun_vis=sun_filter(p,n,choose_cascade(p),true);
     let reflection=reflect(-v,n);
     let hit=trace(p+vec3f(0.,0.028,0.),reflection,0.14);
-    let sky=radiance(reflection,3.1)*frame.sun_color.w*0.68;
+    let sky=radiance(reflection,sky_mip(0.258))*frame.sun_color.w*0.68;
     let reflected=mix(sky,hit.rgb,hit.a);
     let refracted=uv+n.xz*min(0.18,thick*0.053);
     let behind=select(uv,refracted,point_at(refracted).y<frame.water.y);
@@ -188,12 +188,12 @@ fn water_surface(p:vec3f,v:vec3f,d:f32,scene_p:vec3f,uv:vec2f)->vec3f {
         let nr=textureLoad(g_normal,pixel(uv),0);
         if nr.a>0. && nr.a<0.39 {
             let n=safe_unit(nr.xyz);
-            let reflection=reflect(dir,n);
+            let reflection=specular_direction(n,-dir,nr.a);
             let hit=trace(p+n*0.035,reflection,0.12);
             let base=textureLoad(g_color,pixel(uv),0);
             let f0=mix(vec3f(0.04),base.rgb,base.a);
             let strength=environment_brdf(f0,max(0.,dot(n,-dir)),nr.a)*frame.water.w;
-            let sky=radiance(reflection,nr.a*(frame.sky.w-1.))*frame.sun_color.w;
+            let sky=radiance(reflection,sky_mip(nr.a))*frame.sun_color.w;
             color=max(vec3f(0.),color+(hit.rgb-sky)*strength*(hit.a*(1.-smoothstep(0.18,0.39,nr.a))));
         }
     }

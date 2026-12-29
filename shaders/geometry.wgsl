@@ -641,22 +641,43 @@ fn bark(v:Raster,uv:vec2f,moss_amount:f32)->Surface {
 // A separate detail scan packs tangent XY, relative brightness and roughness.
 // Express the rotated detail in the same OpenGL frame as the painted layer,
 // then rotate it onto that normal. This retains the broader slope under grit.
-fn micro_surface(s:Surface,p:vec2f,gx:vec2f,gy:vec2f,freq:f32,k:f32)->Surface {
+fn grain_octave(s:Surface,p:vec2f,gx:vec2f,gy:vec2f,freq:f32,rotation:mat2x2f,k:f32)->Surface {
     if k<=0.001 { return s; }
-    let rotation=mat2x2f(0.8566,0.51598,-0.51598,0.8566);
     let q=rotation*freq;
     let fine=textureSampleGrad(soil_grain,tex_sampler,q*p,0,q*gx,q*gy);
+    // OpenGL tangent Y points toward decreasing texture V. Transforming
+    // into and back from that frame changes the inverse rotation to R.
     let slope=rotation*((fine.xy*255.-128.)/127.)*k;
     let t=safe_unit(s.normal)+vec3f(0.,0.,1.);
-    let u=vec3f(-slope,sqrt(max(0.04,1.-dot(slope,slope))));
-    let r=t*(dot(t,u)/t.z)-u;
+    let u=vec3f(-slope,1.);
+    let r=safe_unit(t*dot(t,u)-u*t.z);
     var out=s;
     out.normal=r*min(length(s.normal),1.);
-    let tone=(fine.b*255.-128.)/96.;
+    let tone=(fine.b*255.-128.)/83.;
     out.base*=vec4f(vec3f(clamp(1.+k*tone,0.32,2.23)),1.);
     out.arm.r*=1.+k*min(0.,tone)*0.23;
     out.arm.g=mix(s.arm.g,fine.a,0.48*k);
     return out;
+}
+fn micro_surface(s:Surface,p:vec2f,gx:vec2f,gy:vec2f,freq:f32,k:f32)->Surface {
+    if k<=0.001 || freq<=0. {return s;}
+    let footprint=max(length(gx),length(gy));
+    var result=s;
+    let base_rotation=mat2x2f(0.8566,0.51598,-0.51598,0.8566);
+    result=grain_octave(result,p,gx,gy,freq,base_rotation,k);
+    // When the camera resolves individual grains the scan supplies a
+    // second frequency band. Keep the same per-layer mask. Fading on
+    // the shorter derivative retains detail in oblique trail views,
+    // with a bound on the anisotropy the sampler must accommodate.
+    let pixel=max(min(length(gx),length(gy)),0.28*footprint);
+    // Restore contrast in the submillimetre band without adding grain
+    // to a disabled layer, or sharpening the distant base texture.
+    let tooth=min(1.18,sqrt(k)*1.06)*(1.-smoothstep(0.00018,0.0016,pixel));
+    if tooth>0.002 {
+        let rotation=mat2x2f(-0.718,-0.696,0.696,-0.718);
+        result=grain_octave(result,p+0.517/freq,gx,gy,freq*4.83,rotation,tooth);
+    }
+    return result;
 }
 fn bank_sample(uv:vec2f,layer:i32,dx:vec2f,dy:vec2f)->Surface{
     let normal=textureSampleGrad(soil_normal,tex_sampler,uv,layer,dx,dy).xyz*2.-1.;
@@ -1214,19 +1235,21 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     }
     let wet=clamp(frame.weather.y+point.uv.y*coat+frame.water.x*(1.-smoothstep(-0.05,0.22,v.world.y-frame.water.y)),0.,1.);
     if coat>0.001 && wet>0.001 {
-        // Water first sinks between clods and collects in compressed ruts.
-        // Only the shallowest hollows form a smooth reflecting film. Keep
-        // the higher grains rough even when the surface has darkened.
-        let hollow=clamp(-1.2*bed_height-form.x*11.+(0.86-ground.arm.r)*0.46,-0.42,0.43);
-        let retention=smoothstep(0.51,0.93,point.normal.y)*coat;
-        let load=smoothstep(0.01,0.39,wet);
-        let moisture=clamp(wet+retention*load*(hollow+0.13*pressure.w),0.,1.);
-        let film=smoothstep(0.43,0.85,moisture+0.58*hollow*load)*retention*load;
-        let soil=vec3f(1.)-vec3f(0.42,0.48,0.51)*moisture;
+        // Separate absorbed water from free water. A coarse grain may be
+        // dark and porous with the water meniscus still below its crest.
+        let cavity=clamp(0.86-ground.arm.r,-0.14,0.7);
+        let hollow=clamp(-1.15*bed_height-form.x*10.8+cavity*0.33,-0.42,0.43);
+        let retention=smoothstep(0.53,0.949,point.normal.y)*coat;
+        let load=smoothstep(0.01,0.42,wet);
+        let moisture=clamp(wet+retention*load*(hollow+0.11*pressure.w),0.,1.);
+        let porosity=smoothstep(0.39,0.9,rough)*0.55+0.45;
+        let soil=vec3f(1.)-vec3f(0.407,0.46,0.497)*porosity*moisture;
+        let head=moisture+0.39*load*hollow+0.06*pressure.w;
+        let film=smoothstep(0.66,1.094,head)*retention*load;
         albedo*=soil;
-        rough=mix(rough,min(rough,0.38),moisture);
-        rough=mix(rough,min(rough,0.107),film);
-        n=safe_unit(mix(n,safe_unit(mix(point.normal,vec3f(0.,1.,0.),0.67)),0.84*film));
+        rough=mix(rough,min(rough,0.57),moisture);
+        rough=mix(rough,min(rough,0.167),film);
+        n=safe_unit(mix(n,safe_unit(mix(point.normal,vec3f(0.,1.,0.),0.69)),0.83*film));
     }else{
         albedo*=1.-0.37*wet;
         rough=mix(rough,min(rough,0.18),wet);
@@ -1314,11 +1337,11 @@ fn forward_layer(v:Raster,front:bool)->vec4f {
         n=safe_unit(n+v.tangent.xyz*slope.x+cross(n,v.tangent.xyz)*slope.y);
     }
     let nv=clamp(abs(dot(n,eye)),0.,1.);
-    let dir=reflect(-eye,n);
+    let dir=specular_direction(n,eye,rough);
     let r=rotate_sky(dir);
     let uv=vec2f(atan2(r.x,-r.z)/TAU+0.5,acos(clamp(r.y,-1.,1.))/PI);
-    let sky=textureSampleLevel(panorama,local_filter,uv,rough*frame.sky.w).rgb;
-    let ambient=mix(frame.ground.rgb,sky,smoothstep(-0.14,0.01,dir.y))*frame.sky.z*frame.sun_color.w;
+    let sky=textureSampleLevel(panorama,local_filter,uv,sky_mip(rough));
+    let ambient=filtered_radiance(sky)*frame.sun_color.w;
     let env=local_radiance(v.world,dir,rough,ambient);
     let base=g.color.rgb;
     let fog=transmittance(frame.eye.xyz,v.world);
