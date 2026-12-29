@@ -107,6 +107,7 @@ pub struct Game {
     next_fire: f32,
     step_distance: f32,
     gait: tracks::Gait,
+    passage: crate::passage::Walk,
     take: Option<take::WalkTake>,
     pending_input: Input,
     accumulator: f32,
@@ -171,6 +172,7 @@ impl Game {
             next_fire: 0.,
             step_distance: 0.,
             gait: tracks::Gait::new(scene),
+            passage: Default::default(),
             take: None,
             pending_input: Input::default(),
             accumulator: 0.,
@@ -277,7 +279,14 @@ impl Game {
         }
         steps
     }
+    pub fn passage(&self) -> Option<crate::passage::Passage> {
+        if let Some((index, t)) = self.playing_sequence {
+            return self.scene.sequences.get(index)?.passage((t - STEP).max(0.));
+        }
+        self.passage.sample()
+    }
     pub fn respawn(&mut self) {
+        self.passage.clear();
         self.camera = self.scene.spawn.clone();
         self.step_distance = 0.;
         self.vertical_speed = 0.;
@@ -828,6 +837,9 @@ impl Game {
         if self.playing_sequence.is_none() {
             self.move_player(input);
             self.autofocus();
+            if self.flying { self.passage.clear() } else { self.passage.advance(self.camera.position) }
+        } else {
+            self.passage.clear();
         }
         let env = &mut self.scene.environment;
         if env.day_minutes > 0. {

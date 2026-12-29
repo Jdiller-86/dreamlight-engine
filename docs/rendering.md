@@ -80,6 +80,14 @@ The engine tests at most 1.4 million candidates per layer. The inspector reports
 2. The [pressure rasterizer](../src/terrain/pressure.rs) only touches nearby texels. Pages cover one square metre at 256 samples per axis. Border samples agree in world space. A [sparse cache](../src/render/impressions.rs) updates changed pages and drops distant ones. The original marks remain available to reconstruct them.
 3. The shader displaces the soil, compresses the existing grain and changes the surface response. **Pressure** shows the pressure, depression and displaced rim. Scrubbing a take backward restores earlier ground states.
 
+## Contact with undergrowth
+
+The [player path](../src/passage.rs) retains 0.6 seconds at 60 simulation steps per second. Six samples define a series of swept capsules whose influence fades with age. A seek in either direction reconstructs all six from the eye track. Teleports reset the live path. Nearby objects with a plant volume can also exert pressure. Together these sources use at most twelve zones.
+
+The [stem solver](../src/render/plants.rs) rejects distant cells and evaluates each nearby flexible instance at its root. The response depends on distance, path direction and material flexibility. Each affected instance carries two displacement vectors in the unused bottom rows of its current and previous affine matrices. Unaffected scatter stays in the resident buffer. Picking and material inspection keep the same source IDs for either case.
+
+Vertex displacement ramps up from the root and eases into a 42 cm bound. The derivative transforms the shading basis. Camera, shadow and velocity passes sample the same deformation, and visibility bounds expand with the moving stems. **PlantMotion** separates material flexibility from actual movement. The response is a visual deformation. Collision shapes do not move with the leaves.
+
 ## Volumetric light
 
 The [air pass](../shaders/air.wgsl) uses a perspective grid, following the shared participating medium approach in [Hillaire’s SIGGRAPH presentation](https://advances.realtimerendering.com/s2015/). Slices are quadratic in forward depth. The near slices are shorter, and the integration scales the physical path length for oblique rays. The [renderer](../src/render/air.rs) allocates three RGBA16F volumes only while the effect is in use. At 1920 × 1080 High, two 240 × 135 × 72 scattering grids and a 240 × 135 × 73 integrated grid use about 53.6 MiB.

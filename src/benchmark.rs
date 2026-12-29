@@ -49,6 +49,7 @@ pub fn run(
         opts.time = frame as f32 / 60.;
         if let Some(ref seq) = seq {
             opts.time = seq.duration * frame as f32 / frames as f32;
+            opts.passage = seq.passage(opts.time);
             seq.apply(opts.time, &mut world.camera, &mut world.entities);
             seq.seek_surface(opts.time, authored, &mut world.impressions, &mut world.touches);
         }

@@ -74,15 +74,26 @@ fn walk_the_ridge_and_start_the_tram() -> Result<()> {
     }
     assert!(g.won);
     assert!(scene.impressions.len() + 7 <= g.scene.impressions.len());
-    let footsteps: Vec<_> = g.sounds.iter().filter(|cue| cue.sound.clip.contains("sounds/tracks/")).collect();
+    // Footfalls and ambient drops share an asset directory. Classify by
+    // the authored banks so an impact cannot hide two repeated steps.
+    let steps: Vec<_> = scene.soil.layers.iter().flat_map(|l| &l.clips).chain(&scene.soil.splashes).collect();
+    let footsteps: Vec<_> = g.sounds.iter().filter(|cue| steps.contains(&&cue.sound.clip)).collect();
+    let impacts: Vec<_> = scene
+        .entities
+        .iter()
+        .filter_map(|e| e.emitter.as_ref()?.impacts.as_ref())
+        .flat_map(|bank| &bank.clips)
+        .collect();
+    assert!(!impacts.is_empty());
+    let drops: Vec<_> = g.sounds.iter().filter(|c| impacts.contains(&&c.sound.clip)).collect();
+    assert!(!drops.is_empty());
+    assert!(drops.iter().all(|c| c.sound.bus == Bus::Ambience));
     assert!(footsteps.len() >= 7);
     for pair in footsteps.windows(2) {
         assert_ne!(pair[0].sound.clip, pair[1].sound.clip);
     }
-    for layer in &scene.soil.layers {
-        for sound in &layer.clips {
-            assert!(root.join(sound).is_file());
-        }
+    for clip in steps.into_iter().chain(impacts) {
+        assert!(root.join(clip).is_file());
     }
     for _ in 0..16 {
         g.advance(STEP, Input::default());

@@ -99,6 +99,7 @@ fn in_view(id:u32,mid:vec3f,radius:vec3f)->bool{
         center.y=(y.x+y.y)*0.5;
         r.y=(y.y-y.x)*0.5;
     }
+    if any(vec3f(m[0].w,m[1].w,m[2].w)!=vec3f(0.)){r+=0.42;}
     r+=0.003+0.000001*abs(center);
     let h=frame.vp*vec4f(center,1.);
     let margin=abs(frame.vp[0])*r.x+abs(frame.vp[1])*r.y+abs(frame.vp[2])*r.z;

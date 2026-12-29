@@ -470,6 +470,23 @@ impl Editor {
             }
             ui.menu_button("Lens", |ui| {
                 ui.set_width(275.);
+                ui.checkbox(&mut s.part_plants, "Part plants on a walk")
+                    .on_hover_text("The eye path drives a body that bends flexible surfaces.");
+                if s.part_plants {
+                    if let Some(track)=&s.walker{
+                        quiet(ui,format!("Saved path · {} keys",track.keys.len()));
+                        if ui.button("Follow camera instead").clicked(){
+                            s.walker=None;
+                        }
+                    }else if ui.add_enabled(
+                        s.tracks.iter().any(|t|t.target==0 && !t.keys.is_empty()),
+                        eg::Button::new("Keep walk and reframe camera"),
+                    )
+                    .on_hover_text("Remember the current walk. Move the camera keys to film the path from outside.")
+                    .clicked() {
+                        s.keep_walk();
+                    }
+                }
                 subject_controls(ui,s,&self.scene.entities,&self.scene.post);
                 let locked=s.subject.as_ref().is_some_and(|c|c.focus);
                 let Some(key) = s
@@ -1152,6 +1169,9 @@ impl Editor {
                     );
                     quiet(ui, format!("Meshes     {:.1} MiB", stats.meshes as f64 / 1048576.));
                     quiet(ui, format!("Textures     {:.1} MiB", stats.textures as f64 / 1048576.));
+                    if stats.bent > 0 {
+                        quiet(ui, format!("Bending     {} instances", stats.bent));
+                    }
                     if stats.voxel_bytes > 0 {
                         quiet(
                             ui,

@@ -34,7 +34,10 @@ struct Frame {
     grade:vec4f, // display look amount, ungraded fraction
     air:vec4f, // range (zero for analytic fog), variation, inverse scale, local lights
     ripples:array<vec4f,16>, // surface XYZ, age / pressure, length, speed, lifetime
-
+}
+// Fissured bark uses the same byte for a different purpose.
+fn flexibility(bits:u32)->f32{
+    return select(f32((bits>>10u)&255u)/255.,0.,(bits&512u)!=0u);
 }
 struct Object {
     model: mat4x4f,

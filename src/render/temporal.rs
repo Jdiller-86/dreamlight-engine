@@ -9,6 +9,7 @@ pub(super) struct History {
     pub poses: HashMap<Id, Pose>,
     pub time: f32,
     camera: Option<Camera>,
+    pub plants: super::plants::Field,
     ticks: u32,
 }
 fn radical_inverse(mut i: u32, base: u32) -> f32 {

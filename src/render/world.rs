@@ -47,6 +47,7 @@ pub struct Lamp {
 #[derive(Clone, Debug, Default)]
 pub struct RenderStats {
     pub submitted: u32,
+    pub bent: u32,
     pub visible: u32,
     pub lights: u32,
     pub draws: u32,
@@ -195,6 +196,8 @@ struct Population {
     parts: Vec<Stand>,
 }
 struct Stand {
+    slot: Arc<str>,
+    flexible: bool,
     geo: usize,
     mat: usize,
     bounds: Vec<Footprint>,
@@ -217,6 +220,7 @@ impl Stand {
         let max2 = (s.distance * list.range_scale).powi(2);
         let bias2 = (list.lod_scale * mesh.lod_bias).powi(2);
         let shadows = mesh.cast_shadows && list.update.iter().any(|&u| u);
+        let start = list.dynamic.len();
         let full_range2 = list.detail_limit(mesh.full_detail);
         for cell in &self.clusters {
             let h = cell.bounds.half();
@@ -226,7 +230,8 @@ impl Stand {
                 list.stats.culled_cells += 1;
                 continue;
             }
-            let passes = list.passes(p, h, shadows);
+            let flex = self.flexible && list.may_bend(p, h);
+            let passes = list.passes(p, if flex { h + Vec3::splat(0.42) } else { h }, shadows);
             if passes.any == 0 {
                 list.stats.culled_cells += 1;
                 continue;
@@ -237,19 +242,34 @@ impl Stand {
                     continue;
                 }
                 let size = item.half.length_squared() * bias2;
+                let mut id = self.first + index as u32;
+                let mut half = item.half;
+                if flex && list.may_bend(item.center, half) {
+                    // Keep the resident array immutable. Only active stems
+                    // need a per-frame copy. Reuse it for all four views.
+                    let mut value = list.resident[id as usize];
+                    if list.bend(&mut value, half) {
+                        id = (list.resident.len() + list.dynamic.len()) as u32;
+                        list.dynamic.push(value);
+                        half += Vec3::splat(0.42);
+                    }
+                }
                 list.place(
                     self.geo,
                     self.mat,
                     item.center,
-                    item.half,
+                    half,
                     size,
-                    self.first + index as u32,
+                    id,
                     shadows,
                     full_range2,
                     self.path,
                     passes,
                 );
             }
+        }
+        if !self.slot.is_empty() && list.dynamic.len() > start {
+            list.dynamic_slots.push((start..list.dynamic.len(), self.slot.clone()));
         }
     }
 }
@@ -534,6 +554,8 @@ impl Resources {
                 let bounds = self.meshes[geo].bounds;
                 let wind = Vec3::splat(instance.detail[2].min(1.) * 0.16);
                 let mut stand = Stand {
+                    slot: part.material.slot.clone(),
+                    flexible: instance.flexible(),
                     geo,
                     mat,
                     path: instance.paths(),
@@ -1038,6 +1060,9 @@ struct Paths {
     shadow: usize,
 }
 impl Instance {
+    fn flexible(&self) -> bool {
+        self.flags[1] != 1 && self.flags[3] & 512 == 0 && (self.flags[3] >> 10) & 255 != 0
+    }
     fn paths(&self) -> Paths {
         if self.flags[1] == 1 {
             return Paths { geometry: 1, shadow: 3 };
@@ -1114,7 +1139,12 @@ impl Instance {
             };
         }
         let wear = (s.weathering.clamp(0., 1.) * 255.).round() as u32;
-        let bark = mat.bark.map_or(0, |a| 512 | (((a.clamp(0., 1.) * 255.) as u32) << 10));
+        // Bark uses this byte for fissure depth. Flexible plant surfaces
+        // never use that material, so the instance stride stays unchanged.
+        let response = mat.bark.map_or_else(
+            || ((s.flexibility.clamp(0., 1.) * 255.).round() as u32) << 10,
+            |a| 512 | (((a.clamp(0., 1.) * 255.) as u32) << 10),
+        );
         let surface_class = match (mat.core, mat.debris) {
             (Some(core), _) => 12 + core as u32,
             (_, Some(litter)) => 1 + litter as u32,
@@ -1125,7 +1155,7 @@ impl Instance {
         let seam = ((s.ground_blend.clamp(0., 1.5) / 1.5).sqrt() * 127.).round() as u32;
         let flags = ((mat.unlit || s.unlit) as u32)
             | (wear << 1)
-            | bark
+            | response
             | (surface_class << 20)
             | ((mapped as u32) << 24)
             | (seam << 25);
@@ -1184,6 +1214,8 @@ impl Buckets {
     }
 }
 pub struct DrawList {
+    pub(super) plants: super::plants::Field,
+    pub(super) previous_plants: super::plants::Field,
     pub(super) buckets: [Buckets; 4],
     // Distance, material, geometry, LOD and visible object index.
     transparent: Vec<(f32, usize, usize, usize, u32)>,
@@ -1220,6 +1252,8 @@ impl DrawList {
         };
         Self {
             zoom: 1.,
+            plants: Default::default(),
+            previous_plants: Default::default(),
             shadow_texel: [0.; 3],
             active_passes: 1
                 | (u8::from(update[0]) << 1)
@@ -1252,6 +1286,29 @@ impl DrawList {
         self.lod_scale = 0.18;
         self.range_scale = 0.65;
     }
+    fn may_bend(&self, center: Vec3, half: Vec3) -> bool {
+        let half = half + Vec3::splat(0.26);
+        self.plants.overlaps(center, half) || self.previous_plants.overlaps(center, half)
+    }
+    fn bend(&mut self, value: &mut Instance, half: Vec3) -> bool {
+        let flex = ((value.flags[3] >> 10) & 255) as f32 / 255.;
+        let radius = (0.32 * half.x.max(half.z)).min(0.26);
+        let response =
+            |m: &[[f32; 4]; 4], field: &super::plants::Field| field.lean(Vec3::from_slice(&m[3]), radius, flex);
+        let lean = response(&value.model, &self.plants);
+        let prev = response(&value.previous, &self.previous_plants);
+        if lean == Vec3::ZERO && prev == Vec3::ZERO {
+            return false;
+        }
+        // The bottom row of an affine transform is implicit. World XYZ
+        // and the original material and picking IDs are preserved.
+        for axis in 0..3 {
+            value.model[axis][3] = lean[axis];
+            value.previous[axis][3] = prev[axis];
+        }
+        self.stats.bent += 1;
+        true
+    }
     fn detail_limit(&self, range: f32) -> f32 {
         (range * self.lod_scale * self.zoom).powi(2)
     }
@@ -1267,6 +1324,9 @@ impl DrawList {
         let center = b.center();
         let half = b.half() + Vec3::splat(instance.detail[2].min(1.) * 0.16);
         let size = half.length_squared() * self.lod_scale.powi(2) * bias.powi(2);
+        let mut instance = instance;
+        let half =
+            if instance.flexible() && self.bend(&mut instance, half) { half + Vec3::splat(0.42) } else { half };
         let idx = (self.resident.len() + self.dynamic.len()) as u32;
         self.dynamic.push(instance);
         self.place(

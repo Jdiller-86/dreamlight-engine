@@ -1259,6 +1259,14 @@ impl Editor {
                             );
                         }
                         slider(ui, "Wind", &mut s.wind, 0.0..=3.);
+                        slider(ui, "Flexibility", &mut s.flexibility, 0.0..=1.);
+                        if s.flexibility > 0. {
+                            let active = self.options.view == ViewMode::PlantMotion;
+                            if flat(ui, "Test plant motion", active).clicked() {
+                                self.options.view = if active { ViewMode::Lit } else { ViewMode::PlantMotion };
+                            }
+                            quiet(ui, "Keep the pivot at the roots. Hover over terrain in Plant Motion to test pressure.");
+                        }
                         ui.checkbox(&mut s.unlit, "Unlit");
                         if ui.button("Save as material…").clicked() {
                             cmd = Some(Command::SaveMaterial);
@@ -1349,6 +1357,13 @@ impl Editor {
                 vector(ui, "Spin", &mut a.spin, 0.25);
                 value(ui, "Bob", &mut a.bob, 0.0..=120., 0.01);
             });
+            component(ui,ic::LEAF,"Plant volume",true,&mut e.plant_volume,|ui,v|{
+                vector(ui,"Base offset",&mut v.offset,0.01);
+                value(ui,"Radius (m)",&mut v.radius,0.02..=12.,0.01);
+                value(ui,"Height (m)",&mut v.height,0.02..=32.,0.01);
+                slider(ui,"Pressure",&mut v.strength,0.0..=2.);
+                quiet(ui,"Bends flexible plants inside this upright cylinder. Attach to a moving character or vehicle.");
+            });
             component(ui, ic::PATH, "Agent", true, &mut e.agent, |ui, a| {
                 combo(ui, "Behavior", &mut a.behavior, Behavior::ALL);
                 value(ui, "Speed", &mut a.speed, 0.0..=150., 0.025);
@@ -1403,6 +1418,7 @@ impl Editor {
                 add!(scatter, "Scatter");
                 add!(animation, "Animation");
                 add!(agent, "Agent");
+                add!(plant_volume, "Plant volume");
                 add!(mist,"Mist volume");
                 add!(emitter, "Emitter");
                 add!(sound, "Audio");

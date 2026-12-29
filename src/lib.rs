@@ -13,6 +13,7 @@ pub mod fracture;
 pub mod geometry;
 pub mod grade;
 pub mod navigation;
+pub mod passage;
 pub mod physics;
 pub mod project;
 pub mod render;

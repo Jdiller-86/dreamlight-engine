@@ -98,6 +98,8 @@ impl Editor {
             world = scene.clone();
             world.camera = camera.clone();
             options.time = self.sequencer.time;
+            options.passage =
+                self.scene.sequences.get(self.sequencer.index).and_then(|s| s.passage(options.time));
         }
         world.validate()?;
         let original = options.original(&world)?;

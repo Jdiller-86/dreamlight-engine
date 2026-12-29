@@ -134,6 +134,8 @@ pub struct Study {
     pub quality: Quality,
     pub samples: u32,
     pub time: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passage: Option<crate::passage::Passage>,
 }
 impl Default for Study {
     fn default() -> Self {
@@ -148,6 +150,7 @@ impl Default for Study {
             quality: Quality::High,
             samples: 4,
             time: 1.2,
+            passage: None,
         }
     }
 }
@@ -213,7 +216,8 @@ impl Study {
         let mut copy = scene.clone();
         let mut renderer =
             Renderer::new(Gpu::headless()?, root, self.size, self.quality, &scene.environment.sky)?;
-        let opt = Options { quality: self.quality, time: self.time, ..Default::default() };
+        let opt =
+            Options { quality: self.quality, time: self.time, passage: self.passage, ..Default::default() };
         for tile in tiles {
             self.apply(&mut copy, tile)?;
             renderer.invalidate_shadows();

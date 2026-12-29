@@ -148,7 +148,8 @@ choices!(ViewMode {
     ScreenBounce,
     Sediment,
     Scattering,
-    WaterDepth
+    WaterDepth,
+    PlantMotion
 });
 record!(Air {
     enabled: bool = false,
@@ -782,6 +783,8 @@ record!(Surface {
     #[serde(skip_serializing_if = "unchanged")]
     ground_blend: f32 = 0.,
     wind: f32 = 0.,
+    #[serde(skip_serializing_if = "unchanged")]
+    flexibility: f32 = 0.,
     unlit: bool = false,
 });
 impl Contact {
@@ -1016,6 +1019,13 @@ record!(Rule {
     delay: f32 = 0.,
 });
 choices!(Behavior { Patrol, Follow, Flee, Guard });
+record!(PlantVolume {
+    // Position is the base in object-local space. Dimensions are in metres.
+    offset: Vec3 = Vec3::ZERO,
+    height: f32 = 1.7,
+    radius: f32 = 0.45,
+    strength: f32 = 1.,
+});
 record!(Agent {
     behavior: Behavior = Behavior::Patrol,
     speed: f32 = 2.,
@@ -1074,6 +1084,10 @@ record!(CameraTarget {
     aperture: f32 = 0.4,
 });
 record!(Sequence {
+    #[serde(skip_serializing_if="unchanged")]
+    part_plants:bool = false,
+    #[serde(skip_serializing_if="Option::is_none")]
+    walker:Option<Track> = None,
     #[serde(skip_serializing_if="Option::is_none")]
     subject:Option<CameraTarget> = None,
     #[serde(skip_serializing_if="Vec::is_empty")]
@@ -1107,6 +1121,8 @@ record!(Entity {
     sound: Option<Sound> = None,
     animation: Option<Animation> = None,
     agent: Option<Agent> = None,
+    #[serde(skip_serializing_if="Option::is_none")]
+    plant_volume:Option<PlantVolume> = None,
     rules: Vec<Rule> = vec![],
     script: String = String::new(),
 });
@@ -1506,13 +1522,23 @@ impl Scene {
                 "Invalid transform on {}",
                 e.name
             );
+            if let Some(v) = &e.plant_volume {
+                ensure!(
+                    v.offset.is_finite()
+                        && (0.02..=12.).contains(&v.radius)
+                        && (0.02..=32.).contains(&v.height)
+                        && (0.0..=2.).contains(&v.strength),
+                    "Invalid plant volume on {}",
+                    e.name
+                );
+            }
             if let Some(m) = &e.mesh {
                 ensure!(
                     (0.0..=1.5).contains(&m.surface.ground_blend)
-                        && m.slots
-                            .iter()
-                            .all(|(key, slot)| !key.is_empty()
-                                && (0.0..=1.5).contains(&slot.surface.ground_blend))
+                        && (0.0..=1.).contains(&m.surface.flexibility)
+                        && m.slots.iter().all(|(key, slot)| !key.is_empty()
+                            && (0.0..=1.5).contains(&slot.surface.ground_blend)
+                            && (0.0..=1.).contains(&slot.surface.flexibility))
                         && (0.0..=10000.).contains(&m.full_detail),
                     "Invalid material blend or detail range on {}",
                     e.name
@@ -1637,9 +1663,14 @@ impl Scene {
             ensure!(
                 s.duration > 0.
                     && s.duration.is_finite()
-                    && s.tracks.iter().all(|t| t.keys.windows(2).all(|k| k[0].time < k[1].time)
+                    && s.walker.as_ref().is_none_or(|v| v.target == 0 && !v.keys.is_empty())
+                    && s.tracks.iter().chain(s.walker.iter()).all(|t| t
+                        .keys
+                        .windows(2)
+                        .all(|k| k[0].time < k[1].time)
                         && t.keys.iter().all(|k| k.time.is_finite()
                             && k.time >= 0.
+                            && k.transform.position.is_finite()
                             && k.lens.as_ref().is_none_or(Lens::valid))),
                 "Check the duration, lens values and key order in {}",
                 s.name

@@ -30,6 +30,7 @@ pub struct Options {
     pub grade_split: bool,
     pub occlusion: bool,
     pub time: f32,
+    pub passage: Option<crate::passage::Passage>,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -41,6 +42,7 @@ impl Default for Options {
             grade_split: false,
             occlusion: false,
             time: 0.,
+            passage: None,
             preview_mask: 0,
             preview_lods: None,
             hide_scatter: false,
@@ -194,6 +196,7 @@ impl Uniform {
         let panes = [vp, cascades[0], cascades[1], cascades[2]];
         cache.matrices = cascades;
         let mut list = DrawList::new(camera.position, panes, options.quality, size, cache.update);
+        list.plants = cache.plants;
         list.preview_lods = options.preview_lods;
         list.shade_transparency = options.view == ViewMode::Lit || options.baking || options.capture;
         list.shadow_texel = splits.map(|r| 2. * r / pixels);
@@ -286,6 +289,8 @@ pub struct ShadowCache {
     centers: [Vec3; 3],
     views: [Option<(Vec3, Vec3, Vec3, f32)>; 3],
     water: bool,
+    plants: super::plants::Field,
+    pending_plants: [bool; 3],
     ages: [u8; 3],
     sun: Vec3,
     distance: f32,
@@ -305,9 +310,17 @@ impl ShadowCache {
         poses: &std::collections::HashMap<Id, Pose>,
         options: &Options,
     ) {
+        let plants = super::plants::Field::build(scene, poses, cam.position, options);
+        let parted = plants != self.plants;
         let time = options.time;
         let env = &scene.environment;
         let light = env.to_sun();
+        let reach = if parted {
+            plants.reach(cam.position, light).max(self.plants.reach(cam.position, light))
+        } else {
+            0.
+        };
+        self.plants = plants;
         let mut dirty =
             !self.valid || light != self.sun || env.shadow_distance != self.distance || self.wind != env.wind;
         dirty |= self.water != env.water;
@@ -354,7 +367,11 @@ impl ShadowCache {
             let moved = self.centers[i].distance_squared(cam.position) > threshold * threshold;
             let interval = if animated { [1, 2, 4] } else { [1, 4, 13] };
             self.ages[i] = self.ages[i].saturating_add(1);
+            self.pending_plants[i] |= parted;
+            let start = [0., 0.105, 0.35][i] * env.shadow_distance * 0.84;
             self.update[i] = dirty
+                || (self.pending_plants[i]
+                    && (!parted || reach >= start || self.ages[i] >= interval[i] || time == self.previous))
                 || turned
                 || moved
                 || (self.ages[i] >= interval[i] && self.previous != time && (animated || env.wind > 0.));
@@ -362,6 +379,7 @@ impl ShadowCache {
                 self.centers[i] = cam.position;
                 self.views[i] = basis;
                 self.ages[i] = 0;
+                self.pending_plants[i] = false;
             }
         }
         self.previous = time;

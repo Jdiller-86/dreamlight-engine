@@ -1210,12 +1210,13 @@ impl Editor {
         let mut options = self.options.clone();
         options.selected = self.selection.id();
         if self.selection == Selection::Biomes && self.game.is_none() {
-            options.preview_mask =
-                if self.layers.overlay && !matches!(options.view, ViewMode::Sediment | ViewMode::WaterDepth) {
-                    self.layers.selected
-                } else {
-                    0
-                };
+            options.preview_mask = if self.layers.overlay
+                && !matches!(options.view, ViewMode::Sediment | ViewMode::WaterDepth | ViewMode::PlantMotion)
+            {
+                self.layers.selected
+            } else {
+                0
+            };
             options.hide_scatter = self.layers.hide;
         }
         options.time = self.clock;
@@ -1225,6 +1226,7 @@ impl Editor {
             options.view = ViewMode::Lit;
             options.selected = 0;
             options.time = g.time;
+            options.passage = g.passage();
             (&g.scene, &g.camera)
         } else if self.inspecting()
             && let Some(scene) = self.gallery.world(&mut options)
@@ -1242,6 +1244,8 @@ impl Editor {
         } else if let Some((scene, camera)) = &self.sequence_preview {
             options.selected = 0;
             options.time = self.sequencer.time;
+            options.passage =
+                self.scene.sequences.get(self.sequencer.index).and_then(|s| s.passage(options.time));
             (scene, camera)
         } else {
             (&self.scene, &self.camera)

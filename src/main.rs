@@ -787,6 +787,7 @@ fn main() -> Result<()> {
                 seq.seek_surface(time, world.impressions.len(), &mut world.impressions, &mut world.touches);
             }
             let study = Study {
+                passage: sequence.and_then(|i| world.sequences[i].passage(time)),
                 x,
                 y,
                 step_x: dx.unwrap_or_else(|| x.increment()),
@@ -872,7 +873,15 @@ fn main() -> Result<()> {
                 renderer.render(
                     &world,
                     &world.camera,
-                    &Options { time, view, quality, grade_split, occlusion, ..Default::default() },
+                    &Options {
+                        time,
+                        view,
+                        quality,
+                        grade_split,
+                        occlusion,
+                        passage: sequence.and_then(|i| world.sequences[i].passage(time)),
+                        ..Default::default()
+                    },
                 )?;
                 if sample == 0
                     && let Some(path) = &textures

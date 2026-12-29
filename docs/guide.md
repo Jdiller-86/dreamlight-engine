@@ -197,6 +197,15 @@ if interact {
 
 Read `time`, `dt`, `score`, `player_x`, `player_y`, `player_z`, `hit` or `interact`. Write local position `x y z`, rotation `rx ry rz` in degrees, `visible`, `impulse_x`, `impulse_y`, `impulse_z`, `message` or `signal`. Keep per-object data in `state`. A rule can react to a named signal. The [script host](../src/script.rs) applies an operation budget and reports script failures. Use trusted projects and assets.
 
+## Make plants react to a passing player
+
+1. In Canopy, select **Sword ferns** and look at the material's **Flexibility**. Start around 0.8 for a fern or 0.35 for a low shrub. Zero keeps the object rigid. Use a mesh with its origin at the base of the stem.
+2. Choose **Test plant motion**. With the select tool active, move the pointer over the terrain to put a virtual player at the orange ring. Blue shows responsive material. Amber shows how far each part has moved. Leave the viewport to release the pressure.
+3. Switch back to **Lit**. Press **F5** and walk through the edge of a patch while looking down. The stems lean away from the player, then return to their original shape. This works independently of wind.
+4. To make a prop interact with plants, add **Plant volume** to it. Adjust the local base offset, radius, height and pressure. The upright cylinder follows the object, even if the mesh is hidden. Disable the entity to turn off the effect.
+
+A walk recorded with **F8** includes plant motion. In **Sequencer → Lens**, choose **Keep walk and reframe camera** before editing the camera keys to film the same passage from the side. **Follow camera instead** removes the saved path and uses the new camera position. For a floating camera, turn off **Part plants on a walk**.
+
 ## Capture a walk
 
 **F8** starts a recording. Walk a few metres, turn to look down and press **Esc**. A new take appears in **Sequencer**. Scrub the camera path to check that each contact appears on time. A take stores camera and footfall data. Arbitrary gameplay changes such as breaking objects require separate tracks to reproduce in a movie.

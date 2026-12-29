@@ -34,6 +34,7 @@ impl Game {
             duration: (last + STEP).max(0.1),
             tracks: vec![reduce(&take.frames)],
             contacts: take.contacts,
+            part_plants: !self.flying,
             ..Default::default()
         })
     }

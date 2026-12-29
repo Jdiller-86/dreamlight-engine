@@ -225,9 +225,9 @@ fn ground_at(cell:vec2f,o:Object,embedded:bool)->GroundVertex {
 
 // The second row of the deformation Jacobian. The X and Z rows are
 // identity, so one extra vec3 transforms the full shading basis.
-struct Deformed { world:vec3f,dy:vec3f }
-fn unchanged(p:vec3f)->Deformed{return Deformed(p,vec3f(0.,1.,0.));}
-fn warp_axis(v:vec3f,dy:vec3f)->vec3f{return vec3f(v.x,dot(v,dy),v.z);}
+struct Deformed { world:vec3f,dy:vec3f,lean:vec3f,shift:f32 }
+fn unchanged(p:vec3f)->Deformed{return Deformed(p,vec3f(0.,1.,0.),vec3f(0.),0.);}
+fn warp_axis(v:vec3f,d:Deformed)->vec3f{return vec3f(v.x,dot(v,d.dy),v.z)+d.lean*v.y;}
 fn ground_contact(p:vec3f,m:mat4x4f,o:Object)->Deformed{
     let mode=(o.flags.w>>18u)&3u;
     if mode==0u || frame.land.w==0u {return unchanged(p);}
@@ -244,7 +244,7 @@ fn ground_contact(p:vec3f,m:mat4x4f,o:Object)->Deformed{
     let above=dot(p-anchor,up)*(1.-g.compact*0.63);
     let slope=-g.normal.xz/max(0.13,g.normal.y);
     let dy=up+vec3f(slope.x,0.,slope.y);
-    return Deformed(vec3f(p.x,g.world.y+above+o.detail.w,p.z),dy);
+    return Deformed(vec3f(p.x,g.world.y+above+o.detail.w,p.z),dy,vec3f(0.),0.);
 }
 fn landscape_vertex(v:Input,o:Object)->GroundVertex {
     if o.flags.z==0u {
@@ -281,7 +281,22 @@ fn transform(v:Input,m:mat4x4f,bone:u32)->mat4x4f {
     }
     return model;
 }
-fn position(p:vec3f,m:mat4x4f,o:Object,t:f32,weight:f32,contact:bool)->Deformed {
+// A flexible instance carries displacement of the upper stem in the
+// otherwise implicit final row of its two affine transforms.
+fn part_plants(hit:Deformed,w:vec3f,anchor:vec3f,lean:vec3f)->Deformed{
+    let h=w.y-anchor.y;
+    if h<=0.0001||all(lean==vec3f(0.)){return hit;}
+    // Integrate a smooth ramp from the root, then ease to a maximum
+    // deflection of 42 cm. Transform the shading frame with its derivative.
+    let ratio=h/(h+0.052);
+    let reach=h*ratio;
+    let k=1.+dot(lean,lean)*sq(reach/0.42);
+    let scale=inverseSqrt(k);
+    let derivative=ratio*(2.-ratio)*scale/k;
+    let delta=lean*(reach*scale);
+    return Deformed(hit.world+delta,hit.dy,lean*derivative,dot(delta,delta));
+}
+fn position(p:vec3f,m:mat4x4f,o:Object,t:f32,weight:f32,contact:bool,previous:bool)->Deformed {
     var w=(m*vec4f(p,1.)).xyz;
     if o.flags.y!=1u && o.detail.z>0. {
         let gust=sin(w.x*0.8+t*2.4+w.z*0.31)+0.5*sin(w.z*1.54+t*3.8);
@@ -290,8 +305,10 @@ fn position(p:vec3f,m:mat4x4f,o:Object,t:f32,weight:f32,contact:bool)->Deformed 
         let strength=frame.weather.x*o.detail.z*gust*bend*0.16;
         w+=vec3f(1.,-0.06,0.55)*strength;
     }
-    if contact && (o.flags.w&786432u)!=0u {return ground_contact(w,m,o);}
-    return unchanged(w);
+    var hit=unchanged(w);
+    if contact && (o.flags.w&786432u)!=0u {hit=ground_contact(w,m,o);}
+    let lean=select(vec3f(o.model[0].w,o.model[1].w,o.model[2].w),vec3f(o.previous[0].w,o.previous[1].w,o.previous[2].w),previous);
+    return part_plants(hit,w,m[3].xyz,lean);
 }
 @vertex fn land_vs(v:Input)->Raster {return vertex(v,1u);}
 @vertex fn rigid_vs(v:Input)->Raster {return vertex(v,0u);}
@@ -306,25 +323,25 @@ fn vertex(v:Input,path:u32)->Raster {
         return Raster(frame.vp*current,g.world,g.normal,vec4f(tangent,-1.),g.masks,g.weights,object_id,frame.prev_vp*current,g.tint,g.surface);
     }
     let model=transform(v,o.model,o.flags.z);
-    let point=position(v.p,model,o,frame.eye.w,v.color.w,path==2u);
+    let point=position(v.p,model,o,frame.eye.w,v.color.w,path==2u,false);
     let p=point.world;
     var last=vec4f(0.,0.,0.,1.);
     if frame.temporal.w>0. {
         // Static, resident scatter only needs camera reprojection.
         var old=p;
-        if o.flags.y<2u || o.detail.z>0. || o.flags.z!=0u {
+        if o.flags.y<2u || o.detail.z>0. || o.flags.z!=0u || flexibility(o.flags.w)>0. {
             let prev=transform(v,o.previous,select(0u,u32(o.detail.w),o.flags.z!=0u));
-            old=position(v.p,prev,o,frame.prev_eye.w,v.color.w,path==2u).world;
+            old=position(v.p,prev,o,frame.prev_eye.w,v.color.w,path==2u,true).world;
         }
         last=frame.prev_vp*vec4f(old,1.);
     }
-    let a=warp_axis(model[0].xyz,point.dy);
-    let b=warp_axis(model[1].xyz,point.dy);
-    let c=warp_axis(model[2].xyz,point.dy);
+    let a=warp_axis(model[0].xyz,point);
+    let b=warp_axis(model[1].xyz,point);
+    let c=warp_axis(model[2].xyz,point);
     let normal=safe_unit(mat3x3f(cross(b,c),cross(c,a),cross(a,b))*v.n);
     let t=safe_unit(mat3x3f(a,b,c)*v.tangent.xyz);
     let color=vec4f(v.color.rgb,select(v.color.w,1.,v.color.w<=-1.));
-    return Raster(frame.vp*vec4f(p,1.),p,normal,vec4f(t,v.tangent.w),v.uv,color,object_id,last,v.p,0.);
+    return Raster(frame.vp*vec4f(p,1.),p,normal,vec4f(t,v.tangent.w),v.uv,color,object_id,last,v.p,point.shift);
 }
 struct ShadowRaster {
     @builtin(position) pos:vec4f,
@@ -334,12 +351,12 @@ struct ShadowRaster {
 fn shadow_vertex(v:Input,cascade:u32)->ShadowRaster {
     let object_id=visible_indices[v.instance];
     let o=objects[object_id];
-    let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,v.color.w,true).world;
+    let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,v.color.w,true,false).world;
     return ShadowRaster(frame.cascades[cascade]*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
 }
 fn simple_shadow(v:Input,cascade:u32)->ShadowRaster {
     let o=objects[visible_indices[v.instance]];
-    let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,v.color.w,false).world;
+    let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,v.color.w,false,false).world;
     return ShadowRaster(frame.cascades[cascade]*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
 }
 // Fully opaque terrain only writes depth. Reuse the exact displacement
@@ -1094,6 +1111,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         albedo=vec3f(luma(albedo))*0.15;
         rough=1.;
     }
+    if frame.modes.x==23u {glow=select(vec3f(flexibility(o.flags.w),sqrt(max(0.,v.elevation)),0.),vec3f(0.),is_land);}
     if frame.modes.x==14u {glow=vec3f(select(coat,0.,is_land),select(0.,1.,is_land),0.);}
     if frame.modes.x==16u {
         glow=vec3f(0.);

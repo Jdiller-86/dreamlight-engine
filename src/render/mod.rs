@@ -5,6 +5,7 @@ mod gpu;
 mod grade;
 mod impressions;
 pub mod inspect;
+mod plants;
 pub mod reflections;
 pub mod shaders;
 mod temporal;
@@ -243,6 +244,7 @@ impl Renderer {
             uniform.air = [air.range, air.detail, 1. / air.scale.max(0.01), air.lights];
         }
         let phase = self.history.sample(scene, camera, options, &mut uniform);
+        queue.previous_plants = if uniform.temporal[3] > 0. { self.history.plants } else { queue.plants };
         self.inverse_view = glam::Mat4::from_cols_array_2d(&uniform.inv_vp);
         queue.buckets = std::mem::take(&mut self.batches);
         self.resources.queue(scene, &poses, &mut queue, options.time, phase.map(|_| &self.history));
@@ -308,6 +310,7 @@ impl Renderer {
             return Ok(());
         }
         if phase.is_some() {
+            self.history.plants = queue.plants;
             self.history.poses = poses;
             self.history.time = options.time;
         }

@@ -222,6 +222,7 @@ impl Editor {
             let response = image(ui, texture);
             let rect = response.rect;
             self.viewport = rect;
+            self.options.passage = None;
             if self.inspecting() {
                 self.gallery.orbit(ui, &response);
                 return;
@@ -317,6 +318,35 @@ impl Editor {
                 }
             }
             let view = View { rect, cam: &self.camera };
+            let testing_plants = self.options.view == ViewMode::PlantMotion && self.tool != Tool::Sculpt;
+            if testing_plants
+                && accepts
+                && !secondary
+                && !middle
+                && !alt
+                && !self.probing
+                && let (Some(m), Some(field)) = (mouse, &r.resources.field)
+                && let Some(hit) = field.raycast(
+                    self.camera.position,
+                    self.camera.ray(view.uv(m), rect.aspect_ratio()),
+                    self.camera.far,
+                )
+            {
+                use crate::passage::Passage;
+                let player = &self.scene.player;
+                self.options.passage = Some(Passage::standing(hit + Vec3::Y * player.eye_height));
+                let at = |i: usize| {
+                    let xz = hit.xz()
+                        + Passage::radius(player) * Vec2::from_angle(i as f32 * std::f32::consts::TAU / 48.);
+                    Vec3::new(xz.x, field.height(xz) + 0.023, xz.y)
+                };
+                let mut last = at(0);
+                for i in 1..=48 {
+                    let pos = at(i);
+                    view.line(&p, last, pos, WARM);
+                    last = pos;
+                }
+            }
             if let Some(key) = response.dnd_release_payload::<String>() {
                 let ray = mouse.map(|m| self.camera.ray(view.uv(m), rect.aspect_ratio()));
                 let hit = ray.and_then(|ray| {
@@ -418,6 +448,8 @@ impl Editor {
                     "Click   Place     Drag   Draw tracks     Ctrl   Erase"
                 } else if self.tool == Tool::Sculpt {
                     "Drag to paint    Ctrl   Invert    T   Brush"
+                } else if testing_plants && !secondary {
+                    "Hover terrain to test    Blue   Flexible    Amber   Bending"
                 } else if secondary {
                     "WASD   Fly     Q / E   Elevation     Shift   Fast     Scroll   Speed"
                 } else {

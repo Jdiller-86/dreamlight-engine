@@ -1899,6 +1899,21 @@ fn main() -> Result<()> {
             ..Default::default()
         },
     ]);
+    // Low vegetation responds to a passing person, independent of wind.
+    for e in &mut scene.entities {
+        let Some(mesh) = &mut e.mesh else { continue };
+        let key = std::path::Path::new(&mesh.source).file_stem().and_then(|s| s.to_str());
+        mesh.surface.flexibility = match key {
+            Some("fern_02") => 0.81,
+            Some("shrub_02") => 0.45,
+            Some("shrub_03") => 0.36,
+            Some("nettle_plant") => 0.69,
+            Some("grass_medium_01") => 0.95,
+            Some("shrub_sorrel_01" | "celandine_01") => 0.79,
+            Some("periwinkle_plant") => 0.58,
+            _ => 0.,
+        };
+    }
     let walk_take = footpath(&scene, path.parent().unwrap(), &finished)?;
     scene.sequences.push(walk_take);
     after_rain(&mut scene);
