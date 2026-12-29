@@ -463,6 +463,26 @@ Press **F2** and select **Textures**. The largest material arrays appear first. 
 .\dreamlight-cli.exe render Game.dlpak --originals -o original.png
 ```
 
+## Build a start screen
+
+![Canopy running the Sedge scene as a live backdrop](start.png)
+
+1. Select **Player & camera** in the scene tree. Under **Start screen**, enable **Show before play in exported game**. Give the game a heading and an optional location. A blank heading uses the document name.
+2. Enter a title and a short description for each choice. **This scene** uses the current document, including unsaved changes. Other choices reference saved `.dream` files in the project root. Move the preferred starting choice to the top with the arrow buttons.
+3. **Rig time** sets the walking pose in seconds. **Pan** rotates the scene camera for the menu. The environment and local animation keep moving. Only looping ambience marked for autoplay is heard. The player begins with a fresh simulation at the destination's spawn.
+4. Click **Preview** and try the mouse, wheel, arrow keys and **Enter**. **Esc** returns to Studio. **F5** plays the open document directly.
+5. Build the game from the document with the start screen. The packager follows each link, includes each reachable file once and skips unrelated scenes. Keep scene names unique so recorded input can find the intended destination.
+
+In the standalone player, **Esc** pauses. Use **Restart** to reset the route, **Settings** to change quality, resolution scale, volume, camera drift and mouse controls, or **Start screen** to switch routes. Use left and right arrows in settings and **Esc** to go back. Settings apply for the current session. **F11** switches fullscreen.
+
+Capture both live views and replay the second route from the same build. Entry numbers start at zero on the command line.
+
+```powershell
+.\dreamlight-cli.exe snapshot MyBuild/Game.dlpak --menu 0 -o ridge.png
+.\dreamlight-cli.exe snapshot MyBuild/Game.dlpak --menu 1 -o sedge.png
+.\dreamlight-cli.exe replay projects/Stillwater/Sedge.dlplay MyBuild/Game.dlpak -o survey.json
+```
+
 ## Check and share a game
 
 In **Profiler → Objects**, select an expensive row to find its settings. The shadow columns show work on the current frame. A reused shadow map costs zero submissions that frame. Frame timing includes GPU counters on devices that expose timestamps.

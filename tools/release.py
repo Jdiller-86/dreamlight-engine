@@ -1,4 +1,4 @@
-"""Build and exercise the two Windows archives. This never publishes a release.
+"""Build and exercise the Studio and player archives. This never publishes a release.
 
 Run from a clean clone with Python 3.11+, Git, MSVC and stable Rust. Verification
 requires a hardware graphics device and a desktop session. No cloud services or
@@ -85,6 +85,7 @@ Extract the full archive into a writable folder. Open Dreamlight.exe.
 Press F1 for the control list, F5 to play and Esc to return to Studio.
 Use File > Save as in an empty folder to start from a copy.
 Press B to inspect procedural layers and F8 to record a walk.
+Select Player & camera and choose Start screen > Preview to try both routes.
 Open projects/Stillwater/Sedge.dream to inspect the walking rig in Motion.
 
 For a lighter quality preset, open PowerShell in this folder and run
@@ -94,7 +95,7 @@ The command-line tools are in dreamlight-cli.exe. Run with --help for options.
 The editor and player work offline. FFmpeg is optional for MP4 encoding.
 Read the included Guide.md or visit {REPO}/tree/v{VERSION}/docs
 """)
-    for figure in ("surface.png", "motion.png"):
+    for figure in ("surface.png", "motion.png", "start.png"):
         shutil.copyfile(ROOT / "docs" / figure, studio / figure)
     guide = (ROOT / "docs/guide.md").read_text(encoding="utf8")
     text(studio / "Guide.md", guide.replace("](../", f"]({REPO}/blob/v{VERSION}/"))
@@ -112,11 +113,21 @@ Read the included Guide.md or visit {REPO}/tree/v{VERSION}/docs
 Extract the entire folder and start Canopy.exe.
 Keep Canopy.dlpak alongside it. Allow space for temporary game files.
 
-Follow the path uphill. Aim at the blue relay lenses and press E to connect
-all three. Watch the cable car depart or press Enter to skip the shot.
+Select a route with the arrow keys and Enter or click its title.
+Press Esc to pause, restart, change settings or return to the start screen.
+Press F11 for fullscreen or F2 for frame timing.
+
+01   Walk the ridge
+Follow the trail uphill. Aim at each blue relay lens and press E.
+Connecting all three starts the cable car. Enter skips the departure shot.
+
+02   Pilot Sedge
+Meet the six-legged rig. Wait for it to stop, look at the chassis and press E.
+Use WASD to drive through each amber loop. The mouse orbits the rig.
+Hold Shift to accelerate. Press R to return to the original link point.
 
 WASD   Move        Mouse   Look        Shift   Sprint      Space   Jump
-E      Connect     F       Fly/walk    R       Respawn     Esc     Menu
+E      Connect     F       Fly/walk on the ridge           R       Reset
 
 For a lighter quality preset, open PowerShell in this folder and run
     .\\Canopy.exe --quality Balanced
@@ -175,19 +186,27 @@ def exercise(folder):
         verify(studio)
         command(cli, "check", cwd=unpack)
         command(studio / "Dreamlight.exe", "--smoke-frames", "32", cwd=unpack)
-        command(cli, "snapshot", studio / ENTRY, "--play", "--frames", "24", "--width", "1280",
-                "--height", "720", "-o", unpack / "source.png", cwd=unpack)
+        views = {"gameplay": ["--play"], "ridge": ["--menu", "0"], "rig": ["--menu", "1"]}
+
+        def snapshot(scene, stem, view):
+            path = unpack / f"{stem}-{view}.png"
+            command(cli, "snapshot", scene, *views[view], "--frames", "24", "--width", "1280",
+                    "--height", "720", "-o", path, cwd=unpack)
+            return digest(path)
+
+        frames = {view: snapshot(studio / ENTRY, "source", view) for view in views}
+        if len(set(frames.values())) != len(frames):
+            raise ValueError("The start screen did not render distinct views")
         for edition in variants:
             demo = unpack / edition
             game = demo / "Canopy.dlpak"
             command(cli, "check", game, cwd=unpack)
             command(demo / "Canopy.exe", "--smoke-frames", "60", cwd=unpack)
             if edition == DEMO:
-                command(cli, "snapshot", game, "--play", "--frames", "24", "--width", "1280",
-                        "--height", "720", "-o", unpack / "packed.png", cwd=unpack)
-                if digest(unpack / "source.png") != digest(unpack / "packed.png"):
-                    raise ValueError("Unpacked player frame differs from the editable project")
-                print("Editable and packed gameplay frames match")
+                for view in views:
+                    if snapshot(game, "packed", view) != frames[view]:
+                        raise ValueError(f"Packed {view} frame differs from the editable project")
+                print("Editable and packed gameplay and both title frames match")
             else:
                 for name, extra in (("original", ["--originals"]), ("optimized", [])):
                     command(cli, "render", game, "--width", "1280", "--height", "720", *extra,
@@ -198,14 +217,16 @@ def exercise(folder):
                         sum(t["bytes"] for t in cooked) >= sum(t["bytes"] for t in source)):
                     raise ValueError("Compressed material test requires a BC7-capable GPU and a cooked package")
                 print(f'Loaded {sum(t["compressed"] for t in cooked)} BC7 arrays from the packaged game')
-            report = unpack / "route.json"
-            command(cli, "replay", studio / PROJECT / "Canopy.dlplay", game,
-                    "-o", report, cwd=unpack, timeout=900)
-            route = json.loads(report.read_bytes())
-            if not (route["packed"] and route["won"] and route["score"] == 3 and
-                    route["grounded"] and route["checks_passed"] == 12):
-                raise ValueError("Packed game failed the recorded Canopy route")
-            print(f"Completed {route['ticks']} gameplay frames and all twelve checks for {edition}")
+            for scene, ticks, checks in (("Canopy", 1384, 12), ("Sedge", 1282, 9)):
+                report = unpack / f"{edition}-{scene}.json"
+                command(cli, "replay", studio / PROJECT / f"{scene}.dlplay", game,
+                        "-o", report, cwd=unpack, timeout=900)
+                route = json.loads(report.read_bytes())
+                if not (route["packed"] and route["scene"] == scene and route["won"] and
+                        route["score"] == 3 and route["grounded"] and route["ticks"] == ticks and
+                        route["checks_passed"] == checks):
+                    raise ValueError(f"Packed game failed the recorded {scene} route")
+                print(f"Completed {ticks} {scene} frames and all {checks} checks for {edition}")
 
 
 def main():

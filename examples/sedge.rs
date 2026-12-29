@@ -84,6 +84,7 @@ fn main() -> Result<()> {
     let root = Path::new("projects/Stillwater");
     let mut scene = Scene::load(&root.join("Canopy.dream"))?;
     scene.name = "Sedge".into();
+    scene.player.menu = None;
     scene.prefabs.clear();
     scene.entities.retain(|e| !(500..=530).contains(&e.id));
     scene.get_mut(5).unwrap().name = "Field service".into();

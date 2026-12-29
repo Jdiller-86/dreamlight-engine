@@ -937,6 +937,25 @@ fn main() -> Result<()> {
         scene.entities.push(pollen);
     }
     scene.player = Controller {
+        menu: Some(MainMenu {
+            heading: "Canopy".into(),
+            location: "Stillwater  /  Station 07".into(),
+            entries: vec![
+                MenuEntry {
+                    title: "Walk the ridge".into(),
+                    yaw: -5.,
+                    description: "Connect three relays to call the cable car.".into(),
+                    ..Default::default()
+                },
+                MenuEntry {
+                    title: "Pilot Sedge".into(),
+                    description: "Take the survey rig through three ground loops.".into(),
+                    file: "Sedge.dream".into(),
+                    pose: 5.22,
+                    yaw: -16.,
+                },
+            ],
+        }),
         speed: 3.7,
         autofocus: 12.5,
         reach: 4.8,

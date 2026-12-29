@@ -365,6 +365,13 @@ impl Dependencies {
         );
         self.file(key)?;
         let scene = Scene::load(&resolve(&self.root, key)?)?;
+        if let Some(menu) = &scene.player.menu {
+            for entry in &menu.entries {
+                if !entry.file.is_empty() {
+                    self.scene(&entry.file).with_context(|| format!("Start screen entry {}", entry.title))?;
+                }
+            }
+        }
         Scripts::load(&self.root, &scene)?;
         self.file(&scene.environment.sky)?;
         if !scene.post.grade.lut.is_empty() {
@@ -572,6 +579,20 @@ pub fn pack_with_cache(scene: &Path, output: &Path, report: &crate::render::Cook
 pub struct Mounted {
     pub path: PathBuf,
     _folder: tempfile::TempDir,
+    levels: Vec<PathBuf>,
+}
+impl Mounted {
+    /// A recording names its authored scene. Never interpret a tape string as a filesystem path.
+    pub fn recording_path(&self, name: &str) -> Result<&Path> {
+        let mut found = None;
+        for path in &self.levels {
+            if Scene::load(path)?.name == name {
+                ensure!(found.is_none(), "Package has multiple scenes named {name}");
+                found = Some(path.as_path());
+            }
+        }
+        found.with_context(|| format!("The package has no scene named {name}"))
+    }
 }
 pub fn unpack(path: &Path) -> Result<Mounted> {
     let mut input = BufReader::new(File::open(path)?);
@@ -588,6 +609,7 @@ pub fn unpack(path: &Path) -> Result<Mounted> {
     let dir = tempfile::Builder::new().prefix("Dreamlight-").tempdir()?;
     let mut decoder = zstd::stream::read::Decoder::new(input)?;
     let mut total = 0u64;
+    let mut levels = vec![];
     for item in manifest.items {
         portable(&item.path)?;
         total = total.saturating_add(item.length);
@@ -605,12 +627,15 @@ pub fn unpack(path: &Path) -> Result<Mounted> {
             hash.update(&data[..n]);
         }
         ensure!(hash.finalize().to_hex().as_str() == item.digest, "Data mismatch: {}", item.path);
+        if !item.path.contains('/') && ext(&item.path) == "dream" {
+            levels.push(resolve(dir.path(), &item.path)?);
+        }
     }
     let mut end = [0u8; 1];
     ensure!(decoder.read(&mut end)? == 0, "Unexpected trailing package data");
     let path = resolve(dir.path(), &manifest.entry)?;
     Scene::load(&path)?;
-    Ok(Mounted { path, _folder: dir })
+    Ok(Mounted { path, _folder: dir, levels })
 }
 pub fn export(scene: &Path, out: &Path, player: &Path) -> Result<PathBuf> {
     ensure!(!out.exists(), "Choose a new folder for the exported game");
@@ -651,6 +676,39 @@ mod tests {
         for bad in ["../escape", "C:/bad", "//outside", "x\\\\..\\\\z", "./bad", "good/../bad"] {
             assert!(portable(bad).is_err());
         }
+    }
+    #[test]
+    fn menu_packages_only_reachable_levels_and_matches_tapes_by_name() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let mut scene = Scene { name: "Grove".into(), ..Scene::default() };
+        let link = |file: &str| MenuEntry { file: file.into(), ..Default::default() };
+        scene.player.menu =
+            Some(MainMenu { entries: vec![link(""), link("east.dream")], ..Default::default() });
+        let source = root.join("west.dream");
+        scene.save(&source)?;
+        Scene::default().save(&root.join("unlinked.dream"))?;
+        assert!(Dependencies::gather(&source).is_err());
+        let mut east = scene.clone();
+        east.name = "Lake".into();
+        east.player.menu.as_mut().unwrap().entries[1].file = "west.dream".into();
+        east.save(&root.join("east.dream"))?;
+        let path = root.join("pair.dlpak");
+        assert_eq!(pack(&source, &path)?, 2);
+        let a = unpack(&path)?;
+        assert_eq!(a.recording_path("Grove")?, a.path);
+        assert_eq!(a.recording_path("Lake")?.file_name().unwrap(), "east.dream");
+        assert!(!root_of(&a.path).join("unlinked.dream").exists());
+        assert!(a.recording_path("../east.dream").is_err());
+        east.name = "Grove".into();
+        east.save(&root.join("east.dream"))?;
+        pack(&source, &path)?;
+        assert!(unpack(&path)?.recording_path("Grove").is_err());
+        for key in ["other/level.dream", "../bad.dream", "readme.txt", "x:evil.dream"] {
+            scene.player.menu.as_mut().unwrap().entries[1] = link(key);
+            assert!(scene.validate().is_err());
+        }
+        Ok(())
     }
     #[test]
     fn duplicates_remap_internal_rules() {

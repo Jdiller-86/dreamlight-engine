@@ -10,6 +10,7 @@ mod gallery;
 mod grading;
 mod inspector;
 mod logic;
+mod menu;
 mod motion;
 mod prefabs;
 mod record;
@@ -118,6 +119,7 @@ pub enum Command {
     Frame,
     Add(String),
     Play,
+    StartScreen,
     RecordWalk,
     SaveInputs,
     LoadInputs,
@@ -200,6 +202,7 @@ pub struct Editor {
     pub last_inputs: Option<crate::replay::Tape>,
     pub paused: bool,
     pub player_only: bool,
+    front: menu::Front,
     pub close: bool,
     pub grab: bool,
     pub raw_look: Vec2,
@@ -304,6 +307,7 @@ impl Editor {
             last_inputs: None,
             paused: false,
             player_only,
+            front: menu::Front::default(),
             close: false,
             grab: false,
             raw_look: Vec2::ZERO,
@@ -458,17 +462,32 @@ impl Editor {
         Ok(())
     }
     pub fn play(&mut self, r: &mut Renderer) -> Result<()> {
+        self.front.cover = None;
         self.bench.close(r);
         self.gallery.close(r);
         self.playback = None;
         r.prepare(&self.scene)?;
         let game = Game::start(&self.scene, self.root(), Some(&r.resources))?;
+        self.activate_game(game, r);
+        Ok(())
+    }
+    fn open_audio(&mut self) {
         if self.audio_enabled && !self.quiet && self.audio.is_none() {
             match Audio::new() {
                 Ok(a) => self.audio = Some(a),
                 Err(e) => self.log(e.to_string()),
             }
         }
+    }
+    fn activate_game(&mut self, mut game: Game, r: &mut Renderer) {
+        if let Some(a) = &mut self.audio {
+            a.stop();
+        }
+        self.open_audio();
+        if let Some(volume) = self.front.volume {
+            game.scene.mixer.master = volume;
+        }
+        self.raw_look = Vec2::ZERO;
         self.game = Some(game);
         self.paused = false;
         self.grab = true;
@@ -479,7 +498,6 @@ impl Editor {
         r.effects.clear();
         r.invalidate_shadows();
         self.log("Playing a copy of the scene");
-        Ok(())
     }
     fn stop(&mut self, r: &mut Renderer) {
         if r.resources.root != self.root() {
@@ -520,6 +538,10 @@ impl Editor {
         self.log("Stopped · scene restored");
     }
     pub fn pause(&mut self, yes: bool) {
+        if self.player_only && self.paused != yes {
+            self.front.pause();
+            self.raw_look = Vec2::ZERO;
+        }
         self.paused = yes;
         self.grab = !yes;
         self.wait_for_click = false;
@@ -1001,6 +1023,7 @@ impl Editor {
                 self.create(&kind, r)?;
             }
             Command::Frame => self.focus(r),
+            Command::StartScreen => self.show_menu(0)?,
             Command::Play => {
                 if self.game.is_none() {
                     self.play(r)?;
@@ -1120,6 +1143,12 @@ impl Editor {
         self.frame_times.push_back(dt * 1000.);
         if self.frame_times.len() > 240 {
             self.frame_times.pop_front();
+        }
+        if self.in_menu() {
+            self.draw_menu(ui, r, texture, dt);
+            self.process(r);
+            self.overlays(ui, r);
+            return;
         }
         if self.player_only
             && self.frames == 1
@@ -1268,7 +1297,7 @@ impl Editor {
             .map(|x| (x * scale * self.render_scale).round().clamp(16., 8192.) as u32);
         let mut options = self.options.clone();
         options.selected = self.selection.id();
-        if self.selection == Selection::Biomes && self.game.is_none() {
+        if self.selection == Selection::Biomes && self.game.is_none() && !self.in_menu() {
             options.preview_mask = if self.layers.overlay
                 && !matches!(
                     options.view,
@@ -1289,6 +1318,14 @@ impl Editor {
             options.time = g.time;
             options.passage = g.passage();
             (&g.scene, &g.camera)
+        } else if let Some(cover) = &self.front.cover {
+            options.grid = false;
+            options.grade_split = false;
+            options.view = ViewMode::Lit;
+            options.selected = 0;
+            options.preview_actor = Some(0);
+            options.time = self.front.clock;
+            (&cover.world, &cover.cam)
         } else if self.inspecting()
             && let Some(scene) = self.gallery.world(&mut options)
         {

@@ -225,12 +225,18 @@ impl ApplicationHandler for App {
                 if event.state == ElementState::Pressed
                     && !event.repeat
                     && event.logical_key == Key::Named(NamedKey::F11)
-                    && s.studio.editor.game.is_some() =>
+                    && (s.studio.editor.game.is_some() || s.studio.editor.in_menu()) =>
             {
                 let mode = s.window.fullscreen().is_none().then_some(Fullscreen::Borderless(None));
                 s.window.set_fullscreen(mode);
             }
-            WindowEvent::DroppedFile(p) if s.studio.editor.game.is_none() => s.studio.editor.dropped.push(p),
+            WindowEvent::DroppedFile(p)
+                if !s.studio.editor.player_only
+                    && !s.studio.editor.in_menu()
+                    && s.studio.editor.game.is_none() =>
+            {
+                s.studio.editor.dropped.push(p)
+            }
             WindowEvent::RedrawRequested => {
                 if let Err(err) = s.draw() {
                     self.error = Some(err);
@@ -345,6 +351,9 @@ pub fn launch(
     let path = package.as_ref().map_or(entry, |p| p.path.clone());
     let scene = Scene::load(&path)?;
     let mut editor = Editor::new(path, scene, play || package.is_some());
+    if editor.player_only && editor.scene.player.menu.is_some() {
+        editor.show_menu(0)?;
+    }
     editor.audio_enabled = !mute;
     editor.options.quality = quality;
     run(editor, smoke_frames)

@@ -959,16 +959,20 @@ impl Editor {
         project::Dependencies::gather(&path)?;
         r.reload(root);
         r.prepare(&s)?;
-        let game = Game::start(&s, root, Some(&r.resources))?;
+        let mut game = Game::start(&s, root, Some(&r.resources))?;
         if let Some(a) = &mut self.audio {
             a.stop();
+        }
+        if let Some(volume) = self.front.volume {
+            game.scene.mixer.master = volume;
         }
         self.game = Some(game);
         Ok(())
     }
     pub(super) fn play_view(&mut self, ui: &mut Ui, r: &mut Renderer, texture: eg::TextureId, dt: f32) {
         let pressed = |k| ui.input(|i| i.key_pressed(k));
-        if pressed(Key::Escape) || pressed(Key::F5) {
+        let settings = self.player_only && self.paused && self.front.settings;
+        if (pressed(Key::Escape) && !settings) || pressed(Key::F5) {
             if !self.player_only {
                 self.request(Command::Stop);
             } else {
@@ -991,7 +995,7 @@ impl Editor {
                 let delta = if self.raw_look != Vec2::ZERO { self.raw_look } else { Vec2::new(d.x, d.y) };
                 Input {
                     movement: keyboard(i, true),
-                    look: delta * 0.1,
+                    look: self.front.look(delta),
                     sprint: i.modifiers.shift,
                     jump: i.key_pressed(Key::Space),
                     respawn: i.key_pressed(Key::R),
@@ -1208,6 +1212,10 @@ impl Editor {
                 response
             })
             .inner;
+        if self.paused && self.player_only {
+            self.pause_player(ui, r);
+            return;
+        }
         if self.paused {
             eg::Window::new("Playback")
                 .title_bar(false)
@@ -1223,13 +1231,10 @@ impl Editor {
                     if primary(ui, format!("{}  Resume", ic::PLAY), MINT).clicked() {
                         resume = true;
                     }
-                    if !self.player_only && ui.button("Step one tick    F10").clicked() {
+                    if ui.button("Step one tick    F10").clicked() {
                         step = true;
                     }
-                    if ui
-                        .button(if self.player_only { "Exit game" } else { "Stop and return to editor" })
-                        .clicked()
-                    {
+                    if ui.button("Stop and return to editor").clicked() {
                         quit = true;
                     }
                     ui.add(eg::Slider::new(&mut master, 0.0..=1.).text("Volume"));
@@ -1250,7 +1255,7 @@ impl Editor {
             self.step_requested = true;
         }
         if quit {
-            self.request(if self.player_only { Command::Quit } else { Command::Stop });
+            self.request(Command::Stop);
         }
         if let Some(path) = next {
             if self.game.as_ref().is_some_and(|g| g.walk_take_time().is_some()) {

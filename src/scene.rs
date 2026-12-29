@@ -1149,7 +1149,41 @@ record!(Agent {
     target: Id = 0,
     path: Vec<Vec3> = vec![],
 });
+record!(MenuEntry {
+    title: String = "Play".into(),
+    description: String = String::new(),
+    // Empty starts the open document, including in-memory Studio edits.
+    file: String = String::new(),
+    // Stage a walking rig for the cover while the rest of the scene stays live.
+    pose: f32 = 0.,
+    yaw: f32 = 0.,
+});
+record!(MainMenu {
+    heading: String = String::new(),
+    location: String = String::new(),
+    entries: Vec<MenuEntry> = vec![MenuEntry::default()],
+});
+impl MainMenu {
+    pub fn validate(&self) -> Result<()> {
+        ensure!((1..=256).contains(&self.entries.len()), "Choose one to 256 start screen entries");
+        for e in &self.entries {
+            ensure!(!e.title.trim().is_empty(), "A start screen entry needs a title");
+            ensure!(e.pose.is_finite() && e.pose >= 0. && e.yaw.is_finite(), "Invalid start screen pose");
+            if !e.file.is_empty() {
+                crate::project::portable(&e.file)?;
+                ensure!(
+                    crate::project::ext(&e.file) == "dream" && !e.file.contains('/'),
+                    "Choose a project-root .dream file for {}",
+                    e.title
+                );
+            }
+        }
+        Ok(())
+    }
+}
 record!(Controller {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    menu: Option<MainMenu> = None,
     // Focus response in reciprocal seconds. Zero keeps the chosen lens fixed.
     #[serde(skip_serializing_if = "unchanged")]
     autofocus: f32 = 0.,
@@ -1533,6 +1567,9 @@ impl Scene {
         Ok(())
     }
     pub fn validate(&self) -> Result<()> {
+        if let Some(menu) = &self.player.menu {
+            menu.validate()?;
+        }
         let air = &self.environment.air;
         ensure!(
             (1.0..=2000.).contains(&air.range)

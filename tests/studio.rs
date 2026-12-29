@@ -669,3 +669,127 @@ fn bake_canopy_undo_and_play_install_the_same_ground_mask() -> Result<()> {
     assert_eq!(field.height(glam::Vec2::ZERO), lift);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn title_navigation_pause_restart_and_change_route() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("Island.dream");
+    let mut scene = Scene { name: "Island".into(), ..Default::default() };
+    scene.camera.position = Vec3::new(0., 2., 4.);
+    scene.camera.aim(Vec3::Y);
+    scene.entities.push(Entity::new(1, "Beacon", Vec3::Y).with_mesh("sphere"));
+    let mut next = scene.clone();
+    next.name = "Pier".into();
+    next.save(&root.path().join("Pier.dream"))?;
+    scene.player.menu = Some(MainMenu {
+        entries: vec![
+            MenuEntry::default(),
+            MenuEntry {
+                title: "Sail to pier".into(),
+                file: "Pier.dream".into(),
+                yaw: -13.,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+    scene.save(&path)?;
+    let mut editor = Editor::new(path, scene.clone(), true);
+    editor.show_menu(0)?;
+    let mut app = Offscreen::new(editor, [1360, 820])?;
+    app.run(3)?;
+    assert!(app.studio.editor.game.is_none() && !app.studio.editor.grab);
+    assert_eq!(app.studio.editor.menu_index(), Some(0));
+    key(&mut app, Key::ArrowDown, false)?;
+    app.run(15)?;
+    assert_eq!(app.studio.editor.menu_index(), Some(1));
+    assert!(app.studio.editor.game.is_none());
+    key(&mut app, Key::ArrowDown, false)?;
+    key(&mut app, Key::Enter, false)?;
+    key(&mut app, Key::ArrowDown, false)?;
+    key(&mut app, Key::ArrowLeft, false)?;
+    key(&mut app, Key::ArrowDown, false)?;
+    key(&mut app, Key::ArrowLeft, false)?;
+    key(&mut app, Key::Escape, false)?;
+    assert!((app.studio.editor.render_scale - 0.95).abs() < 0.001);
+    key(&mut app, Key::Enter, false)?;
+    app.run(6)?;
+    let e = &app.studio.editor;
+    assert!(e.grab && !e.in_menu());
+    let g = e.game.as_ref().unwrap();
+    assert_eq!(g.scene.name, "Pier");
+    assert_eq!(g.scene.camera, next.camera);
+    assert!((g.scene.mixer.master - 0.75).abs() < 0.001);
+    let ticks = g.ticks;
+    key(&mut app, Key::Escape, false)?;
+    app.run(3)?;
+    assert!(app.studio.editor.paused && !app.studio.editor.grab);
+    assert_eq!(app.studio.editor.game.as_ref().unwrap().ticks, ticks);
+    key(&mut app, Key::ArrowDown, false)?;
+    key(&mut app, Key::Enter, false)?;
+    assert!(app.studio.editor.game.as_ref().unwrap().ticks < ticks);
+    assert_eq!(app.studio.editor.game.as_ref().unwrap().scene.name, "Pier");
+    key(&mut app, Key::Escape, false)?;
+    click(&mut app, Pos2::new(220., 521.))?;
+    app.run(3)?;
+    assert_eq!(app.studio.editor.menu_index(), Some(1));
+    assert!(app.studio.editor.game.is_none());
+    click(&mut app, Pos2::new(210., 430.))?;
+    app.run(3)?;
+    assert_eq!(app.studio.editor.game.as_ref().unwrap().scene.name, "Island");
+    assert_eq!(app.studio.editor.scene, scene);
+    assert!(!app.studio.editor.dirty());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the sample and a Vulkan, DX12, or Metal device"]
+fn title_canopy_hands_off_both_scenes_without_advancing_the_survey() -> Result<()> {
+    let path = std::path::PathBuf::from("projects/Stillwater/Canopy.dream");
+    let world = Scene::load(&path)?;
+    let mut e = Editor::new(path, world.clone(), true);
+    e.show_menu(0)?;
+    let mut app = Offscreen::new(e, [1360, 820])?;
+    let snap = |app: &Offscreen, label: &str| -> Result<()> {
+        if let Some(root) = std::env::var_os("DREAMLIGHT_MENU_CAPTURES") {
+            app.save(&std::path::PathBuf::from(root).join(format!("{label}.png")))?;
+        }
+        Ok(())
+    };
+    app.run(12)?;
+    snap(&app, "RidgeTitle")?;
+    click(&mut app, Pos2::new(131., 623.))?;
+    app.run(10)?;
+    snap(&app, "Controls")?;
+    key(&mut app, Key::Escape, false)?;
+    key(&mut app, Key::ArrowDown, false)?;
+    app.run(26)?;
+    assert_eq!(app.studio.editor.menu_index(), Some(1));
+    snap(&app, "SedgeTitle")?;
+    assert!(app.studio.editor.game.is_none());
+    key(&mut app, Key::Enter, false)?;
+    app.run(12)?;
+    let g = app.studio.editor.game.as_ref().unwrap();
+    assert_eq!((g.scene.name.as_str(), g.ticks, g.score), ("Sedge", 13, 0));
+    assert!(g.pilot().is_none());
+    snap(&app, "SedgeArrival")?;
+    key(&mut app, Key::Escape, false)?;
+    app.run(4)?;
+    snap(&app, "PauseSedge")?;
+    click(&mut app, Pos2::new(217., 520.))?;
+    app.run(3)?;
+    assert!(app.studio.editor.game.is_none());
+    key(&mut app, Key::ArrowUp, false)?;
+    app.run(24)?;
+    assert_eq!(app.studio.editor.menu_index(), Some(0));
+    click(&mut app, Pos2::new(220., 441.))?;
+    app.run(22)?;
+    let g = app.studio.editor.game.as_ref().unwrap();
+    assert_eq!(g.scene.name, "Canopy");
+    assert_eq!(g.score, 0);
+    assert_eq!(g.ticks, 22);
+    assert_eq!(app.studio.editor.scene, world);
+    snap(&app, "RidgeSpawn")?;
+    Ok(())
+}

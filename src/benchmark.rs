@@ -147,7 +147,10 @@ pub fn replay(
     };
     let mounted =
         if project::ext(&scene.to_string_lossy()) == "dlpak" { Some(project::unpack(scene)?) } else { None };
-    let path = mounted.as_ref().map_or(scene, |m| m.path.as_path());
+    let path = match &mounted {
+        Some(m) => m.recording_path(&tape.scene)?,
+        None => scene,
+    };
     let world = Scene::load(path)?;
     let name = world.name.clone();
     let mut editor = Editor::new(path.into(), world, true);

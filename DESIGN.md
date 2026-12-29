@@ -6,4 +6,6 @@ The project bar owns file actions and transport. A resizable tree, inspector and
 
 Use Inter for captions and controls, the bundled monospace face for values and code, and Phosphor icons with labels or shortcut tooltips. Distinguish selection by fill and outline. Leave keyboard focus visible. Numeric values can be dragged or typed. Narrow windows can hide panels and expand the viewport. Errors should say which object or file needs attention.
 
+The player uses Space Grotesk Bold for the game title and choices. Keep the horizon mark, amber selection and IBM Plex Mono key hints. Render a live view of the selected destination with a shaded edge under the type. Mouse and keyboard should both reach every game setting.
+
 Render every capture through the editor or player. The asset browser shows source materials and real mesh previews. Never substitute a static background for the scene.

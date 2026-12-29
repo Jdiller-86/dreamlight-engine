@@ -8,15 +8,16 @@ Dreamlight is an open 3D engine for building and playing detailed outdoor scenes
 
 ## Play Canopy
 
-Bring three survey relays online to start the cable car. Follow the dirt trail uphill. Aim at each blue lens and press **E** when its prompt appears. Look behind you on the soft sections of the path to see your tracks.
+Choose **Walk the ridge** to reconnect a cable car station or **Pilot Sedge** to drive a six-legged survey rig. Use the mouse or the arrow keys and **Enter**. **Esc** pauses the game. Switch routes from **Start screen** or choose **Settings** to change graphics, volume and mouse controls.
 
 - For the standalone Windows build, extract the whole Canopy archive and start `Canopy.exe`. Keep the adjacent `Canopy.dlpak` with it.
-- For editing, extract the Studio archive to a writable folder, start `Dreamlight.exe` and press **F5**. **Esc** returns to the editor. The standalone player has a pause menu instead.
-- Move with **WASD**, look with the mouse, sprint with **Shift** and jump with **Space**. Press **R** to respawn, **F** to fly or walk, and **Enter** to skip the departure shot.
+- For editing, extract the Studio archive to a writable folder, start `Dreamlight.exe` and press **F5**. **Esc** returns to the editor. Select **Player & camera → Start screen → Preview** to [edit and test the menu](docs/guide.md#build-a-start-screen).
+- On foot, follow the trail uphill. Aim at each blue relay lens and press **E** when prompted. Look behind you on soft ground to see your tracks.
+- Move with **WASD**, look with the mouse, sprint with **Shift** and jump with **Space**. Press **R** to respawn, **F** to fly or walk on the ridge, and **Enter** to skip the departure shot.
 
 ## Meet Sedge
 
-Open [Sedge.dream](projects/Stillwater/Sedge.dream) in Studio. Press **F5** and watch a six-legged field sampler descend the same uneven trail. Look at the chassis when it arrives and press **E** to pilot it. Use **WASD** to steer through the three survey loops, **Shift** to accelerate and the mouse to orbit. **R** returns to the link point. Select the machine in Studio and open **Motion** to [edit the path, camera or foot placement](docs/guide.md#animate-a-walking-rig).
+Select **Pilot Sedge** or open [Sedge.dream](projects/Stillwater/Sedge.dream) in Studio and press **F5**. The field sampler makes its way down the trail. Look at the chassis when it arrives and press **E** to pilot it. Use **WASD** to steer through the three survey loops, **Shift** to accelerate and the mouse to orbit. **R** returns to the link point. Select the machine in Studio and open **Motion** to [edit the path, camera or foot placement](docs/guide.md#animate-a-walking-rig).
 
 ![Motion workspace showing the planted and airborne feet on Sedge and its contact timeline](docs/motion.png)
 
@@ -71,7 +72,7 @@ cargo test --release --locked --tests -- --ignored --test-threads=1
 .\target\release\dreamlight.exe replay projects/Stillwater/Canopy.dlplay -o report.json
 ```
 
-To build and verify the Windows distribution archives, run `python tools/release.py` from a clean checkout with Python 3.11 or later. The packager checks the content inventory, launches both apps after extraction, compares a gameplay frame and plays the full route from the packed game. On a BC7-capable GPU, add `--include-bc7` for a second player archive with a lower graphics memory footprint. This edition has a larger download because it retains the original images for compatibility.
+To build and verify the Windows distribution archives, run `python tools/release.py` from a clean checkout with Python 3.11 or later. The packager checks the content inventory, launches both apps after extraction, compares both start screen views and a gameplay frame, then completes both routes from the packed game. On a BC7-capable GPU, add `--include-bc7` for a second player archive with a lower graphics memory footprint. This edition has a larger download because it retains the original images for compatibility.
 
 ## How the ground works
 

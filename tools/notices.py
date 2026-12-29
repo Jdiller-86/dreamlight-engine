@@ -43,14 +43,17 @@ def render(platform):
     for key, row in sorted(assets.items()):
         assert row["license"] == "CC0-1.0"
         lines += [f"{key}  /  {', '.join(row['artists'])}", f"  {row['url']}"]
-    lines += ["", "Canopy's ambient wind, cable car and footstep effects were generated with",
-        "OpenAI Sound. The isolated steps were cut and mixed for each material.",
+    lines += ["", "OpenAI Sound generated the ambience, cable car, water drops, footsteps and",
+        "Sedge joint sounds. The isolated steps were cut and mixed for each material.",
         "The game also synthesizes short effects at runtime.", "",
         "Typography and icons", "--------------------", "",
         "Studio Sans is a modified Inter face. The fixed 425 weight is renamed and",
         "the private-use characters are reserved for icons. IBM Plex Mono is unmodified.",
         "https://rsms.me/inter/  https://github.com/IBM/plex",
+        "The start screen uses Space Grotesk Bold by the Space Grotesk Project Authors.",
+        "https://github.com/floriankarsten/space-grotesk",
         "https://github.com/phosphor-icons/core", ""]
+    library[notice(RES / "SpaceGrotesk-OFL.txt")].add("Space Grotesk")
     for filename in ("Inter-OFL.txt", "IBM-Plex-OFL.txt", "Phosphor-LICENSE.txt"):
         library[notice(RES / filename)].add(filename.split("-")[0] if filename!="IBM-Plex-OFL.txt" else "IBM Plex Mono")
     header = (dirs["meshopt"] / "vendor" / "src" / "meshoptimizer.h").read_text(encoding="utf8")

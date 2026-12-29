@@ -29,6 +29,11 @@ pub fn install(ctx: &eg::Context) {
     fonts.font_data.insert("IBM Plex Mono".into(), mono.into());
     fonts.families.entry(eg::FontFamily::Monospace).or_default().insert(0, "IBM Plex Mono".into());
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    let display = eg::FontData::from_static(include_bytes!("../../resources/SpaceGrotesk-Bold.ttf"));
+    fonts.font_data.insert("Space Grotesk".into(), display.into());
+    let mut family = fonts.families[&eg::FontFamily::Proportional].clone();
+    family.insert(0, "Space Grotesk".into());
+    fonts.families.insert(eg::FontFamily::Name("Display".into()), family);
     ctx.set_fonts(fonts);
     ctx.set_theme(eg::Theme::Dark);
     ctx.global_style_mut(|s| {

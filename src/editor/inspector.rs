@@ -1085,6 +1085,7 @@ impl Editor {
     }
     fn player_panel(&mut self, ui: &mut Ui) {
         heading(ui, "Player & camera");
+        self.menu_inspector(ui);
         section(ui, ic::MAP_PIN, "Spawn", true, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("Use view").clicked() {

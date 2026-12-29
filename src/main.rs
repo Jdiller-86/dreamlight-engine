@@ -207,6 +207,9 @@ enum Command {
         logic_report: Option<PathBuf>,
         #[arg(long)]
         play: bool,
+        /// Show the live start screen with this zero-based entry selected.
+        #[arg(long, conflicts_with_all=["play","select","surface","sequence","terrain","tracks","probes","mask","sediment","pools","decals","bare","logic_report","probe","movie","grade","study"])]
+        menu: Option<usize>,
         #[arg(long)]
         terrain: bool,
         #[arg(long)]
@@ -919,6 +922,7 @@ fn main() -> Result<()> {
             panel,
             logic_report,
             play,
+            menu,
             terrain,
             tracks,
             probes,
@@ -944,10 +948,17 @@ fn main() -> Result<()> {
             };
             let scene = package.as_ref().map_or(path, |m| m.path.clone());
             let world = Scene::load(&scene)?;
-            let mut e = Editor::new(scene, world, play);
+            let mut e = Editor::new(scene, world, play || menu.is_some());
+            if let Some(index) = menu {
+                e.show_menu(index)?;
+            }
             e.options.quality = serde_json::from_value(quality.into())?;
             e.drawer = match panel.to_ascii_lowercase().as_str() {
                 "assets" | "prefabs" => Drawer::Assets,
+                "player" => {
+                    e.selection = Selection::Player;
+                    Drawer::Assets
+                }
                 "biomes" => Drawer::Biomes,
                 "timeline" | "sequencer" => Drawer::Timeline,
                 "logic" => Drawer::Logic,

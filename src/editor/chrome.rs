@@ -624,7 +624,7 @@ impl Editor {
         let ctx = ui.ctx().clone();
         self.movie_panel(ui);
         self.prefab_dialog(ui);
-        if self.game.is_none() {
+        if self.game.is_none() && !self.in_menu() {
             self.sample_panel(ui);
             self.study_panel(ui);
             self.grade_panel(ui, r);
@@ -786,6 +786,7 @@ impl Editor {
                             self.last_error = None;
                         }
                         if self.game.is_none()
+                            && !self.in_menu()
                             && !self.history.past.is_empty()
                             && ui.button("Undo edit").clicked()
                         {

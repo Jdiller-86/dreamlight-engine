@@ -15318,6 +15318,26 @@
     "goal": 3,
     "gravity": 14.0,
     "jump": 5.5,
+    "menu": {
+      "entries": [
+        {
+          "description": "Connect three relays to call the cable car.",
+          "file": "",
+          "pose": 0.0,
+          "title": "Walk the ridge",
+          "yaw": -5.0
+        },
+        {
+          "description": "Take the survey rig through three ground loops.",
+          "file": "Sedge.dream",
+          "pose": 5.21999979019165,
+          "title": "Pilot Sedge",
+          "yaw": -16.0
+        }
+      ],
+      "heading": "Canopy",
+      "location": "Stillwater  /  Station 07"
+    },
     "objective": "Bring the relays online",
     "radius": 0.33000001311302185,
     "reach": 4.800000190734863,
