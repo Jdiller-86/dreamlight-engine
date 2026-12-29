@@ -22,6 +22,8 @@ In a [mature evergreen](../src/geometry/redwood/crown.rs) or [snag](../src/geome
 
 The generator stores flexibility as a negative vertex alpha, where −1 is fixed and −2 moves with the full wind. The vertex shader passes opaque white alpha on to the material and leaves the scanned cutout intact. The current pose, previous pose for motion vectors and the shadow pass use the same displacement. Materials on glTF models keep the usual zero-to-one vertex alpha.
 
+On a redwood, four vertices follow each [bark plate](../src/geometry/redwood/plates.rs) around a ring. The plate narrows and meanders with height. A portion of the bark UVs follows the measured circumference at the roots. Both sides of the seam share a position and a tangent frame. Old limbs and their [branch collars](../src/geometry/redwood/stubs.rs) attach to the displaced trunk triangles using barycentric coordinates. The silhouette, cast shadow and mesh scatter all use that geometry.
+
 ## Rain and soil
 
 The [erosion solver](../src/terrain/erosion.rs) advances water, suspended soil and bed height on the physical terrain grid. Rain falls within a layer's mask. Water follows the gradient of the water surface toward up to eight neighbors. Local slope and flow determine carrying capacity. The four underlying terrain material weights determine resistance to cutting. A cell with limited space left to receive sediment passes that limit back to the incoming flows. Excess soil settles upstream. Infiltration removes water alone, and all remaining sediment settles at the end.

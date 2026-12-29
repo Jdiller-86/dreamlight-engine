@@ -235,6 +235,7 @@ Select a generated tree, such as **Snag 132** in Canopy. Open **Model** to watch
 - Set **Height** and **Radius** as ranges in metres. **Variants** controls how many trees share the recipe. **Seed** determines which shapes grow.
 - Set **Crown base** as a fraction of total height, then choose the branch count, spread and foliage density. A sparse tree can have a full structure of dead wood.
 - Under **Growth and bark**, control the lean of the trunk and the droop of branches independently. Change **Bend** to vary the path of the wood, **Side shoots** to add forks and **Spray size** to control individual clusters of needles. Set **Foliage** to zero for a bare winter silhouette. Set **Deadwood** to zero to remove broken lower limbs.
+- On a redwood, **Bark cracks** deepens narrow fissures. **Furrows** shapes broader folds and **Root flare** sets the spread at the ground. **Branch collars** raises a ridge around the base of broken limbs. Inspect these controls with the light to one side of the trunk.
 - Check medium and distant detail. Use **Animate** and the wind slider to preview motion. The preview wind has no effect on weather in the level. Rebake occlusion and reflections after changing a major part of the forest.
 
 ## Compare model detail

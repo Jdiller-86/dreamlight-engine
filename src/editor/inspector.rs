@@ -106,6 +106,10 @@ fn species(ui: &mut Ui, tree: &mut Species, assets: &[String]) -> (bool, bool) {
             slider(ui, "Spray size", &mut tree.spray_size, 0.1..=4.);
             slider(ui, "Root flare", &mut tree.flare, 0.0..=4.);
             slider(ui, "Furrows", &mut tree.furrows, 0.0..=3.);
+            if tree.form == TreeForm::Redwood {
+                slider(ui, "Bark cracks", &mut tree.rind, 0.0..=2.);
+                slider(ui, "Branch collars", &mut tree.collars, 0.0..=2.);
+            }
             slider(ui, "Taper", &mut tree.taper, 0.1..=2.5);
             slider(ui, "Lean", &mut tree.lean, 0.0..=5.);
             let maps = material_folders(assets);

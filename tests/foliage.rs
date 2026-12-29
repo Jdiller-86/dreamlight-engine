@@ -180,6 +180,47 @@ mod conifers {
     }
 
     #[test]
+    fn bark_seam_shares_an_exact_position_and_tangent_across_the_whole_stem() {
+        for form in TreeForm::ALL.iter().copied() {
+            let mut tree = Species::preset(form);
+            tree.branches = 0;
+            tree.deadwood = 0.;
+            for k in 0..tree.variants {
+                let [bark, _, _] = grow(&tree, tree.seed_at(k));
+                let rows = if form == TreeForm::Redwood { 95 } else { 38 };
+                let columns = bark.vertices.len() / rows;
+                assert_eq!(rows * columns, bark.vertices.len());
+                for row in bark.vertices.chunks_exact(columns) {
+                    let left = row.first().unwrap();
+                    let right = row.last().unwrap();
+                    assert_eq!(left.position, right.position);
+                    assert_eq!(left.normal, right.normal);
+                    assert_eq!(left.tangent, right.tangent);
+                    assert_eq!(left.color, right.color);
+                    let repeats = right.uv[0] - left.uv[0];
+                    assert!((repeats - repeats.round()).abs() < 0.00001 && repeats >= 0.9999);
+                    assert_eq!(left.uv[1], right.uv[1]);
+                    assert!(row.iter().all(|v| v.p().is_finite() && Vec3::from(v.normal).is_normalized()));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn changing_bark_preserves_the_canopy_and_attachment_sites() {
+        let (mut tree, seed) = (Species::default(), 98332);
+        let [before, arms, leaves] = grow(&tree, seed);
+        tree.rind = 0.;
+        tree.collars = 0.;
+        let [after, wood, foliage] = grow(&tree, seed);
+        assert!(before.vertices.len() > after.vertices.len());
+        for (a, b) in [(arms, wood), (leaves, foliage)] {
+            assert_eq!(a.indices, b.indices);
+            assert_eq!(a.lods, b.lods);
+            assert_eq!(bytemuck::cast_slice::<_, u8>(&a.vertices), bytemuck::cast_slice::<_, u8>(&b.vertices));
+        }
+    }
+    #[test]
     fn growth_controls_change_the_expected_level_of_detail() {
         let mut tree = Species::preset(TreeForm::Snag);
         let seed = tree.seed_at(2);

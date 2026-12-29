@@ -700,7 +700,7 @@
         "lod_bias": 1.0,
         "material": "",
         "part": 2,
-        "source": "assets/library/Redwood-76bf4b8562300e72.tree",
+        "source": "assets/library/Redwood-47f2e114dca946f1.tree",
         "surface": {
           "cutoff": -1.0,
           "emission": [
@@ -779,7 +779,7 @@
         "lod_bias": 1.0,
         "material": "",
         "part": 1,
-        "source": "assets/library/Redwood-76bf4b8562300e72.tree",
+        "source": "assets/library/Redwood-47f2e114dca946f1.tree",
         "surface": {
           "cutoff": -1.0,
           "emission": [
@@ -858,7 +858,7 @@
         "lod_bias": 1.0,
         "material": "",
         "part": 0,
-        "source": "assets/library/Redwood-76bf4b8562300e72.tree",
+        "source": "assets/library/Redwood-47f2e114dca946f1.tree",
         "surface": {
           "cutoff": -1.0,
           "emission": [
@@ -937,7 +937,7 @@
         "lod_bias": 1.0,
         "material": "",
         "part": 3,
-        "source": "assets/library/Redwood-76bf4b8562300e72.tree",
+        "source": "assets/library/Redwood-47f2e114dca946f1.tree",
         "surface": {
           "cutoff": -1.0,
           "emission": [
@@ -1173,7 +1173,7 @@
         "cast_shadows": true,
         "lod_bias": 1.0,
         "material": "",
-        "part": 1,
+        "part": 0,
         "source": "snag",
         "surface": {
           "cutoff": -1.0,
@@ -1212,7 +1212,7 @@
         ],
         "rotation": [
           0.0,
-          74.0,
+          94.0,
           -7.0
         ],
         "scale": [
@@ -14545,7 +14545,7 @@
     "bias": 0.14000000059604645,
     "bounce": 1.7599999904632568,
     "enabled": true,
-    "file": "assets/lighting/1ee6579a595aff24460f.dlgi",
+    "file": "assets/lighting/a6a59fc2c998125f115a.dlgi",
     "grid": {
       "clamp": 5.800000190734863,
       "counts": [

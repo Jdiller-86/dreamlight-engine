@@ -468,6 +468,8 @@ record!(Species {
     flare: f32 = 1.,
     lean: f32 = 1.,
     furrows: f32 = 1.,
+    rind: f32 = 1.,
+    collars: f32 = 1.,
     taper: f32 = 0.65,
     branches: u32 = 65,
     crown: f32 = 0.39,
@@ -543,6 +545,8 @@ impl Species {
                 && (0.1..=2.5).contains(&self.taper)
                 && (0.0..=4.).contains(&self.flare)
                 && (0.0..=3.).contains(&self.furrows)
+                && (0.0..=2.).contains(&self.rind)
+                && (0.0..=2.).contains(&self.collars)
                 && (0.0..=5.).contains(&self.lean)
                 && self.tint.is_finite(),
             "Invalid tree dimensions or growth settings"
