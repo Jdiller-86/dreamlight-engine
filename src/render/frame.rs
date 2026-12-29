@@ -686,7 +686,7 @@ impl Pipelines {
         let vertices = w::VertexBufferLayout {
             array_stride: size_of::<Attributes>() as u64,
             step_mode: w::VertexStepMode::Vertex,
-            attributes: &w::vertex_attr_array![0=>Float32x3,3=>Float32x2,1=>Float32x3,2=>Float32x4,4=>Float32x4],
+            attributes: &w::vertex_attr_array![0=>Float32x3,3=>Float32x2,1=>Snorm16x4,2=>Snorm16x4,4=>Float32x4],
         };
         let skin = w::VertexBufferLayout {
             array_stride: size_of::<Weights>() as u64,

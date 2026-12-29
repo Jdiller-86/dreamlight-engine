@@ -92,8 +92,8 @@ pub struct RenderStats {
 pub(super) struct Attributes {
     position: [f32; 3],
     uv: [f32; 2],
-    normal: [f32; 3],
-    tangent: [f32; 4],
+    normal: [i16; 4],
+    tangent: [i16; 4],
     color: [f32; 4],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -117,18 +117,21 @@ impl GpuMesh {
         Self::upload_mesh(gpu, g, false)
     }
     fn upload_mesh(gpu: &Gpu, g: &Geometry, split: bool) -> Self {
-        let attributes: Vec<_> = g
+        // Use the hardware normal formats for the unit-length shading
+        // frame. Position and UV stay full precision, including cutout
+        // texture gradients. Wind masks share color alpha and move geometry.
+        let signed = |v: f32| (v.clamp(-1., 1.) * 32767.).round() as i16;
+        let mut attributes: Vec<_> = g
             .vertices
             .iter()
             .map(|v| Attributes {
                 position: v.position,
                 uv: v.uv,
-                normal: v.normal,
-                tangent: v.tangent,
+                normal: Vec3::from(v.normal).extend(0.).to_array().map(signed),
+                tangent: v.tangent.map(signed),
                 color: v.color,
             })
             .collect();
-        let vertex = gpu.buffer("Vertices", w::BufferUsages::VERTEX, &attributes);
         let skin = if g.vertices.iter().any(|v| v.joints != [0; 4] || v.weights != [0.; 4]) {
             let weights: Vec<_> =
                 g.vertices.iter().map(|v| Weights { joints: v.joints, weights: v.weights }).collect();
@@ -145,9 +148,17 @@ impl GpuMesh {
         }
         let sectors =
             if split && skin.is_none() { sectors::Sectors::build(g, &mut indices, &ranges) } else { None };
+        // Walk the combined LOD stream once in draw order. This preserves
+        // the exact index sequence within each range. Multi-stream meshes
+        // need identical remaps in both bindings and keep their asset order.
+        if skin.is_none() && attributes.len() >= 1024 && !indices.is_empty() {
+            let used = meshopt::optimize_vertex_fetch_in_place(&mut indices, &mut attributes);
+            attributes.truncate(used);
+        }
+        let vertex = gpu.buffer("Vertices", w::BufferUsages::VERTEX, &attributes);
         // Index width depends on the largest vertex index, independently
         // of the number of faces and the combined length of the LODs.
-        let (index, format) = if g.vertices.len() <= usize::from(u16::MAX) + 1 {
+        let (index, format) = if attributes.len() <= usize::from(u16::MAX) + 1 {
             let narrow: Vec<_> = indices.into_iter().map(|i| i as u16).collect();
             (gpu.buffer("Triangles", w::BufferUsages::INDEX, &narrow), w::IndexFormat::Uint16)
         } else {

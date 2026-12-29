@@ -200,6 +200,8 @@ On Balanced, High and Ultra, a terrain depth pass can avoid expensive shading un
 
 For a comparison, run `bench --sequence 0` and repeat with `--direct-terrain`. Both runs include the real submitted geometry in the reported triangle totals. The `mean_prepass_triangles` field counts the extra work. The same option on `render` lets you compare color, normals or picking IDs. The depth pass and GPU instance rejection work independently.
 
+A rigid vertex occupies 52 bytes. Position, texture coordinates, tint and bend weights stay at full precision. The normal and tangent use signed normalized 16-bit components. The renderer walks all detail levels after spatial partitioning and reorders single-stream vertices by their first use. That keeps the triangle order stable. Skinned meshes retain their linked joint stream and original vertex ordering.
+
 Large cutout meshes also have [spatial clusters](../src/render/world/sectors.rs). At upload, Dreamlight divides each eligible detail level along the longest axis of its triangle centroids. Bounding boxes cover complete triangles, including tips beyond the split. The renderer tests up to 64 groups with allowances for the current wind, plant contact and projection jitter. Adjacent visible runs share draws. Whole and partial draws use the same index buffer, preserving the order at overlapping card edges. The procedure keeps the authored mesh and works independently on each active shadow projection.
 
 Geometry reports count a partially visible instance once across all its draws. The **Shared decal tiles** row covers the quads that resolve multiple marks in one pass. Select it to inspect projected materials. Each mark keeps its original selection ID in the viewport.
