@@ -228,6 +228,15 @@ Projects, packaged games and offline movies use the built-in renderer. To ship y
 
 Open **F2 → Profiler** and toggle **Cull hidden detail** while facing a wall, ridge or dense group of trees. Compare CPU, geometry and total time. The hidden count estimates how many objects the GPU omits after drawing solid surfaces. This option is off by default. Skipping distant objects can help in sheltered areas, while the extra depth pass can take longer than drawing them in open country.
 
+## Grow a conifer
+
+Select a generated tree, such as **Snag 132** in Canopy. Open **Model** to watch the crown against a plain backdrop. Changing a slider edits a recipe. **Grow** saves it and updates the selection. **Grow all** also updates the other uses of that family in this scene. Each recipe has a stable file name derived from its contents. An undo restores the previous reference.
+
+- Set **Height** and **Radius** as ranges in metres. **Variants** controls how many trees share the recipe. **Seed** determines which shapes grow.
+- Set **Crown base** as a fraction of total height, then choose the branch count, spread and foliage density. A sparse tree can have a full structure of dead wood.
+- Under **Growth and bark**, control the lean of the trunk and the droop of branches independently. Change **Bend** to vary the path of the wood, **Side shoots** to add forks and **Spray size** to control individual clusters of needles. Set **Foliage** to zero for a bare winter silhouette. Set **Deadwood** to zero to remove broken lower limbs.
+- Check medium and distant detail. Use **Animate** and the wind slider to preview motion. The preview wind has no effect on weather in the level. Rebake occlusion and reflections after changing a major part of the forest.
+
 ## Compare model detail
 
 Select an object in the hierarchy and choose **Mesh → Inspect**, or open the **Model** tab and pick an object. The preview uses the materials and scale from that object and displays one example of an instance population. The editor keeps the preview camera, lights, temporary copies and playback separate from your scene.

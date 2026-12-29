@@ -1,4 +1,9 @@
 //! Fluted, tapered old-growth stems. Basal ridges spread into toes and branch stubs fork in 3D.
+mod crown;
+mod needles;
+mod snag;
+use needles::spray;
+mod sweep;
 use super::*;
 use crate::scene::{Species, TreeForm};
 use crate::terrain::{noise, smooth};
@@ -29,209 +34,6 @@ fn branch(wood: &mut Geometry, rng: &mut Rng, start: Vec3, heading: f32, len: f3
         prev_radius = r;
     }
 }
-// Sparse foliage grows on the last few years of secondary shoots. A spray is
-// a folded fan, with a central vein and two sides using different tip normals.
-fn fan(needles: &mut Geometry, r: &mut Rng, start: Vec3, tangent: Vec3, scale: f32, vigor: f32) {
-    let reach = scale * r.range(0.54, 1.25);
-    let tip = tangent.normalize_or(Vec3::Y);
-    let width = reach * r.range(0.32, 0.53);
-    for k in 0..2 {
-        let roll = (k as f32) * 1.57 + r.range(-0.81, 0.81);
-        let lateral = tip.cross(Vec3::Y).normalize_or(Vec3::X);
-        let side = lateral * roll.cos() + tip.cross(lateral) * roll.sin();
-        let normal = tip.cross(side);
-        let up = if normal.y < 0. { -normal } else { normal };
-        let color = r.range(0.67, 1.11) * vigor;
-        let (u, v, w, h) = match (r.unit() * 3.) as u32 {
-            0 => (0.30, 0.782, 0.344, 0.387),
-            1 => (0.635, 0.831, 0.347, 0.416),
-            _ => (0.642, 0.377, 0.35, 0.342),
-        };
-        let base = needles.vertices.len() as u32;
-        for j in 0..=2 {
-            let t = j as f32 * 0.5;
-            let p = start + tip * (reach * t) - Vec3::Y * sq(t) * reach * 0.16;
-            for i in 0..=2 {
-                let b = i as f32 - 1.;
-                let dir = p + side * width * b - up * width * b.abs() * 0.48;
-                let n = (up + side * b * 0.46 + Vec3::Y * 0.53).normalize_or(Vec3::Y);
-                let uv = Vec2::new(u + w * i as f32 * 0.5, v - t * h);
-                let tint = Vec3::new(0.81, 0.93, 0.59) * color * (0.54 + 0.51 * t);
-                needles.vertices.push(Vertex::new(dir, n, uv).color(tint.extend(1.)));
-                if i < 2 && j < 2 {
-                    let a = base + i + j * 3;
-                    let f = [a, a + 3, a + 1, a + 1, a + 3, a + 4];
-                    needles.indices.extend_from_slice(&f);
-                    if k == 0 {
-                        needles.lods[0].extend_from_slice(&f);
-                    }
-                    if k == 0 && (base / 18).is_multiple_of(3) {
-                        needles.lods[1].extend_from_slice(&f);
-                    }
-                }
-            }
-        }
-    }
-}
-fn sq(x: f32) -> f32 {
-    x * x
-}
-
-fn whorl(
-    wood: &mut Geometry,
-    needles: &mut Geometry,
-    r: &mut Rng,
-    start: Vec3,
-    angle: f32,
-    length: f32,
-    vigor: f32,
-) {
-    let dir = Vec3::new(angle.cos(), 0., angle.sin());
-    let cross = dir.cross(Vec3::Y);
-    let drop = r.range(-0.78, 0.44);
-    let bend = r.range(-0.23, 0.23);
-    let lift = r.range(0.09, 0.5);
-    let radius = r.range(0.015, 0.043) * (0.74 + length * 0.28);
-    let steps = (length * 3.9).round() as u32 + 2;
-    let mut prev = start;
-    for i in 1..=steps {
-        let t = i as f32 / steps as f32;
-        let lateral = r.range(-0.035, 0.035);
-        let p = start
-            + length
-                * t
-                * (dir + cross * (bend * t + lateral) + Vec3::Y * (drop + t * lift + r.range(-0.039, 0.039)));
-        let w = radius * (1.04 - t).powf(0.76);
-        wood.tube(prev, p, (w + radius / steps as f32).min(radius), w, if i < 4 { 7 } else { 4 }, 0.81);
-        if i > 1 && length > 0.37 && r.unit() > 0.11 {
-            let s = if i % 2 == 0 { 1. } else { -1. };
-            let spread = r.range(0.42, 1.09);
-            let extent = (length * (1. - t) * r.range(0.16, 0.56) + r.range(0.07, 0.2)).min(1.15);
-            let fork = dir * r.range(0.26, 0.73) + cross * spread * s + Vec3::Y * r.range(-0.65, 0.53);
-            let mut a = p;
-            for j in 1..=4 {
-                let q = (j as f32) * 0.25;
-                let b = p + extent
-                    * q
-                    * (fork + Vec3::Y * (r.range(-0.081, 0.081) + q * 0.33) + cross * r.range(-0.043, 0.043));
-                let w0 = (w * 0.5).clamp(0.004, 0.019);
-                wood.tube(a, b, w0 * (1.3 - q), w0 * (1.06 - q), 4, 0.65);
-                let side = if j % 2 == 0 { 1. } else { -1. };
-                let last = (b - a) * r.range(0.29, 1.44)
-                    + Vec3::Y * r.range(-0.104, 0.077)
-                    + dir * r.range(0.05, 0.21) * side;
-                if j < 4 && r.unit() > 0.29 {
-                    wood.tube(b, b + last, w0 * (0.56 - 0.37 * q), 0.00086, 3, 0.64);
-                }
-                if vigor > 0. && r.unit() < vigor * 0.71 {
-                    fan(needles, r, a, b - a + last * 0.83, 0.29 + extent * 0.29, vigor + 0.18);
-                }
-                a = b;
-            }
-        }
-        if t > 0.68 && vigor > 0. && r.unit() < vigor {
-            fan(needles, r, prev, p - prev, 0.59, vigor + 0.12);
-        }
-        prev = p;
-    }
-}
-// A branch follows a sagging, curved leader. Smaller shoots break its
-// outline. Folded fans are reserved for terminal growth, never whole trees.
-#[allow(clippy::too_many_arguments)]
-fn bough(
-    wood: &mut Geometry,
-    foliage: &mut Geometry,
-    r: &mut Rng,
-    start: Vec3,
-    angle: f32,
-    len: f32,
-    spec: &Species,
-    scale: f32,
-) {
-    let x = Vec3::new(angle.cos(), 0., angle.sin());
-    let z = x.cross(Vec3::Y);
-    let drop = spec.droop * r.range(0.41, 1.21) - r.range(-0.12, 0.33);
-    let lift = r.range(0.12, 0.51);
-    let bend = r.range(-0.37, 0.37);
-    let radius = len * r.range(0.015, 0.037);
-    let sections = ((len / scale * 2.9).round() as u32).clamp(4, 18);
-    let mut prev = start;
-    let mut prev_w = radius;
-    let health = r.range(0.71, 1.2);
-    for i in 1..=sections {
-        let t = i as f32 / sections as f32;
-        let radial = drop * (-t) + lift * t * t + r.range(-0.033, 0.042);
-        let p = start + len * (x * t + z * (bend * t * t + r.range(-0.033, 0.033)) + Vec3::Y * radial);
-        let w = radius * (1.05 - t).powf(1.06);
-        wood.tube(prev, p, prev_w, w, if i > 3 { 4 } else { 6 }, 0.68);
-        let tangent = (p - prev).normalize_or(x);
-        let span = (len * (1. - t) * r.range(0.16, 0.34) + 0.31 * scale).min(1.47 * scale);
-        for side in [-1., 1.] {
-            if (t < 0.2 && r.unit() < 0.76) || r.unit() > spec.density * 1.2 {
-                continue;
-            }
-            let pos = prev.lerp(p, r.range(0.36, 1.));
-            let dir =
-                tangent * r.range(0.28, 0.95) + side * z * r.range(0.45, 1.05) + Vec3::Y * r.range(-0.53, 0.43);
-            let end = pos + dir * span;
-            if span > 0.39 * scale {
-                wood.tube(pos, end, w * 0.45, 0.004 * scale, 3, 0.71);
-            }
-            let reach = span * 0.94 + 0.28 * scale;
-            fan(foliage, r, pos, dir, reach, health);
-            if r.unit() < spec.density {
-                let twig = dir + Vec3::Y * r.range(-0.39, 0.91) + x * r.range(-0.36, 0.8);
-                fan(foliage, r, pos.lerp(end, 0.42), twig, reach * 0.8, health);
-            }
-        }
-        if t > 0.62 && r.unit() <= spec.density {
-            fan(foliage, r, prev, tangent, scale * 0.96, health);
-        }
-        prev = p;
-        prev_w = w;
-    }
-}
-
-fn crown(
-    spec: &Species,
-    seed: u32,
-    h: f32,
-    at: &impl Fn(f32) -> Vec3,
-    shape: &impl Fn(f32) -> f32,
-    foliage: &mut Geometry,
-) -> Geometry {
-    let mut branches = Geometry::default();
-    let mut r = Rng(seed ^ 0x1600bd2f);
-    let base = spec.crown.clamp(0., 0.995);
-    let width = spec.width * r.range(0.91, 1.22);
-    let scale = (width * 0.177).clamp(0.25, 1.26);
-    let phases = [r.range(-PI, PI), r.range(-PI, PI)];
-    for i in 0..spec.branches {
-        let q = (i as f32 + r.unit()) / spec.branches.max(1) as f32;
-        let tier = (q * 27.73 + phases[1]).cos();
-        let y = h * (base + q * (1. - base));
-        let a = i as f32 * 2.39996 + r.range(-0.29, 0.29);
-        let start = point(at(y), a, shape(y) * 0.7, 0.);
-        let habit = if spec.form == TreeForm::Redwood {
-            (1. - q.powf(1.56)).sqrt() * (0.68 + 0.25 * (q * PI).sin())
-        } else {
-            (1. - q).powf(0.77)
-        };
-        let len = width * habit * r.range(0.63, 1.28) * (1. + tier * 0.21 + (a * 2. + phases[0]).cos() * 0.13);
-        if len > scale * 0.31 {
-            bough(&mut branches, foliage, &mut r, start, a, len, spec, scale);
-        }
-    }
-    if spec.density > 0. && spec.branches > 0 {
-        for i in 0..9 {
-            let a = i as f32 * 2.39996;
-            fan(foliage, &mut r, at(h - scale * 0.44), Vec3::new(a.sin(), 1., a.cos()), scale, 1.);
-        }
-    }
-    branches.finish(false);
-    branches
-}
-
 /// Generated families use independent seeds for the bark, the crown, and the
 /// lower branches. Adjusting the canopy leaves the trunk and collision size fixed.
 pub fn grow(spec: &Species, seed: u32) -> [Geometry; 3] {
@@ -314,31 +116,9 @@ pub fn grow(spec: &Species, seed: u32) -> [Geometry; 3] {
     }
     let trunk = wood.indices.len();
     let crown_wood = if spec.form == TreeForm::Snag {
-        let mature = rng.range(0.48, 0.88);
-        let first = rng.range(0.75, 2.34).min(h * 0.2);
-        let bare = spec.crown
-            + match seed % 4 {
-                0 => -0.18,
-                1 => 0.13,
-                2 => 0.29,
-                _ => -0.09,
-            };
-        for k in 0..spec.branches {
-            let q = (k as f32 + rng.unit()) / spec.branches.max(1) as f32;
-            let y = first + q * (h - first);
-            let angle = k as f32 * 2.39996 + rng.range(-0.52, 0.52);
-            let len = 0.105 + (1. - q * q) * rng.unit().powf(1.12) * spec.width;
-            let v = if q > bare && len > 0.71 && rng.unit() > 0.22 {
-                mature * rng.range(0.73, 1.42) * spec.density * 1.37
-            } else {
-                0.
-            };
-            let start = point(at(y), angle, shape(y) * 0.76, 0.);
-            whorl(&mut wood, &mut needles, &mut rng, start, angle, len, v);
-        }
-        Geometry::default()
+        snag::lower_crown(spec, seed, h, &at, &shape, &mut needles)
     } else {
-        crown(spec, seed, h, &at, &shape, &mut needles)
+        crown::grow(spec, seed, h, &at, &shape, &mut needles)
     };
     let stubs = match spec.form {
         TreeForm::Redwood => 55.,

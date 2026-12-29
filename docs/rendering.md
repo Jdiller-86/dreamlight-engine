@@ -18,6 +18,10 @@ The [silhouette baker](../src/assets/coverage.rs) rasterizes the original triang
 
 At smaller texture sizes, empty pixels outside a leaf can darken its edges. The [mipmap builder](../src/render/texture.rs) weights color by visible area and pushes the nearest populated parent value into empty texels. It stores straight color and retains a separate area estimate for subsequent reductions, so adjusting cutout coverage does not inflate the color weights. A separate opacity map also guides normal and material filtering. The BC7 cache key includes the mask whenever it changes the result.
 
+In a [mature evergreen](../src/geometry/redwood/crown.rs) or [snag](../src/geometry/redwood/snag.rs) the generator grows a curved leader, then lateral shoots, then smaller forks. Each has an independent seed. A [sweep](../src/geometry/redwood/sweep.rs) carries a local frame along the stem, so its bark texture advances by the distance along the curve. The far index buffers keep the vertices where needles attach. The finest strokes use crossed strips at distance, and a needle cluster drops from eight triangles to three and finally two. The attachment vertex survives every change in detail.
+
+The generator stores flexibility as a negative vertex alpha, where −1 is fixed and −2 moves with the full wind. The vertex shader passes opaque white alpha on to the material and leaves the scanned cutout intact. The current pose, previous pose for motion vectors and the shadow pass use the same displacement. Materials on glTF models keep the usual zero-to-one vertex alpha.
+
 ## Rain and soil
 
 The [erosion solver](../src/terrain/erosion.rs) advances water, suspended soil and bed height on the physical terrain grid. Rain falls within a layer's mask. Water follows the gradient of the water surface toward up to eight neighbors. Local slope and flow determine carrying capacity. The four underlying terrain material weights determine resistance to cutting. A cell with limited space left to receive sediment passes that limit back to the incoming flows. Excess soil settles upstream. Infiltration removes water alone, and all remaining sediment settles at the end.

@@ -182,7 +182,8 @@ fn builtin(root: &Path, key: &str) -> Result<Model> {
             let bark = Material { base, maps, rough: 1., bark: Some(species.moss), ..Default::default() };
             add(wood, Material { slot: "Bark".into(), ..bark.clone() }, i);
             if !arms.indices.is_empty() {
-                add(arms, Material { slot: "Branches".into(), bark: None, ..bark }, i);
+                let wind = species.wind;
+                add(arms, Material { slot: "Branches".into(), bark: None, wind, ..bark }, i);
             }
             if !needles.indices.is_empty() {
                 let bare = sprays.base.is_empty();

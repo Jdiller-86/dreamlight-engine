@@ -73,3 +73,129 @@ fn out_of_range_or_mistyped_lods_fail_before_rendering() -> Result<()> {
     }
     Ok(())
 }
+
+mod conifers {
+    use dreamlight::{
+        geometry::{Geometry, grow},
+        scene::{Species, TreeForm},
+    };
+    use glam::Vec3;
+    use std::collections::HashSet;
+
+    fn levels(g: &Geometry) -> [&[u32]; 3] {
+        [&g.indices, &g.lods[0], &g.lods[1]]
+    }
+
+    #[test]
+    fn generated_conifers_retain_supports_and_wind_anchors_at_all_distances() {
+        for form in TreeForm::ALL.iter().copied() {
+            let species = Species::preset(form);
+            for index in 0..species.variants {
+                let [trunk, branches, needles] = grow(&species, species.seed_at(index));
+                assert!(!needles.indices.is_empty(), "no growth in variant {index}");
+                assert_eq!(needles.vertices.len() % 9, 0);
+                for g in [&trunk, &branches, &needles] {
+                    for v in &g.vertices {
+                        assert!(v.p().is_finite());
+                        assert!(Vec3::from(v.normal).is_normalized());
+                        assert!(v.uv.iter().chain(&v.tangent).chain(&v.color).all(|x| x.is_finite()));
+                    }
+                    let [full, medium, far] = levels(g);
+                    assert!(full.len() > medium.len() && medium.len() >= far.len() && !far.is_empty());
+                    for indices in levels(g) {
+                        assert!(indices.len().is_multiple_of(3));
+                        assert!(indices.iter().all(|&i| (i as usize) < g.vertices.len()));
+                    }
+                }
+                // The centre of each leaf must be inside an actual retained ring,
+                // with identical wind response. A geometry count alone would pass
+                // even if the simplified mesh dropped a whole limb.
+                for (woody, leaves) in levels(&branches).into_iter().zip(levels(&needles)) {
+                    let rings: HashSet<u32> = woody.iter().copied().collect();
+                    let mut supported = HashSet::new();
+                    for &a in &rings {
+                        let i = a as usize;
+                        let v = branches.vertices[i];
+                        if i == 0 || v.uv[1] != branches.vertices[i - 1].uv[1] {
+                            let ring: Vec<_> = branches.vertices[i..]
+                                .iter()
+                                .take_while(|q| q.uv[1] == v.uv[1] && q.color[3] == v.color[3])
+                                .enumerate()
+                                .filter(|(k, _)| rings.contains(&(a + *k as u32)))
+                                .map(|(_, p)| p.p())
+                                .collect();
+                            if ring.len() > 3 {
+                                let closed = ring.first().unwrap().distance(*ring.last().unwrap()) < 0.0002;
+                                let span = ring.len() - usize::from(closed);
+                                let p = ring[..span].iter().copied().sum::<Vec3>() / span as f32;
+                                supported.insert((v.color[3].to_bits(), (p * 1000.).round().as_ivec3()));
+                            }
+                        }
+                    }
+                    let drawn: HashSet<_> = leaves.iter().filter(|&&x| x % 9 == 1).map(|x| x / 9).collect();
+                    assert_eq!(drawn.len(), needles.vertices.len() / 9);
+                    for s in drawn {
+                        // On healthy trees the tip rosette is rooted directly
+                        // in the trunk with no branch deflection.
+                        let v = needles.vertices[s as usize * 9 + 1];
+                        if species.form != TreeForm::Snag && v.color[3] == -1. {
+                            assert!(s as usize + 12 >= needles.vertices.len() / 9);
+                            continue;
+                        }
+                        let key = (v.p() * 1000.).round().as_ivec3();
+                        let w = v.color[3].to_bits();
+                        assert!(
+                            supported.contains(&(w, key))
+                                || supported
+                                    .iter()
+                                    .any(|(b, p)| *b == w && (*p - key).abs().max_element() <= 1),
+                            "spray {s} at {:?} lost its branch",
+                            v.p()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pruning_leaves_preserves_the_woody_structure() {
+        for form in TreeForm::ALL.iter().copied() {
+            let mut species = Species::preset(form);
+            let seed = species.seed_at(3);
+            let [trunk, branches, needles] = grow(&species, seed);
+            assert!(!needles.vertices.is_empty());
+            species.density = 0.;
+            let [stem, bare, empty] = grow(&species, seed);
+            assert!(empty.indices.is_empty() && empty.vertices.is_empty());
+            for (full, pruned) in [(trunk, stem), (branches, bare)] {
+                assert_eq!(full.indices, pruned.indices);
+                assert_eq!(full.vertices.len(), pruned.vertices.len());
+                for (a, b) in full.vertices.iter().zip(&pruned.vertices) {
+                    assert_eq!(a.position, b.position);
+                    assert_eq!(a.color, b.color);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn growth_controls_change_the_expected_level_of_detail() {
+        let mut tree = Species::preset(TreeForm::Snag);
+        let seed = tree.seed_at(2);
+        let [trunk, full, foliage] = grow(&tree, seed);
+        tree.ramification = 0.;
+        let [stem, sparse, some] = grow(&tree, seed);
+        assert_eq!(trunk.indices, stem.indices);
+        assert!(full.indices.len() > sparse.indices.len());
+        assert!(foliage.indices.len() > some.indices.len());
+        tree.branches = 0;
+        let [_, bare, none] = grow(&tree, seed);
+        assert!(bare.indices.is_empty() && none.indices.is_empty());
+        tree.spray_size = 0.;
+        assert!(tree.validate().is_err());
+        tree.spray_size = 1.;
+        tree.crookedness = f32::NAN;
+        assert!(tree.validate().is_err());
+    }
+}

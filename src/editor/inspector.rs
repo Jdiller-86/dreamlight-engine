@@ -98,10 +98,12 @@ fn species(ui: &mut Ui, tree: &mut Species, assets: &[String]) -> (bool, bool) {
         rgb(ui, "Needle tint", &mut tree.tint);
         eg::CollapsingHeader::new("Growth and bark").show_unindented(ui, |ui| {
             slider(ui, "Wind", &mut tree.wind, 0.0..=1.);
-            if tree.form != TreeForm::Snag {
-                slider(ui, "Droop", &mut tree.droop, 0.0..=1.);
-                slider(ui, "Deadwood", &mut tree.deadwood, 0.0..=2.);
-            }
+            slider(ui, "Droop", &mut tree.droop, 0.0..=1.);
+            let max_stubs = if tree.form == TreeForm::Snag { 1. } else { 2. };
+            slider(ui, "Deadwood", &mut tree.deadwood, 0.0..=max_stubs);
+            slider(ui, "Bend", &mut tree.crookedness, 0.0..=2.5);
+            slider(ui, "Side shoots", &mut tree.ramification, 0.0..=1.);
+            slider(ui, "Spray size", &mut tree.spray_size, 0.1..=4.);
             slider(ui, "Root flare", &mut tree.flare, 0.0..=4.);
             slider(ui, "Furrows", &mut tree.furrows, 0.0..=3.);
             slider(ui, "Taper", &mut tree.taper, 0.1..=2.5);

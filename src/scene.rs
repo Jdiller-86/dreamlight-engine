@@ -475,6 +475,9 @@ record!(Species {
     density: f32 = 0.9,
     deadwood: f32 = 1.,
     droop: f32 = 0.36,
+    crookedness: f32 = 0.88,
+    ramification: f32 = 0.86,
+    spray_size: f32 = 1.095,
     moss: f32 = 0.83,
     wind: f32 = 0.17,
     tint: Vec3 = Vec3::new(0.86, 1., 0.76),
@@ -494,6 +497,7 @@ impl Species {
                 crown: 0.32,
                 taper: 0.89,
                 density: 0.7,
+                droop: 0.49,
                 moss: 0.55,
                 ..Default::default()
             },
@@ -531,6 +535,11 @@ impl Species {
                 && (0.0..=1.).contains(&self.crown)
                 && (0.0..=1.).contains(&self.density)
                 && (0.0..=2.).contains(&self.deadwood)
+                && (0.0..=1.).contains(&self.droop)
+                && (0.0..=2.5).contains(&self.crookedness)
+                && (0.0..=1.).contains(&self.ramification)
+                && (0.1..=4.).contains(&self.spray_size)
+                && (0.0..=3.).contains(&self.wind)
                 && (0.1..=2.5).contains(&self.taper)
                 && (0.0..=4.).contains(&self.flare)
                 && (0.0..=3.).contains(&self.furrows)
