@@ -16,19 +16,19 @@ fn ground_signal(cell:vec2f,o:Object)->vec4f{
     let result=ground_at(cell,o,false);
     return vec4f(result.world.y,result.surface,result.macro_height,result.compact);
 }
-fn sample_lattice(p:vec2f,o:Object)->vec4f{
+// Match the draw queue's tile test, then its optional 4 or 2 cell patch.
+fn lattice_span(start:vec2f,width:f32,o:Object)->f32{
     let step=o.model[0].z;
     let size=o.model[0].w;
     let radius=o.model[1].z;
     let high=o.model[1].w;
-    let cell=clamp(p/step+0.5*size,vec2f(0.),vec2f(size));
-    let start=min(floor(cell/8.)*8.,vec2f(size-8.));
     let lo=(start-0.5*size)*step;
-    let near=clamp(frame.eye.xz,lo,lo+vec2f(8.*step));
+    let hi=lo+vec2f(width*step);
+    let near=clamp(frame.eye.xz,lo,hi);
     var dist=length(vec3f(near-frame.eye.xz,high));
     let focus=frame.detail_focus;
     if focus.z>0. {
-        let closest=clamp(focus.xy,lo,lo+vec2f(8.*step));
+        let closest=clamp(focus.xy,lo,hi);
         dist=min(dist,radius*(focus.w+max(0.,distance(closest,focus.xy)-focus.z)*0.41));
     }
     var span=1.;
@@ -36,11 +36,26 @@ fn sample_lattice(p:vec2f,o:Object)->vec4f{
         if dist>=radius*span {break;}
         span*=0.5;
     }
-    let origin=min(floor(cell/span)*span,start+vec2f(8.-span));
+    return span;
+}
+fn sample_lattice(p:vec2f,o:Object)->vec4f{
+    let step=o.model[0].z;
+    let size=o.model[0].w;
+    let radius=o.model[1].z;
+    let high=o.model[1].w;
+    let cell=clamp(p/step+0.5*size,vec2f(0.),vec2f(size));
+    var start=min(floor(cell/8.)*8.,vec2f(size-8.));
+    var span=lattice_span(start,8.,o);
+    let width=min(8.,64.*span);
+    if width<8. {
+        start=min(floor(cell/width)*width,vec2f(size-width));
+        span=lattice_span(start,width,o);
+    }
+    let origin=min(floor(cell/span)*span,start+vec2f(width-span));
     let lod=vec4f(span,select(2.*radius*span,0.,span>=1.),radius,high);
     // A vertex can only collapse towards a lower index, stopping at the
     // nearest whole cell. Almost every query is in the first triangle pair.
-    let count=vec2u((min(floor(origin)+1.,start+8.)-origin)/span);
+    let count=vec2u((min(floor(origin)+1.,start+width)-origin)/span);
     for(var y=0u;y<count.y;y++){
         for(var x=0u;x<count.x;x++){
             let corner=origin+vec2f(f32(x),f32(y))*span;

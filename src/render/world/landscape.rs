@@ -9,6 +9,10 @@ use glam::{Vec2, Vec3Swizzles};
 const TILE: usize = 8;
 const REGION: usize = 32;
 const MAX_LEVEL: usize = 5;
+// Split the finest tiles to keep each draw instance at most 64 x 64.
+// Subpatch boundaries fall on whole height-field samples. They survive
+// every level of odd-vertex collapse, including across a shadow map.
+const PATCH_LEVEL: usize = 3;
 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
@@ -80,6 +84,15 @@ struct Tile {
     bounds: Bounds,
 }
 impl Tile {
+    fn patch(field: &Field, x: usize, z: usize, size: usize) -> Self {
+        let mut bounds = Bounds::default();
+        for row in z..=z + size {
+            for col in x..=x + size {
+                bounds.add(field.point(col, row));
+            }
+        }
+        Self { offset: Vec2::new(x as f32, z as f32), bounds }
+    }
     fn distance(&self, p: Vec2) -> f32 {
         let lo = self.bounds.min.xz();
         let hi = self.bounds.max.xz();
@@ -94,7 +107,7 @@ struct Region {
 
 #[derive(Default)]
 pub(super) struct TerrainMesh {
-    // Binary aligned grids of 8 through 256 squares per edge.
+    // Indexed by log2 of the edge length, up to the maximum patch size.
     grids: Vec<usize>,
     control: Option<w::Buffer>,
     regions: Vec<Region>,
@@ -119,9 +132,9 @@ fn lattice(n: usize) -> Geometry {
 impl TerrainMesh {
     pub(super) fn sync(&mut self, gpu: &Gpu, meshes: &mut Vec<GpuMesh>, f: &Field, preview: Id) {
         if self.grids.is_empty() {
-            for level in 0..=MAX_LEVEL {
+            for level in 0..=(TILE << PATCH_LEVEL).ilog2() {
                 self.grids.push(meshes.len());
-                meshes.push(GpuMesh::upload(gpu, &lattice(TILE << level)));
+                meshes.push(GpuMesh::upload(gpu, &lattice(1 << level)));
             }
         }
         let overlay = f.mask(preview);
@@ -139,7 +152,7 @@ impl TerrainMesh {
             ));
         }
         let span = REGION.min(f.stride - 1);
-        self.full_level = (span / TILE).ilog2() as usize;
+        self.full_level = span.ilog2() as usize;
         let side = (f.stride - 1) / span;
         self.regions = (0..side * side)
             .into_par_iter()
@@ -150,15 +163,10 @@ impl TerrainMesh {
                 let mut children = Vec::new();
                 for z in (oz..oz + span).step_by(TILE) {
                     for x in (ox..ox + span).step_by(TILE) {
-                        let mut bounds = Bounds::default();
-                        for j in z..=z + TILE {
-                            for k in x..=x + TILE {
-                                bounds.add(f.point(k, j));
-                            }
-                        }
-                        outer.add(bounds.min);
-                        outer.add(bounds.max);
-                        children.push(Tile { offset: Vec2::new(x as f32, z as f32), bounds });
+                        let tile = Tile::patch(f, x, z, TILE);
+                        outer.add(tile.bounds.min);
+                        outer.add(tile.bounds.max);
+                        children.push(tile);
                     }
                 }
                 Region { tile: Tile { offset: Vec2::new(ox as f32, oz as f32), bounds: outer }, children }
@@ -205,10 +213,10 @@ impl TerrainMesh {
                 + t.detail.clods.iter().copied().fold(0., f32::max)
                 + 0.001);
         let panels = |b: &Bounds| (b.center(), b.half() + padding);
-        let tile_visible = |list: &DrawList, c: Vec3, h: Vec3| -> u32 {
+        let tile_visible = |list: &DrawList, allowed: u32, c: Vec3, h: Vec3| -> u32 {
             let mut passes = 0;
             for pass in 0..list.views() {
-                if list.active_passes & (1 << pass) != 0 && list.visible_in(pass, c, h) {
+                if allowed & (1 << pass) != 0 && list.visible_in(pass, c, h) {
                     passes |= 1 << pass;
                 }
             }
@@ -218,15 +226,14 @@ impl TerrainMesh {
         // the maximum density independently for each light projection while
         // retaining the same shared-edge collapse function within each map.
         let limits = list.shadow_texel.map(|pitch| shadow_level(field.step, pitch));
-        let emit = |tile: &Tile, dist: f32, region: bool, list: &mut DrawList, passes: u32| {
-            let level = if region { 0 } else { level_at(dist, radius) };
+        let emit = |tile: &Tile, level: usize, base: usize, list: &mut DrawList, passes: u32| {
             let mut previous = None;
             for pass in 0..list.views() {
                 if passes & (1 << pass) == 0 {
                     continue;
                 }
                 let use_level = if pass == 0 || pass >= 4 { level } else { level.min(limits[pass - 1]) };
-                let grid_level = if region { self.full_level } else { use_level };
+                let grid_level = base + use_level;
                 let geometry = self.grids[grid_level];
                 let idx = match previous {
                     Some((old, i)) if old == use_level => i,
@@ -243,7 +250,7 @@ impl TerrainMesh {
                         i
                     }
                 };
-                let triangles = 2 * ((TILE << grid_level).pow(2)) as u64;
+                let triangles = 2_u64 << (2 * grid_level);
                 if pass == 0 {
                     list.stats.visible += 1;
                     list.stats.objects[2 - level.min(2)] += 1;
@@ -256,20 +263,42 @@ impl TerrainMesh {
         };
         for region in &self.regions {
             let (center, half) = panels(&region.tile.bounds);
-            let passes = tile_visible(list, center, half);
+            let passes = tile_visible(list, list.active_passes.into(), center, half);
             if passes == 0 {
                 continue;
             }
             let distance = distance_to(&region.tile);
             if distance >= radius {
-                emit(&region.tile, distance, true, list, passes);
+                emit(&region.tile, 0, self.full_level, list, passes);
                 continue;
             }
             for tile in &region.children {
                 let (c, h) = panels(&tile.bounds);
-                let passes = passes & tile_visible(list, c, h);
-                if passes != 0 {
-                    emit(tile, distance_to(tile), false, list, passes);
+                let passes = tile_visible(list, passes, c, h);
+                if passes == 0 {
+                    continue;
+                }
+                let level = level_at(distance_to(tile), radius);
+                let split = level.saturating_sub(PATCH_LEVEL);
+                let base = TILE.ilog2() as usize - split;
+                if split == 0 {
+                    emit(tile, level, base, list, passes);
+                    continue;
+                }
+                // Some subpatches are outside the cone or already collapse
+                // to the next lower level. Skip those empty triangles.
+                let span = TILE >> split;
+                let [ox, oz] = tile.offset.to_array().map(|v| v as usize);
+                for z in (oz..oz + TILE).step_by(span) {
+                    for x in (ox..ox + TILE).step_by(span) {
+                        let patch = Tile::patch(field, x, z, span);
+                        let (c, h) = panels(&patch.bounds);
+                        let visible = tile_visible(list, passes, c, h);
+                        if visible != 0 {
+                            let level = level_at(distance_to(&patch), radius);
+                            emit(&patch, level, base, list, visible);
+                        }
+                    }
                 }
             }
         }
