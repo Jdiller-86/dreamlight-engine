@@ -18,6 +18,26 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Inspect a linked instance or write a new copy of the scene after updating its source group.
+    Prefab {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        /// Select by any member of the instance.
+        #[arg(long)]
+        object: Id,
+        /// Pull source changes into every instance of this prefab.
+        #[arg(long, group = "operation", requires = "output")]
+        update: bool,
+        /// Restore the stored baseline for this instance, preserving its placement.
+        #[arg(long, group = "operation", requires = "output")]
+        revert: bool,
+        /// Make the instance independent.
+        #[arg(long, group = "operation", requires = "output")]
+        unlink: bool,
+        /// Write a sibling .dream scene to keep relative project references valid.
+        #[arg(short, long, requires = "operation")]
+        output: Option<PathBuf>,
+    },
     /// Evaluate the biome stack and show area and coverage, optionally saving one mask.
     Mask {
         #[arg(default_value=SAMPLE)]
@@ -466,6 +486,37 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Prefab { scene, object, update, revert, unlink, output }) => {
+            use dreamlight::prefab;
+            let path = bundled(&scene);
+            let mut world = Scene::load(&path)?;
+            let root = root_of(&path);
+            let prior = prefab::inspect(&world, object)?;
+            let mut result = serde_json::json!({"instance":prior});
+            if update {
+                result["update"] = serde_json::to_value(prefab::refresh(&mut world, root, object)?)?;
+            } else if revert {
+                prefab::revert(&mut world, object)?;
+            } else if unlink {
+                prefab::unlink(&mut world, object)?;
+            } else {
+                match prefab::changed(&world, root, object) {
+                    Ok(changed) => result["source_changed"] = changed.into(),
+                    Err(e) => result["source_error"] = e.to_string().into(),
+                }
+            }
+            if let Some(dest) = output {
+                ensure!(
+                    project::ext(&dest.to_string_lossy()) == "dream"
+                        && root_of(&dest).canonicalize()? == root.canonicalize()?,
+                    "Choose a .dream file beside the input scene"
+                );
+                ensure!(!dest.exists(), "Choose a new output filename");
+                world.save(&dest)?;
+                result["output"] = serde_json::to_value(&dest)?;
+            }
+            println!("{}", serde_json::to_string_pretty(&result)?);
+        }
         Some(Command::Mask { scene, layer, output }) => {
             let path = bundled(&scene);
             let world = Scene::load(&path)?;
@@ -858,7 +909,7 @@ fn main() -> Result<()> {
             let mut e = Editor::new(scene, world, play);
             e.options.quality = serde_json::from_value(quality.into())?;
             e.drawer = match panel.to_ascii_lowercase().as_str() {
-                "assets" => Drawer::Assets,
+                "assets" | "prefabs" => Drawer::Assets,
                 "biomes" => Drawer::Biomes,
                 "timeline" | "sequencer" => Drawer::Timeline,
                 "logic" => Drawer::Logic,
@@ -908,6 +959,9 @@ fn main() -> Result<()> {
             }
             if let Some(index) = sequence {
                 e.seek(index, time)?;
+            }
+            if panel.eq_ignore_ascii_case("prefabs") {
+                e.show_prefabs();
             }
             if decals {
                 e.options.view = ViewMode::Decals;

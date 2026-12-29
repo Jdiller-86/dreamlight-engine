@@ -10,6 +10,36 @@ pub(super) struct Stage {
 }
 impl Renderer {
     pub fn thumbnail(&mut self, mesh: Mesh) -> Result<image::RgbaImage> {
+        let mut obj = Entity::new(1, "Preview", Vec3::ZERO);
+        obj.mesh = Some(mesh);
+        self.thumbnail_stage(vec![obj], true)
+    }
+
+    /// Center the assembled hierarchy at the origin. Keep the actual
+    /// materials and local transforms, without lights, scripts, physics
+    /// or terrain-dependent children writing into the live scene.
+    pub fn prefab_thumbnail(&mut self, key: &str) -> Result<image::RgbaImage> {
+        let mut batch = crate::prefab::read(&self.resources.root, key)?;
+        for e in &mut batch {
+            if e.parent == 0 {
+                e.transform.position = Vec3::ZERO;
+                e.active = true;
+                e.visible = true;
+            }
+            if e.scatter.as_ref().is_some_and(|s| s.on_mesh.is_some()) {
+                e.mesh = None;
+            }
+            e.light = None;
+            e.animation = None;
+            e.decal = None;
+            e.scatter = None;
+            e.emitter = None;
+            e.mist = None;
+        }
+        self.thumbnail_stage(batch, false)
+    }
+
+    fn thumbnail_stage(&mut self, entities: Vec<Entity>, single: bool) -> Result<image::RgbaImage> {
         if self.mini.is_none() {
             let sky = Sky::load(&self.gpu, &self.resources.root, "")?;
             self.mini = Some(Stage {
@@ -19,28 +49,48 @@ impl Renderer {
             });
         }
         let stage = self.mini.as_mut().unwrap();
-        let mut obj = Entity::new(1, "Preview", Vec3::ZERO);
-        obj.mesh = Some(mesh);
-        let mut scene = Scene { terrain: None, entities: vec![obj], ..Default::default() };
+        let mut scene = Scene { terrain: None, entities, ..Default::default() };
+        scene.validate()?;
         let poses = scene.poses();
         self.resources.sync_objects(&self.gpu, &scene, &poses)?;
-        let mesh = scene.entities[0].mesh.as_mut().unwrap();
-        let model = self.resources.model(&mesh.source).context("Missing preview model")?;
-        if mesh.part < 0 && model.parts.len() > 1 && !model.variants && model.rig.clips.is_empty() {
-            // A separated lineup of scanned variants can span many metres.
-            // Isolate the biggest member when the full bounds dwarf each item.
-            let whole = model.bounds(-1).radius();
-            if let Some((part, radius)) = model
-                .parts
-                .iter()
-                .map(|p| (p.mesh, p.geometry.bounds().radius()))
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                && whole > radius * 1.85
-            {
-                mesh.part = part as i32;
+        if single {
+            let mesh = scene.entities[0].mesh.as_mut().unwrap();
+            let model = self.resources.model(&mesh.source).context("Missing preview model")?;
+            if mesh.part < 0 && model.parts.len() > 1 && !model.variants && model.rig.clips.is_empty() {
+                // A separated lineup of scanned variants can span many metres.
+                // Isolate the biggest member when the full bounds dwarf each item.
+                let whole = model.bounds(-1).radius();
+                if let Some((part, radius)) = model
+                    .parts
+                    .iter()
+                    .map(|p| (p.mesh, p.geometry.bounds().radius()))
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    && whole > radius * 1.85
+                {
+                    mesh.part = part as i32;
+                }
             }
         }
-        let bounds = self.resources.bounds(mesh).context("No renderable geometry")?;
+        let mut geometry = vec![];
+        let mut bounds = crate::geometry::Bounds::default();
+        for e in &scene.entities {
+            let Some(mesh) = &e.mesh else {
+                continue;
+            };
+            let pose = &poses[&e.id];
+            if !pose.visible {
+                continue;
+            }
+            let model = self.resources.model(&mesh.source).context("Missing preview model")?;
+            for part in model.parts_for(mesh.part) {
+                let m = if mesh.part < 0 { pose.model * model.rest[part.node] } else { pose.model };
+                let b = part.geometry.bounds().transform(m);
+                bounds.add(b.min);
+                bounds.add(b.max);
+                geometry.push((m, part.geometry.as_ref()));
+            }
+        }
+        anyhow::ensure!(!geometry.is_empty() && bounds.radius().is_finite(), "No renderable geometry");
         let radius = bounds.radius().max(0.001);
         let half = bounds.half();
         let flat = half.y < half.x.max(half.z) * 0.33;
@@ -60,9 +110,8 @@ impl Renderer {
         let mut outline = crate::geometry::Bounds::default();
         let project = |p: Vec3| Vec3::new(p.dot(right), p.dot(up), p.dot(axis));
         let vertices = || {
-            model.parts_for(mesh.part).flat_map(|part| {
-                let transform = if mesh.part < 0 { model.rest[part.node] } else { glam::Mat4::IDENTITY };
-                part.geometry.vertices.iter().map(move |v| project(transform.transform_point3(v.p())))
+            geometry.iter().flat_map(|(transform, g)| {
+                g.vertices.iter().map(move |v| project(transform.transform_point3(v.p())))
             })
         };
         for v in vertices() {

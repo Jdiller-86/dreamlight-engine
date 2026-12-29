@@ -15446,6 +15446,275 @@
     "tonemap": "Filmic",
     "vignette": 0.23199999332427979
   },
+  "prefabs": [
+    {
+      "asset": "assets/library/Survey relay.prefab",
+      "baseline": [
+        {
+          "active": true,
+          "agent": null,
+          "animation": null,
+          "body": {
+            "bounce": 0.15000000596046448,
+            "ccd": false,
+            "density": 1.0,
+            "extents": [
+              0.28999999165534973,
+              0.9300000071525574,
+              0.28999999165534973
+            ],
+            "friction": 0.6499999761581421,
+            "motion": "Static",
+            "offset": [
+              0.0,
+              0.9599999785423279,
+              0.0
+            ],
+            "sensor": false,
+            "shape": "Box",
+            "velocity": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "breakable": null,
+          "emitter": null,
+          "id": 500,
+          "light": null,
+          "locked": false,
+          "mesh": {
+            "cast_shadows": true,
+            "lod_bias": 1.0,
+            "material": "",
+            "part": -1,
+            "source": "assets/instruments/field_receiver.glb",
+            "surface": {
+              "cutoff": -1.0,
+              "emission": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maps": "",
+              "metallic": -1.0,
+              "normal": 1.0,
+              "roughness": -1.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "transmission": 0.0,
+              "unlit": false,
+              "uv_scale": [
+                1.0,
+                1.0
+              ],
+              "weathering": 0.7900000214576721,
+              "wind": 0.0
+            }
+          },
+          "name": "Connect relay",
+          "parent": 0,
+          "rules": [
+            {
+              "action": "Score",
+              "delay": 0.0,
+              "event": "",
+              "interval": 2.0,
+              "minimum": 0.0,
+              "once": true,
+              "radius": 3.0,
+              "target": 0,
+              "text": "Signal acquired",
+              "value": 1.0,
+              "variable": "",
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "when": "Interact"
+            },
+            {
+              "action": "Disable",
+              "delay": 0.0,
+              "event": "",
+              "interval": 2.0,
+              "minimum": 0.0,
+              "once": true,
+              "radius": 3.0,
+              "target": 510,
+              "text": "",
+              "value": 1.0,
+              "variable": "",
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "when": "Interact"
+            },
+            {
+              "action": "Enable",
+              "delay": 0.0,
+              "event": "",
+              "interval": 2.0,
+              "minimum": 0.0,
+              "once": true,
+              "radius": 3.0,
+              "target": 520,
+              "text": "",
+              "value": 1.0,
+              "variable": "",
+              "vector": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "when": "Interact"
+            }
+          ],
+          "scatter": null,
+          "script": "",
+          "sound": null,
+          "tag": "",
+          "transform": {
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "visible": true
+        },
+        {
+          "active": true,
+          "agent": null,
+          "animation": null,
+          "body": null,
+          "breakable": null,
+          "emitter": null,
+          "id": 510,
+          "light": {
+            "angle": 42.0,
+            "color": [
+              0.07000000029802322,
+              0.8399999737739563,
+              1.0
+            ],
+            "flicker": 0.0,
+            "intensity": 1.2999999523162842,
+            "kind": "Point",
+            "range": 2.950000047683716
+          },
+          "locked": false,
+          "mesh": null,
+          "name": "Relay light",
+          "parent": 500,
+          "rules": [],
+          "scatter": null,
+          "script": "",
+          "sound": null,
+          "tag": "",
+          "transform": {
+            "position": [
+              0.0,
+              1.6100000143051147,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "visible": true
+        },
+        {
+          "active": false,
+          "agent": null,
+          "animation": null,
+          "body": null,
+          "breakable": null,
+          "emitter": null,
+          "id": 520,
+          "light": {
+            "angle": 42.0,
+            "color": [
+              0.3199999928474426,
+              1.0,
+              0.33000001311302185
+            ],
+            "flicker": 0.0,
+            "intensity": 0.9300000071525574,
+            "kind": "Point",
+            "range": 2.7200000286102295
+          },
+          "locked": false,
+          "mesh": null,
+          "name": "Healthy",
+          "parent": 500,
+          "rules": [],
+          "scatter": null,
+          "script": "",
+          "sound": null,
+          "tag": "",
+          "transform": {
+            "position": [
+              0.0,
+              1.590000033378601,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "visible": true
+        }
+      ],
+      "instances": [
+        {
+          "500": 500,
+          "510": 510,
+          "520": 520
+        },
+        {
+          "500": 501,
+          "510": 511,
+          "520": 521
+        },
+        {
+          "500": 502,
+          "510": 512,
+          "520": 522
+        }
+      ]
+    }
+  ],
   "sequences": [
     {
       "autoplay": false,

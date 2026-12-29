@@ -1427,6 +1427,8 @@ record!(Scene {
     post: Post = Post::default(),
     terrain: Option<Terrain> = Some(Terrain::default()),
     entities: Vec<Entity> = vec![],
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    prefabs: Vec<crate::prefab::Source> = vec![],
     sequences: Vec<Sequence> = vec![],
     mixer: Mixer = Mixer::default(),
 });
@@ -1444,7 +1446,8 @@ impl Pose {
 }
 impl Scene {
     pub fn next_id(&self) -> Id {
-        self.entities.iter().map(|e| e.id).max().unwrap_or(0).saturating_add(1)
+        let reserved = self.prefabs.iter().flat_map(|s| &s.instances).flat_map(|m| m.values().copied());
+        self.entities.iter().map(|e| e.id).chain(reserved).max().unwrap_or(0).saturating_add(1)
     }
     pub fn get(&self, id: Id) -> Option<&Entity> {
         self.entities.iter().find(|e| e.id == id)
@@ -1763,6 +1766,7 @@ impl Scene {
                 );
             }
         }
+        crate::prefab::validate(self, &ids)?;
         ensure!(
             self.poses().len() == ids.len() + 1,
             "Hierarchy contains an invalid parent, cycle, or more than 64 levels"

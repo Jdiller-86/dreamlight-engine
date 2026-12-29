@@ -1137,6 +1137,7 @@ impl Editor {
         });
     }
     fn object_panel(&mut self, ui: &mut Ui, id: Id, r: &mut Renderer) {
+        self.prefab_panel(ui, id);
         let pose = self.scene.poses().get(&id).copied().unwrap_or_default();
         let position = pose.position();
         let lengths = Vec3::from([Vec3::X, Vec3::Y, Vec3::Z].map(|a| pose.model.transform_vector3(a).length()));

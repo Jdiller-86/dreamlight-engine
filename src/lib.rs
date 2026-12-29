@@ -16,6 +16,7 @@ pub mod material;
 pub mod navigation;
 pub mod passage;
 pub mod physics;
+pub mod prefab;
 pub mod project;
 pub mod render;
 pub mod replay;

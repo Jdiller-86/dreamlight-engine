@@ -476,9 +476,10 @@ impl Editor {
             if visible.is_empty() {
                 quiet(ui, "No matching objects");
             }
+            let linked: HashSet<_> = self.scene.prefabs.iter().flat_map(|s| s.roots()).collect();
             for (id, depth, children) in visible {
                 let Some(e) = self.scene.get(id) else { continue };
-                let (symbol, color) = entity_icon(e);
+                let (symbol, color) = if linked.contains(&id) { (ic::PACKAGE, SKY) } else { entity_icon(e) };
                 let name = e.name.clone();
                 let visible = e.visible;
                 let active = e.active;
@@ -620,6 +621,7 @@ impl Editor {
     pub(super) fn overlays(&mut self, ui: &mut Ui, r: &mut Renderer) {
         let ctx = ui.ctx().clone();
         self.movie_panel(ui);
+        self.prefab_dialog(ui);
         if self.game.is_none() {
             self.sample_panel(ui);
             self.study_panel(ui);

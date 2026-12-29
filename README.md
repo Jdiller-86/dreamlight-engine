@@ -37,6 +37,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Edit shaders live.** Change six WGSL sources in Studio or watch an external folder. Apply a new lighting model, inspect compiler errors and keep the last working renderer on screen.
 - **Compare settings.** Render a fixed view across nine combinations of lighting, grading or material controls. Select one to apply both values in a single undoable edit.
 - **Break a prop.** Cut a static mesh into seeded cells. Inspect the fit, change the material on exposed faces and step through a physical impact in isolation.
+- **[Link prefabs](docs/guide.md#reuse-a-group-without-losing-local-edits).** Place a group of related objects, jump between copies and review a shared change. Reset one override or keep the entire instance independent.
 - **Give the scene behavior.** Add collision, lights, emitters, spatial audio, animated glTF models, navigation agents and event rules. Extend individual entities with Rhai scripts. Play operates on a separate simulation copy.
 - **Trace game logic.** Drag wires between events and actions. Inspect the conditions that blocked a connection or open a recorded run and follow a fired action back to its rule.
 - **Record a take.** Press **F8**, walk the scene and press **Esc**. Edit the camera path and timed foot contacts or replay the recorded controls through physics and game logic. Render PNG frames with WAV audio or encode MP4 using FFmpeg.

@@ -10,6 +10,7 @@ mod gallery;
 mod grading;
 mod inspector;
 mod logic;
+mod prefabs;
 mod record;
 mod sampler;
 mod shaders;
@@ -123,6 +124,11 @@ pub enum Command {
     Stop,
     Screenshot,
     SavePrefab,
+    ReviewPrefab(bool),
+    ConfirmPrefab,
+    UnlinkPrefab,
+    RevertPrefab,
+    ResetOverride(Id, String),
     SaveMaterial,
     OpenScript,
     SaveScript,
@@ -181,6 +187,7 @@ pub struct Editor {
     pub scene: Scene,
     pub camera: Camera,
     pub selection: Selection,
+    prefab_review: Option<prefabs::Review>,
     pub tool: Tool,
     pub drawer: Drawer,
     pub profile_page: ProfilePage,
@@ -286,6 +293,7 @@ impl Editor {
             saved,
             camera,
             selection: Selection::World,
+            prefab_review: None,
             tool: Tool::Move,
             drawer: Drawer::Assets,
             game: None,
@@ -739,9 +747,8 @@ impl Editor {
         } else if project::ext(key) == "dream" {
             self.request(Command::Load(resolve(self.root(), key)?));
         } else if project::ext(key) == "prefab" {
-            let batch: Vec<Entity> = serde_json::from_slice(&fs::read(resolve(self.root(), key)?)?)?;
             let position = self.add_at(r);
-            let id = project::instantiate(&mut self.scene, &batch, position)?;
+            let id = crate::prefab::place(&mut self.scene, root_of(&self.path), key, position)?;
             self.select(Selection::Object(id));
         } else if project::ext(key) == "rhai" {
             if let Some(e) = self.scene.get_mut(self.selection.id()) {
@@ -957,8 +964,12 @@ impl Editor {
                 if self.scene.get(id).is_some_and(|e| !e.locked) {
                     let group = self.scene.descendants(id);
                     self.scene.entities.retain(|e| !group.contains(&e.id));
+                    crate::prefab::deleted(&mut self.scene, &group);
                     if let Some(t) = &mut self.scene.terrain {
                         for b in &mut t.biomes {
+                            if group.contains(&b.cover.projection.source) {
+                                b.cover.projection.source = 0;
+                            }
                             if group.contains(&b.anchor) {
                                 b.anchor = 0;
                             }
@@ -973,6 +984,11 @@ impl Editor {
                     }
                     for e in &mut self.scene.entities {
                         e.rules.retain(|r| !group.contains(&r.target));
+                        if let Some(a) = &mut e.agent
+                            && group.contains(&a.target)
+                        {
+                            a.target = 0;
+                        }
                     }
                     self.select(Selection::World);
                 }
@@ -1037,6 +1053,13 @@ impl Editor {
                     self.log(format!("Captured {}", p.display()));
                 }
             }
+            Command::ReviewPrefab(applying) => self.review_prefab(id, applying)?,
+            Command::ConfirmPrefab => self.confirm_prefab()?,
+            Command::UnlinkPrefab => crate::prefab::unlink(&mut self.scene, id)?,
+            Command::RevertPrefab => crate::prefab::revert(&mut self.scene, id)?,
+            Command::ResetOverride(member, key) => {
+                crate::prefab::revert_property(&mut self.scene, member, &key)?
+            }
             Command::SavePrefab | Command::SaveMaterial => {
                 let e = self.scene.get(id).context("Select an object")?;
                 let folder = self.root().join("assets/library");
@@ -1051,7 +1074,7 @@ impl Editor {
                 {
                     let p = p.with_extension(extension);
                     if extension == "prefab" {
-                        project::save_prefab(&self.scene, id, &p)?;
+                        self.save_prefab(&p, id)?;
                     } else {
                         let (link, local) =
                             e.mesh.as_ref().context("Select a mesh")?.binding(&self.material_slot);

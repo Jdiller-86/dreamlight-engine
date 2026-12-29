@@ -1930,6 +1930,7 @@ fn main() -> Result<()> {
     scene.sequences.push(walk_take);
     after_rain(&mut scene);
     under_the_giants(&mut scene);
+    link_relays(&mut scene, path.parent().unwrap())?;
     // Rebuilding the authored scene can reuse a matching static lighting cache.
     if let Ok(old) = Scene::load(&path)
         && let Ok(bake) =
@@ -2023,6 +2024,24 @@ fn after_rain(scene: &mut Scene) {
         tracks: vec![pass],
         ..Default::default()
     });
+}
+
+// Each switch points to its own pair of child lights. Placement and
+// prompt text stay local when the shared survey equipment is edited.
+fn link_relays(scene: &mut Scene, root: &std::path::Path) -> Result<()> {
+    use dreamlight::{prefab, project};
+    let asset = "assets/library/Survey relay.prefab";
+    let path = root.join(asset);
+    let mut batch = project::template(scene, 500)?;
+    let base = batch.iter_mut().find(|e| e.id == 500).unwrap();
+    base.name = "Connect relay".into();
+    base.transform = Transform::default();
+    atomic_write(&path, &serde_json::to_vec_pretty(&batch)?)?;
+    for offset in 0..3 {
+        let ids = batch.iter().map(|e| (e.id, e.id + offset)).collect();
+        prefab::associate(scene, asset, &batch, ids)?;
+    }
+    Ok(())
 }
 
 // Shape the soil around the actual intersection of the giants and the

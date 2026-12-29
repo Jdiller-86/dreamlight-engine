@@ -87,6 +87,7 @@ fn symbol(k: Kind) -> (&'static str, Color) {
 }
 fn thumb(r: &mut Renderer, key: &str) -> Result<eg::ColorImage> {
     let img = match kind(key) {
+        Kind::Prefabs => r.prefab_thumbnail(key)?,
         Kind::Models => r.thumbnail(Mesh { source: key.into(), ..Default::default() })?,
         Kind::Materials if project::ext(key) == "cube" => {
             let lut = crate::grade::Cube::load(&r.resources.root, key)?;
@@ -241,7 +242,13 @@ impl Editor {
                 eg::TextEdit::singleline(&mut self.filter)
                     .hint_text(format!("{}  Search project", ic::MAGNIFYING_GLASS)),
             );
-            quiet(ui, format!("{} items", list.len()));
+            quiet(
+                ui,
+                match list.len() {
+                    1 => "1 item".into(),
+                    n => format!("{n} items"),
+                },
+            );
             right(ui, |ui| {
                 if width < 890. && icon(ui, ic::ARROW_LINE_DOWN, "Import files", false).clicked() {
                     self.request(Command::Import);
@@ -305,7 +312,7 @@ impl Editor {
                     } else {
                         p.text(window.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(29.), color);
                         if next.is_none()
-                            && matches!(k, Kind::Models | Kind::Materials | Kind::Images)
+                            && matches!(k, Kind::Models | Kind::Materials | Kind::Images | Kind::Prefabs)
                             && !self.preview_failures.contains(key)
                         {
                             next = Some(key.clone());

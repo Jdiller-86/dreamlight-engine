@@ -31,7 +31,7 @@ pub fn is_audio(name: &str) -> bool {
 pub fn ext(name: &str) -> String {
     Path::new(name).extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase()
 }
-fn relative(root: &Path, p: &Path) -> Result<String> {
+pub(crate) fn relative(root: &Path, p: &Path) -> Result<String> {
     let path = p.strip_prefix(root)?.to_str().context("Paths must be valid UTF-8")?.replace('\\', "/");
     portable(&path)?;
     Ok(path)
@@ -204,6 +204,10 @@ pub(crate) fn save_recipe(root: &Path, kind: &str, extension: &str, bytes: &[u8]
 }
 
 pub fn save_prefab(scene: &Scene, id: Id, path: &Path) -> Result<()> {
+    atomic_write(path, &serde_json::to_vec_pretty(&template(scene, id)?)?)
+}
+/// Clone a subtree as a self-contained prefab with a world-space root.
+pub fn template(scene: &Scene, id: Id) -> Result<Vec<Entity>> {
     let subset = scene.descendants(id);
     let mut entities: Vec<_> = scene.entities.iter().filter(|e| subset.contains(&e.id)).cloned().collect();
     let root = entities.iter_mut().find(|e| e.id == id).context("Missing prefab root")?;
@@ -219,8 +223,13 @@ pub fn save_prefab(scene: &Scene, id: Id, path: &Path) -> Result<()> {
                 r.target = 0;
             }
         }
+        if let Some(a) = &mut e.agent
+            && !subset.contains(&a.target)
+        {
+            a.target = 0;
+        }
     }
-    atomic_write(path, &serde_json::to_vec_pretty(&entities)?)
+    Ok(entities)
 }
 pub fn instantiate(scene: &mut Scene, entities: &[Entity], position: Vec3) -> Result<Id> {
     instantiate_under(scene, entities, position, 0)
@@ -272,9 +281,16 @@ pub fn duplicate(scene: &mut Scene, id: Id) -> Result<Id> {
         s.excluded.clear();
     }
     batch.iter_mut().find(|e| e.id == id).unwrap().parent = 0;
-    let new = instantiate_under(scene, &batch, pos, parent)?;
-    let e = scene.get_mut(new).unwrap();
-    e.name.push_str(" copy");
+    let start = scene.next_id();
+    let mapping = batch.iter().enumerate().map(|(k, e)| (e.id, start + k as Id)).collect();
+    let mut draft = scene.clone();
+    let new = instantiate_under(&mut draft, &batch, pos, parent)?;
+    draft.get_mut(new).unwrap().name.push_str(" copy");
+    if !draft.prefabs.is_empty() {
+        crate::prefab::duplicate_links(&mut draft, &mapping)?;
+        draft.validate()?;
+    }
+    *scene = draft;
     Ok(new)
 }
 
@@ -386,8 +402,29 @@ impl Dependencies {
                 self.file(clip)?;
             }
         }
+        self.entity_files(&scene.entities)?;
+        for link in &scene.prefabs {
+            self.file(&link.asset)?;
+            let batch = crate::prefab::read(&self.root, &link.asset)?;
+            self.entity_files(&link.baseline)?;
+            if batch != link.baseline {
+                self.warnings.push(format!("{} has changes waiting for a prefab update", link.asset));
+                self.entity_files(&batch)?;
+            }
+        }
         let ids: HashSet<_> = scene.entities.iter().map(|e| e.id).collect();
-        for e in &scene.entities {
+        for seq in &scene.sequences {
+            for t in &seq.tracks {
+                if t.target != 0 && !ids.contains(&t.target) {
+                    self.warnings.push(format!("Missing target in {}", seq.name));
+                }
+            }
+        }
+        Ok(())
+    }
+    fn entity_files(&mut self, objects: &[Entity]) -> Result<()> {
+        let ids: HashSet<_> = objects.iter().map(|e| e.id).collect();
+        for e in objects {
             self.file(&e.script)?;
             if let Some(impacts) = e.emitter.as_ref().and_then(|e| e.impacts.as_ref()) {
                 for clip in &impacts.clips {
@@ -466,13 +503,6 @@ impl Dependencies {
                 }
                 if rule.action == Action::PlaySound && !SYNTH.contains(&rule.text.as_str()) {
                     self.file(&rule.text)?;
-                }
-            }
-        }
-        for seq in &scene.sequences {
-            for t in &seq.tracks {
-                if t.target != 0 && !ids.contains(&t.target) {
-                    self.warnings.push(format!("Missing target in {}", seq.name));
                 }
             }
         }

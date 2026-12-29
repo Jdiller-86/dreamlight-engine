@@ -210,6 +210,26 @@ To save a larger comparison, use the command line from the Studio folder.
 
 Each PNG has a matching JSON file with the camera, time and values for every tile. Higher values for the vertical control appear at the top. The current baked light stays fixed during comparison. After choosing a new sun position or changing a surface, open **Lighting** and rebake.
 
+## Reuse a group without losing local edits
+
+In Canopy, expand **Crown survey** and select **Connect ridge relay**. The blue package icon marks a linked root. The three relays share a model, a switch and two child lights. Each one keeps a separate name and placement. Click the instance count to switch between them. Click **Survey relay** to find the file in **Assets**.
+
+1. In your own scene, select a group and use **Save prefab**. Choose a new `.prefab` name inside the project to link the original. Saving a copy of an already linked object writes an independent template. The file contains the hierarchy and internal object references. References outside the group stay local.
+2. In **Assets**, choose **Prefabs** and double-click the template, or drag it into the viewport. Duplicating a linked root also keeps the link. A child may be listed before its parent in the file. Stable object ids connect the parts.
+3. Move, rotate or scale the root. These changes and its parent belong to this placement. Edit a child light's intensity. The override appears in the inspector of every member of this instance. Hover over it to compare both values. Click the curved arrow to reset just this field.
+4. **Apply…** previews a change to the shared file, including new or deleted children. Review the counts and any conflicting fields. **Apply to source** writes the template and updates every instance of that source in this scene. Save the scene separately. Undo restores the scene state. The source file stays on disk.
+5. Use **Update** after another scene or an external editor changes the file. Studio compares the saved baseline, the local object and the file. Independent edits combine. When the same field changed twice, the local value wins. Vector channels merge separately. Ordered collections such as event rules move together.
+6. **More → Revert all overrides** restores the baseline, including missing linked children. Local additions stay. **Unlink instance** keeps the objects as they are and removes the link. If a source update removes a child you edited or referenced elsewhere, the child stays in the scene as an independent object.
+
+The CLI can inspect a relay or write a separate scene after applying an update. Choose an unused output name beside the input scene.
+
+```powershell
+.\dreamlight-cli.exe prefab --object 501
+.\dreamlight-cli.exe prefab --object 501 --update -o projects/Stillwater/Updated.dream
+```
+
+The player runs the expanded objects saved in the scene. File changes never silently rewrite a running game. Packaging includes linked sources and the assets referenced by the saved baseline and current file.
+
 ## Give an object a job
 
 Open the **Crown survey** hierarchy or search for **Connect lower relay**. Inspect the relay's body and open **Logic**. Follow its interaction rules, target objects and goal action. **F5** enters the simulation. **P** pauses, **F10** advances one tick and **Esc** returns to editing. A launch begins from the player spawn. Move the player start under **Player & camera** to try another location.
