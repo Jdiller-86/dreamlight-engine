@@ -155,7 +155,7 @@ impl Renderer {
             self.shadows.invalidate();
             self.resources.shadows_dirty = false;
         }
-        self.shadows.begin(scene, camera, &poses, options.time);
+        self.shadows.begin(scene, camera, &poses, options);
         let (mut uniform, mut queue) =
             Uniform::new(scene, camera, options, &self.sky, self.size(), &mut self.shadows);
         let light = &scene.illumination;

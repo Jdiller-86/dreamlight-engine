@@ -277,3 +277,48 @@ fn terrain_coating_respects_height_preserves_picking_and_accounts_for_all_draws(
     assert_eq!(clear.base, before.base);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn cached_shadows_follow_camera_turns_and_lens_changes() -> Result<()> {
+    let mut world = flat();
+    world.environment.wind = 0.;
+    world.environment.sun_azimuth = 75.;
+    world.environment.sun_altitude = 39.;
+    world.environment.shadow_distance = 36.;
+    world.camera.position = Vec3::new(0., 2.4, 0.);
+    world.camera.pitch = -17.;
+    world.camera.fov = 45.;
+    for i in 0..20 {
+        let (x, z) = (i as f32 * std::f32::consts::TAU / 20.).sin_cos();
+        let mut post = Entity::new(20 + i, "Post", Vec3::new(x * 6., 1.5, z * 6.)).with_mesh("cube");
+        post.transform.scale = Vec3::new(0.45, 3., 0.46);
+        world.entities.push(post);
+    }
+    let opt = Options { view: ViewMode::Shadows, quality: Quality::Balanced, ..Default::default() };
+    let mut r = Renderer::new(Gpu::headless()?, Path::new("."), [400, 235], opt.quality, "")?;
+    let mut cam = world.camera.clone();
+    r.render(&world, &cam, &opt)?;
+    let mut changed = 0;
+    for (yaw, roll, fov, redraw) in [
+        (1., 0., 45., false),
+        (86., 0., 45., true),
+        (87., 0., 45., false),
+        (87., 0., 94., true),
+        (87., 84., 94., true),
+        (220., -5., 50., true),
+    ] {
+        cam.yaw = yaw;
+        cam.roll = roll;
+        cam.fov = fov;
+        r.render(&world, &cam, &opt)?;
+        assert_eq!(r.stats.shadow_draws > 0, redraw, "yaw {yaw} FOV {fov}");
+        let current = r.capture()?;
+        changed += current.pixels().filter(|p| p[0] >= 243).count();
+        r.invalidate_shadows();
+        r.render(&world, &cam, &opt)?;
+        assert!(current == r.capture()?, "shadow cache diverged on yaw {yaw} FOV {fov}");
+    }
+    assert!(changed > 1500);
+    Ok(())
+}

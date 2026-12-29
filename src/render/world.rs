@@ -8,9 +8,12 @@ use crate::{
     scene::*,
     terrain::{self, Field, Placement},
 };
+mod frustum;
 mod landscape;
 use anyhow::{Result, ensure};
 use bytemuck::{Pod, Zeroable};
+use frustum::{Frustum, Passes};
+pub(super) use frustum::{MOTION, TURN};
 use glam::{Mat4, Vec3, Vec4};
 use rayon::prelude::*;
 use std::{
@@ -145,10 +148,12 @@ impl Stand {
             let h = cell.bounds.half();
             let p = cell.bounds.center();
             let near = ((list.eye - p).abs() - h).max(Vec3::ZERO).length_squared();
-            if near > max2
-                || !(list.frusta[0].contains(p, h)
-                    || (shadows && (1..4).any(|i| list.update[i - 1] && list.frusta[i].contains(p, h))))
-            {
+            if near > max2 {
+                list.stats.culled_cells += 1;
+                continue;
+            }
+            let passes = list.passes(p, h, shadows);
+            if passes.any == 0 {
                 list.stats.culled_cells += 1;
                 continue;
             }
@@ -168,6 +173,7 @@ impl Stand {
                     shadows,
                     full_range2,
                     self.path,
+                    passes,
                 );
             }
         }
@@ -868,19 +874,6 @@ impl Instance {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Frustum {
-    planes: [Vec4; 6],
-}
-impl Frustum {
-    fn new(m: Mat4) -> Self {
-        let [x, y, z, w] = m.transpose().to_cols_array_2d().map(Vec4::from);
-        Self { planes: [w + x, w - x, w + y, w - y, z, w - z] }
-    }
-    fn contains(&self, center: Vec3, half: Vec3) -> bool {
-        self.planes.iter().all(|p| p.truncate().dot(center) + p.w + p.truncate().abs().dot(half) >= 0.)
-    }
-}
 pub struct Batch {
     path: usize,
     geo: usize,
@@ -973,7 +966,18 @@ impl DrawList {
         let size = half.length_squared() * self.lod_scale.powi(2) * bias.powi(2);
         let idx = (self.resident.len() + self.dynamic.len()) as u32;
         self.dynamic.push(instance);
-        self.place(geo, mat, center, half, size, idx, cast, self.detail_limit(range), instance.paths());
+        self.place(
+            geo,
+            mat,
+            center,
+            half,
+            size,
+            idx,
+            cast,
+            self.detail_limit(range),
+            instance.paths(),
+            Passes::ALL,
+        );
     }
     #[allow(clippy::too_many_arguments)]
     fn place(
@@ -987,6 +991,7 @@ impl DrawList {
         cast: bool,
         limit2: f32,
         paths: Paths,
+        passes: Passes,
     ) {
         self.stats.submitted += 1;
         let d = center.distance_squared(self.eye);
@@ -1024,7 +1029,8 @@ impl DrawList {
             {
                 continue;
             }
-            if !frustum.contains(center, half) {
+            let bit = 1 << i;
+            if passes.any & bit == 0 || (passes.full & bit == 0 && !frustum.contains(center, half)) {
                 continue;
             }
             let lod = if i == 0 {

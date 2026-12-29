@@ -150,6 +150,9 @@ impl Uniform {
         let mut list = DrawList::new(camera.position, panes, options.quality, size, cache.update);
         list.shade_transparency = options.view == ViewMode::Lit || options.baking || options.capture;
         list.shadow_texel = splits.map(|r| 2. * r / pixels);
+        if !options.baking && !options.capture {
+            list.limit_shadows(camera, env, splits);
+        }
         list.zoom = (0.5359 / (0.5 * camera.fov.to_radians()).tan()).clamp(1., 3.);
         if options.baking {
             list.for_bake();
@@ -226,6 +229,8 @@ pub struct ShadowCache {
     update: [bool; 3],
     matrices: [Mat4; 3],
     centers: [Vec3; 3],
+    views: [Option<(Vec3, Vec3, Vec3, f32)>; 3],
+    water: bool,
     ages: [u8; 3],
     sun: Vec3,
     distance: f32,
@@ -243,12 +248,17 @@ impl ShadowCache {
         scene: &Scene,
         cam: &Camera,
         poses: &std::collections::HashMap<Id, Pose>,
-        time: f32,
+        options: &Options,
     ) {
+        let time = options.time;
         let env = &scene.environment;
         let light = env.to_sun();
         let mut dirty =
             !self.valid || light != self.sun || env.shadow_distance != self.distance || self.wind != env.wind;
+        dirty |= self.water != env.water;
+        self.water = env.water;
+        let basis =
+            (!options.baking && !options.capture).then(|| (cam.right(), cam.up(), cam.forward(), cam.fov));
         let mut animated = false;
         let mut count = 0;
         for e in &scene.entities {
@@ -276,15 +286,26 @@ impl ShadowCache {
         self.wind = env.wind;
         self.valid = true;
         for i in 0..3 {
-            let threshold = [0.035, 0.025, 0.035][i] * env.shadow_distance * [0.105, 0.35, 1.][i];
+            let threshold = MOTION[i] * env.shadow_distance * [0.105, 0.35, 1.][i];
+            // Squared chord of the relative rotation bounds the change
+            // in any unit ray. Compare against the last actual redraw.
+            let turned = match (self.views[i], basis) {
+                (Some((a, b, c, f)), Some((x, y, z, g))) => {
+                    f != g || 3. - (a.dot(x) + b.dot(y) + c.dot(z)) > TURN * TURN
+                }
+                (None, None) => false,
+                _ => true,
+            };
             let moved = self.centers[i].distance_squared(cam.position) > threshold * threshold;
             let interval = if animated { [1, 2, 4] } else { [1, 4, 13] };
             self.ages[i] = self.ages[i].saturating_add(1);
             self.update[i] = dirty
+                || turned
                 || moved
                 || (self.ages[i] >= interval[i] && self.previous != time && (animated || env.wind > 0.));
             if self.update[i] {
                 self.centers[i] = cam.position;
+                self.views[i] = basis;
                 self.ages[i] = 0;
             }
         }
