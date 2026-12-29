@@ -80,6 +80,18 @@ The engine tests at most 1.4 million candidates per layer. The inspector reports
 
 [Contact stains](../src/render/world/stains.rs) transfer color, roughness, occlusion and fine relief onto the receiving surface. A sparse grid stores references to the marks overlapping each cell. Eight scales handle radii from 1 mm to 4 m. The fragment shader verifies both the object and the generated instance, then resolves the strongest overlap. The lookup examines up to 96 references per bucket to bound the cost of dense overlaps. Marks persist when a small mesh is culled by distance and disappear when the layer is hidden or the corresponding instance is removed. **F2** shows the table's GPU memory use.
 
+## Projected materials
+
+The [decal pass](../src/render/decal.rs) runs between visibility and lighting. It clips every box against the near plane, including when the camera sits inside it. Each screen tile keeps an ordered list of intersecting boxes. Consecutive marks using the same material array blend at full precision in one shader invocation. A tile starts a new pass when it needs a different array. Scene order breaks ties between equal draw orders. The planner merges nearby copy regions, reusing three attachments that are overwritten later in the frame. The profiler counts copied pixels across all layers. Each copied pixel accounts for 20 bytes of material data.
+
+The [fragment shader](../shaders/decal.wgsl) reconstructs position from depth. Shorter one-sided world differences produce a geometric normal for rejecting back faces and explicit texture gradients at ridges. The normal texture adds tangent slopes to the receiver. Its cavities and the incoming height modify the blend threshold. Diffuse color, roughness, metal content, normal and occlusion feed the regular lighting path. Object IDs, motion, emissive light and depth survive. Projection onto a moving parent follows its transform. Skin deformation or a regenerated scatter population can move under a projector.
+
+The **Decals** diagnostic stores a reference to the topmost visible mark in the emission channels. Two exact 11-bit numbers identify a projector and a third carries the blend and opacity. On demand Studio reads one pixel, resolves it to the layer and site and can omit or extract that mark. The usual object ID still refers to the receiver.
+
+A population reuses the terrain or triangle sampler and its persistent site keys. The per-site seed varies the pattern without changing positions. Distance attenuates the last fifth of a population's range. A projected layer can sample an existing terrain texture array by slice. These maps use the same mip levels and compression as the ground. In `bench`, read `decals.mean_visible`, `mean_passes` and `mean_copied_pixels` alongside the geometry timing.
+
+For background see [DICE's material course notes](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/course-notes-moving-frostbite-to-pbr-v32.pdf#page=19) and [Bart Wronski on discontinuities in projected texture gradients](https://bartwronski.com/2015/03/12/fixing-screen-space-deferred-decals/).
+
 ## One footfall
 
 1. A [grounded step or landing](../src/runtime/tracks.rs) produces a contact with position, direction, pressure and an imprint profile. Material weights tune the depth and clip choice. The recorder can retain the event on a [timeline](../src/runtime/take.rs).

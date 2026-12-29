@@ -290,6 +290,7 @@ fn placement(
     id: Id,
     r: &Renderer,
     s: &mut Scatter,
+    mesh: bool,
     support: &Option<(String, String)>,
     masks: &[(Id, String)],
 ) {
@@ -338,25 +339,27 @@ fn placement(
         }
         ui.checkbox(&mut settings.limited, "Limit to sphere around pivot");
     }
-    let mut stain = s.stain.is_some();
-    if ui
-        .checkbox(&mut stain, "Tint surface at contact")
-        .on_hover_text(
-            "Add a soft mark to the surface under each instance, with its own color, relief and roughness.",
-        )
-        .changed()
-    {
-        s.stain = stain.then(Stain::default);
-    }
-    if let Some(mark) = &mut s.stain {
-        ui.push_id("stain", |ui| {
-            rgb(ui, "Stain color", &mut mark.tint);
-            value(ui, "Radius (m)", &mut mark.radius, 0.001..=4., 0.001);
-            slider(ui, "Strength", &mut mark.strength, 0.0..=1.);
-            slider(ui, "Edge fade", &mut mark.feather, 0.0..=1.);
-            slider(ui, "Relief", &mut mark.relief, 0.0..=1.);
-            slider(ui, "Roughness", &mut mark.roughness, 0.0..=1.);
-        });
+    if mesh {
+        let mut stain = s.stain.is_some();
+        if ui
+            .checkbox(&mut stain, "Tint surface at contact")
+            .on_hover_text(
+                "Add a soft mark to the surface under each instance, with its own color, relief and roughness.",
+            )
+            .changed()
+        {
+            s.stain = stain.then(Stain::default);
+        }
+        if let Some(mark) = &mut s.stain {
+            ui.push_id("stain", |ui| {
+                rgb(ui, "Stain color", &mut mark.tint);
+                value(ui, "Radius (m)", &mut mark.radius, 0.001..=4., 0.001);
+                slider(ui, "Strength", &mut mark.strength, 0.0..=1.);
+                slider(ui, "Edge fade", &mut mark.feather, 0.0..=1.);
+                slider(ui, "Relief", &mut mark.relief, 0.0..=1.);
+                slider(ui, "Roughness", &mut mark.roughness, 0.0..=1.);
+            });
+        }
     }
     biomes::choose(ui, "Mask", &mut s.biome, masks, "None");
     if s.biome != 0 {
@@ -365,9 +368,9 @@ fn placement(
         slider(ui, "Growth", &mut s.growth, 0.0..=1.);
         slider(ui, "Ground tint", &mut s.ground_tint, 0.0..=1.);
     }
-    scatter(ui, s);
+    scatter(ui, s, mesh);
 }
-fn scatter(ui: &mut Ui, s: &mut Scatter) {
+fn scatter(ui: &mut Ui, s: &mut Scatter, mesh: bool) {
     if !s.excluded.is_empty()
         && ui
             .button(format!("Restore {} omitted instances", s.excluded.len()))
@@ -381,7 +384,7 @@ fn scatter(ui: &mut Ui, s: &mut Scatter) {
         s.density = if cells { 0.3 } else { 0. };
     }
     if cells {
-        value(ui, "Plants / m²", &mut s.density, 0.0000001..=20000., 0.005);
+        value(ui, "Count / m²", &mut s.density, 0.0000001..=20000., 0.005);
     } else {
         uint(ui, "Target count", &mut s.count, 1_000_000);
     }
@@ -422,10 +425,10 @@ fn scatter(ui: &mut Ui, s: &mut Scatter) {
             value(ui, "Sample (m)", &mut s.bearing.span, 0.001..=1000., 0.01);
         }
     }
-    if s.on_mesh.is_none() {
+    if mesh && s.on_mesh.is_none() {
         combo(ui, "Contact", &mut s.contact, Contact::ALL);
     }
-    if s.contact != Contact::Rigid {
+    if mesh && s.contact != Contact::Rigid {
         quiet(
             ui,
             match s.contact {
@@ -444,9 +447,59 @@ fn scatter(ui: &mut Ui, s: &mut Scatter) {
         0.001,
     );
     value(ui, "Path margin", &mut s.avoid_path, 0.0..=35., 0.01);
-    uint(ui, "Variants", &mut s.variants, 128);
+    if mesh {
+        uint(ui, "Variants", &mut s.variants, 128);
+    }
     s.variants = s.variants.max(1);
     value(ui, "Cull distance", &mut s.distance, 1.0..=65536., 0.5);
+}
+fn decal(ui: &mut Ui, d: &mut Decal, assets: &[String], parent: Id, view: &mut ViewMode) {
+    vector(ui, "Stamp size", &mut d.size, 0.005);
+    d.size = d.size.clamp(Vec3::splat(0.0001), Vec3::splat(65536.));
+    combo(ui, "Receiver", &mut d.receiver, Receiver::ALL);
+    if d.receiver == Receiver::Parent && parent == 0 {
+        ui.colored_label(WARM, "Choose a parent mesh to receive the decal.");
+    }
+    combo(ui, "Blend", &mut d.pigment, Pigment::ALL);
+    combo(ui, "Outline", &mut d.shape, StampShape::ALL);
+    let dirs = material_folders(assets);
+    file(
+        ui,
+        "Maps",
+        &mut d.maps,
+        dirs.iter()
+            .map(String::as_str)
+            .chain(assets.iter().filter(|k| project::is_image(k)).map(String::as_str)),
+        "Solid",
+    );
+    if d.pigment != Pigment::Relief {
+        rgb(ui, "Tint", &mut d.tint);
+    }
+    slider(ui, "Opacity", &mut d.opacity, 0.0..=1.);
+    slider(ui, "Edge fade", &mut d.feather, 0.0..=1.);
+    slider(ui, "Wear", &mut d.weathering, 0.0..=1.);
+    slider(ui, "Settle", &mut d.settle, -1.0..=1.);
+    if d.settle != 0. {
+        quiet(ui, if d.settle > 0. { "Collect in crevices." } else { "Wear on exposed edges." });
+    }
+    slider(ui, "Angle limit", &mut d.angle, 1.0..=90.);
+    slider(ui, "Normals", &mut d.normal, 0.0..=4.);
+    present(ui, "Roughness", &mut d.roughness);
+    present(ui, "Metallic", &mut d.metallic);
+    pair(ui, "Tiles", &mut d.tiles, 0.01, 128.);
+    uint(ui, "Seed", &mut d.seed, u32::MAX);
+    row(ui, "Draw order", |ui| {
+        ui.add_sized([ui.available_width(), 24.], DragValue::new(&mut d.order).range(-32768..=32767))
+            .on_hover_text("Higher values land on top. Ties use the order in the scene.");
+    });
+    let active = *view == ViewMode::Decals;
+    if flat(ui, "Show decal coverage", active).clicked() {
+        *view = if active { ViewMode::Lit } else { ViewMode::Decals };
+    }
+    if active {
+        quiet(ui, "Amber shows paint, blue shows stains and violet shows relief.");
+    }
+    quiet(ui, "X and Z size the mark. Y sets the depth. Shift-click a surface to stamp a copy.");
 }
 fn mist(ui: &mut Ui, v: &mut Mist) {
     combo(ui, "Shape", &mut v.shape, FogShape::ALL);
@@ -1072,7 +1125,9 @@ impl Editor {
         });
     }
     fn object_panel(&mut self, ui: &mut Ui, id: Id, r: &mut Renderer) {
-        let position = self.scene.poses().get(&id).copied().unwrap_or_default().position();
+        let pose = self.scene.poses().get(&id).copied().unwrap_or_default();
+        let position = pose.position();
+        let lengths = Vec3::from([Vec3::X, Vec3::Y, Vec3::Z].map(|a| pose.model.transform_vector3(a).length()));
         let mut grow = None;
         let mut cover = None;
         let masks: Vec<_> =
@@ -1131,7 +1186,7 @@ impl Editor {
             let mesh_layer=e.scatter.as_ref().is_some_and(|s|s.on_mesh.is_some());
             if mesh_layer {
                 component(ui, ic::TREE_EVERGREEN, "Surface scatter", true, &mut e.scatter, |ui,s| {
-                    placement(ui,id,r,s,&support,&masks);
+                    placement(ui,id,r,s,e.mesh.is_some(),&support,&masks);
                 });
             }
             if let Some(mesh) = &e.mesh
@@ -1326,7 +1381,7 @@ impl Editor {
             }
             if !mesh_layer {
                 component(ui, ic::TREE_EVERGREEN, "Scatter", true, &mut e.scatter, |ui, s| {
-                    placement(ui,id,r,s,&support,&masks);
+                    placement(ui,id,r,s,e.mesh.is_some(),&support,&masks);
                 });
             }
             component(ui, ic::LIGHTBULB, "Light", true, &mut e.light, |ui, l| {
@@ -1361,6 +1416,7 @@ impl Editor {
                     ui.colored_label(WARM, "Add a rigid body for impact detection.");
                 }
             });
+            component(ui,ic::STAMP,"Decal",true,&mut e.decal,|ui,d|decal(ui,d,assets,e.parent,&mut self.options.view));
             component(ui,ic::CLOUD,"Mist volume",true,&mut e.mist,mist);
             component(ui, ic::SPARKLE, "Emitter", true, &mut e.emitter, |ui, b| {
                 emitter(ui, b,&self.assets);
@@ -1465,10 +1521,29 @@ impl Editor {
                 add!(light, "Light");
                 add!(body, "Rigid body");
                 add!(breakable, "Breakable");
-                add!(scatter, "Scatter");
+                if e.scatter.is_none() && e.mesh.is_none() && let Some(d)=&mut e.decal {
+                    if e.parent==0 && ui.button("Scatter on terrain").clicked() {
+                        d.receiver=Receiver::Terrain;
+                        d.size=(d.size * e.transform.scale.abs()).clamp(Vec3::splat(0.0001),Vec3::splat(65536.));
+                        e.transform.position.y=0.;
+                        e.transform.scale=Vec3::ONE;
+                        e.transform.rotation=Vec3::ZERO;
+                        e.scatter=Some(Scatter{density:0.3,radius:6.,spacing:0.45,distance:28.,align:1.,seed:crate::terrain::hash(id),..Default::default()});
+                        ui.close();
+                    }
+                    if support.is_some() && ui.button("Scatter on parent mesh").clicked() {
+                        d.receiver=Receiver::Parent;
+                        d.size=(d.size * lengths).clamp(Vec3::splat(0.0001),Vec3::splat(65536.));
+                        e.transform.scale=Vec3::ONE;
+                        e.scatter=Some(Scatter{density:0.5,slope:180.,spacing:0.45,distance:28.,align:1.,
+                            on_mesh:Some(SurfaceScatter::default()),seed:crate::terrain::hash(id),..Default::default()});
+                        ui.close();
+                    }
+                } else {add!(scatter, "Scatter");}
                 add!(animation, "Animation");
                 add!(agent, "Agent");
                 add!(plant_volume, "Plant volume");
+                add!(decal,"Decal");
                 add!(mist,"Mist volume");
                 add!(emitter, "Emitter");
                 add!(sound, "Audio");

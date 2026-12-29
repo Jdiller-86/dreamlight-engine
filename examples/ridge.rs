@@ -1906,6 +1906,7 @@ fn main() -> Result<()> {
             ..Default::default()
         },
     ]);
+    surface_deposits(&mut scene);
     // Low vegetation responds to a passing person, independent of wind.
     for e in &mut scene.entities {
         let Some(mesh) = &mut e.mesh else { continue };
@@ -2087,6 +2088,123 @@ fn valley_air(scene: &mut Scene) {
     scene.get_mut(833).unwrap().transform.rotation = Vec3::new(0., 16., -3.5);
     scene.get_mut(834).unwrap().transform.rotation = Vec3::new(-12., -3.1, 2.75);
     scene.get_mut(835).unwrap().mist.as_mut().unwrap().clear = 0.79;
+}
+
+// The same field that moves fine soil and exposes shale distributes the
+// marks. All five use slices of the existing four-layer terrain material.
+fn surface_deposits(scene: &mut Scene) {
+    for (id, name, biome, density, size, mat, tint, opacity, roughness, weathering, seed, settle) in [
+        (
+            850,
+            "Shale pockets",
+            18,
+            4.05,
+            [0.72, 0.25, 0.45],
+            "rocky_trail_02",
+            [0.61, 0.45, 0.32],
+            0.95,
+            -1.,
+            0.29,
+            784,
+            -0.44,
+        ),
+        (
+            851,
+            "Silt threads",
+            19,
+            4.49,
+            [0.84, 0.24, 0.53],
+            "red_dirt_mud_01",
+            [0.87, 0.50, 0.28],
+            0.87,
+            -1.,
+            0.29,
+            782,
+            0.58,
+        ),
+        (
+            852,
+            "Leaf wash",
+            14,
+            1.10,
+            [1.04, 0.27, 0.48],
+            "forest_leaves_04",
+            [0.59, 0.43, 0.27],
+            0.69,
+            0.68,
+            0.27,
+            287,
+            -0.57,
+        ),
+        (
+            853,
+            "Seep lines",
+            24,
+            5.09,
+            [0.76, 0.25, 0.35],
+            "brown_mud_leaves_01",
+            [0.96, 0.79, 0.76],
+            0.49,
+            0.39,
+            0.15,
+            349,
+            0.53,
+        ),
+        (
+            854,
+            "Fine grain",
+            1,
+            1.94,
+            [0.81, 0.27, 0.58],
+            "rocky_trail_02",
+            [0.73, 0.51, 0.34],
+            0.87,
+            0.59,
+            0.38,
+            155,
+            0.28,
+        ),
+    ] {
+        let mut e = Entity::new(id, name, Vec3::new(0., 0., -8.9));
+        let size = Vec3::from(size);
+        e.decal = Some(Decal {
+            size,
+            maps: layer(mat),
+            tint: tint.into(),
+            opacity,
+            receiver: Receiver::Terrain,
+            pigment: if biome == 24 { Pigment::Stain } else { Pigment::Paint },
+            roughness,
+            normal: if biome == 1 { 1.3 } else { 0.96 },
+            weathering,
+            feather: 0.28,
+            settle,
+            seed: seed * 11 + 9,
+            ..Default::default()
+        });
+        e.scatter = Some(Scatter {
+            biome,
+            seed,
+            density,
+            radius: 19.,
+            scale: Vec2::new(0.66, 1.42),
+            slope: 65.,
+            spacing: size.max_element() * 0.60,
+            distance: 11.,
+            bearing: Bearing {
+                direction: if biome == 14 { Heading::Downhill } else { Heading::Contour },
+                span: 0.37,
+                spread: 26.,
+                yaw: 0.,
+            },
+            align: 1.,
+            tint_variance: 0.125,
+            ground_tint: 0.08,
+            growth: 0.37,
+            ..Default::default()
+        });
+        scene.entities.push(e);
+    }
 }
 
 fn dress_supports(scene: &mut Scene) {

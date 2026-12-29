@@ -151,7 +151,8 @@ choices!(ViewMode {
     WaterDepth,
     PlantMotion,
     Transmission,
-    Exposure
+    Exposure,
+    Decals
 });
 record!(Air {
     enabled: bool = false,
@@ -461,6 +462,11 @@ pub struct Site {
 
 choices!(Heading { Random, Fixed, Radial, Downhill, Contour });
 record!(Bearing { direction: Heading = Heading::Random, yaw: f32 = 0., spread: f32 = 12., span: f32 = 0.67 });
+impl Site {
+    pub(crate) fn wear_key(self) -> u32 {
+        crate::terrain::hash(self.key ^ self.seed)
+    }
+}
 // Sample the triangles of the parent mesh, including each of its terrain instances.
 // Angles measure tilt away from world up. A wall is 90 degrees.
 record!(SurfaceScatter {
@@ -857,6 +863,58 @@ impl Mesh {
         (&mut slot.material, &mut slot.surface)
     }
 }
+choices!(Receiver { All, Terrain, Objects, Parent });
+choices!(Pigment { Paint, Stain, Relief });
+choices!(StampShape { Box, Oval, Patch });
+// A unit box projects down local Y. X and Z are the dimensions of the
+// image, while Y limits the projection to nearby receiving surfaces.
+record!(Decal {
+    // Size of the projector in its local frame, multiplied by instance scale.
+    size: Vec3 = Vec3::ONE,
+    maps: String = String::new(),
+    tint: Vec3 = Vec3::new(0.33, 0.18, 0.09),
+    opacity: f32 = 0.84,
+    pigment: Pigment = Pigment::Stain,
+    receiver: Receiver = Receiver::All,
+    shape: StampShape = StampShape::Patch,
+    order: i32 = 0,
+    tiles: Vec2 = Vec2::ONE,
+    feather: f32 = 0.34,
+    weathering: f32 = 0.12,
+    settle: f32 = 0.,
+    angle: f32 = 71.,
+    normal: f32 = 1.,
+    roughness: f32 = -1.,
+    metallic: f32 = -1.,
+    seed: u32 = 1,
+});
+impl Decal {
+    pub fn validate(&self) -> Result<()> {
+        let attribute = |v: f32| v == -1. || (0.0..=1.).contains(&v);
+        ensure!(
+            self.size.is_finite()
+                && self.size.min_element() >= 0.0001
+                && self.size.max_element() <= 65536.
+                && self.tint.is_finite()
+                && self.tint.min_element() >= 0.
+                && self.tint.max_element() <= 8.
+                && self.tiles.is_finite()
+                && self.tiles.min_element() >= 0.01
+                && self.tiles.max_element() <= 128.
+                && (0.0..=1.).contains(&self.opacity)
+                && (0.0..=1.).contains(&self.feather)
+                && (0.0..=1.).contains(&self.weathering)
+                && (-1.0..=1.).contains(&self.settle)
+                && (1.0..=90.).contains(&self.angle)
+                && (0.0..=4.).contains(&self.normal)
+                && attribute(self.roughness)
+                && attribute(self.metallic)
+                && (-32768..=32767).contains(&self.order),
+            "Invalid decal material or projection"
+        );
+        Ok(())
+    }
+}
 choices!(LightKind { Point, Spot });
 record!(Light {
     kind: LightKind = LightKind::Point,
@@ -1145,6 +1203,8 @@ record!(Entity {
     emitter: Option<Emitter> = None,
     #[serde(skip_serializing_if="Option::is_none")]
     mist: Option<Mist> = None,
+    #[serde(skip_serializing_if="Option::is_none")]
+    decal:Option<Decal>=None,
     sound: Option<Sound> = None,
     animation: Option<Animation> = None,
     agent: Option<Agent> = None,
@@ -1446,6 +1506,9 @@ impl Scene {
             "Invalid volumetric lighting settings"
         );
         for e in &self.entities {
+            if let Some(d) = &e.decal {
+                d.validate().with_context(|| format!("Decal on {}", e.name))?;
+            }
             if let Some(v) = &e.mist {
                 ensure!(
                     (0.0..=4.).contains(&v.density)

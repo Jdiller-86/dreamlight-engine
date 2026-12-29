@@ -5,8 +5,17 @@ use anyhow::{Result, ensure};
 use glam::{Vec2, Vec3, Vec3Swizzles, Vec4};
 use wgpu::{self as w, BindingResource::TextureView as T};
 
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct DecalHit {
+    pub id: Id,
+    pub site: Option<crate::scene::Site>,
+    pub opacity: f32,
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Pixel {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decal: Option<DecalHit>,
     pub id: Id,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slot: Option<String>,
@@ -51,6 +60,7 @@ pub(super) struct Hits {
     dynamic_slots: Vec<super::world::SlotRun>,
     resident_slots: std::sync::Arc<Vec<super::world::SlotRun>>,
     pub material_view: bool,
+    pub decals: Vec<(Id, Option<crate::scene::Site>)>,
 }
 impl Hits {
     pub fn refresh(&mut self, list: &super::world::DrawList) {
@@ -177,7 +187,19 @@ impl Renderer {
         let (id, instance) = self.hits.decode(info.x as u32);
         let site = instance.and_then(|i| self.resources.placements(id)?.get(i).map(|p| p.site));
         // Match the three lighting encodings in shaders/common.wgsl.
-        let light = extra.truncate();
+        // In the coverage view RGB stores two 11-bit index limbs plus
+        // pigment and opacity. The receiver retains its usual ID and AO.
+        let decal = if self.hits.decals.is_empty() {
+            None
+        } else {
+            let serial = (extra.x as usize) | ((extra.y as usize) << 11);
+            serial.checked_sub(1).and_then(|i| self.hits.decals.get(i)).map(|&(id, site)| DecalHit {
+                id,
+                site,
+                opacity: ((extra.z as u32) & 511) as f32 / 511.,
+            })
+        };
+        let light = if decal.is_some() { Vec3::ZERO } else { extra.truncate() };
         let (emission, transmission_color) = if light.y >= 0. {
             (light.max(Vec3::ZERO), None)
         } else if light.x <= 0. {
@@ -190,6 +212,7 @@ impl Renderer {
         };
         Ok(Pixel {
             id,
+            decal,
             slot: self.hits.slot(info.x as u32),
             instance,
             site,

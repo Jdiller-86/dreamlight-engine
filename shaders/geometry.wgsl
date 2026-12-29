@@ -1124,6 +1124,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         albedo=vec3f(luma(albedo))*0.15;
         rough=1.;
     }
+    if frame.modes.x==26u {glow=vec3f(0.);}
     if frame.modes.x==23u {glow=select(vec3f(flexibility(o.flags.w),sqrt(max(0.,v.elevation)),0.),vec3f(0.),is_land);}
     if frame.modes.x==14u {glow=vec3f(select(coat,0.,is_land),select(0.,1.,is_land),0.);}
     if frame.modes.x==16u {

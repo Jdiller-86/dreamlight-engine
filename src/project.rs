@@ -390,6 +390,9 @@ impl Dependencies {
             {
                 self.file(&s.clip)?;
             }
+            if let Some(stamp) = &e.decal {
+                self.material(&stamp.maps)?;
+            }
             if let Some(mesh) = &e.mesh {
                 self.file(&mesh.material)?;
                 self.material(&assets::read_surface(&self.root, mesh)?.maps)?;

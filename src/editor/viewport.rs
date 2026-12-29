@@ -731,6 +731,58 @@ impl Editor {
             }
         }
         for e in &self.scene.entities {
+            if (self.show_bounds || self.selection.id() == e.id)
+                && let Some(mark) = &e.decal
+                && let Some(pose) = poses.get(&e.id).filter(|p| p.active && p.visible)
+            {
+                let bounds = |world_from_mark: glam::Mat4| {
+                    let world = |q: Vec3| world_from_mark.transform_point3(q * mark.size);
+                    let color = if e.id == self.selection.id() { WARM } else { SKY };
+                    let corner = |i: usize| {
+                        world(Vec3::new((i & 1) as f32, ((i >> 1) & 1) as f32, ((i >> 2) & 1) as f32) - 0.5)
+                    };
+                    for i in 0..8 {
+                        for bit in [1, 2, 4] {
+                            if i & bit == 0 {
+                                view.line(p, corner(i), corner(i | bit), color);
+                            }
+                        }
+                    }
+                    if mark.shape != StampShape::Box {
+                        let ring = |i: usize| {
+                            let (s, c) = (std::f32::consts::TAU * i as f32 / 48.).sin_cos();
+                            world(Vec3::new(s, 0., c) * 0.5)
+                        };
+                        for i in 0..48 {
+                            view.line(p, ring(i), ring(i + 1), color);
+                        }
+                    }
+                    let tip = world(Vec3::NEG_Y * 0.5);
+                    view.line(p, world(Vec3::Y * 0.5), tip, color);
+                    for side in [-0.07, 0.07] {
+                        view.line(p, tip, world(Vec3::new(side, -0.33, 0.)), color);
+                    }
+                };
+                if let Some(s) = &e.scatter {
+                    let mut near: Vec<_> = r
+                        .resources
+                        .placements(e.id)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|a| (a.model.w_axis.truncate().distance_squared(self.camera.position), a.model))
+                        .filter(|(d, _)| *d < s.distance * s.distance)
+                        .collect();
+                    if near.len() > 32 {
+                        near.select_nth_unstable_by(32, |a, b| a.0.total_cmp(&b.0));
+                        near.truncate(32);
+                    }
+                    for (_, model) in near {
+                        bounds(model);
+                    }
+                } else {
+                    bounds(pose.model);
+                }
+            }
             let Some(mist) = e.mist.as_ref().filter(|_| self.show_bounds || e.id == self.selection.id()) else {
                 continue;
             };
@@ -776,6 +828,8 @@ impl Editor {
                         ic::LIGHTBULB
                     } else if e.sound.is_some() {
                         ic::WAVEFORM
+                    } else if e.decal.is_some() {
+                        ic::STAMP
                     } else if e.mist.is_some() {
                         ic::CLOUD
                     } else if e.emitter.is_some() {

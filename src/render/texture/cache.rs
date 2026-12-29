@@ -276,6 +276,15 @@ pub fn cook_progress(entry: &Path, quality: Quality, progress: &Progress) -> Res
             let maps = t.layers.iter().map(|p| Maps::from_path(root, p)).collect::<Result<Vec<_>>>()?;
             report.add(&bank, &maps, progress)?;
         }
+        for d in scene.entities.iter().filter_map(|e| e.decal.as_ref()).filter(|d| !d.maps.is_empty()) {
+            if scene.terrain.as_ref().is_some_and(|t| t.layers.contains(&d.maps)) {
+                continue;
+            }
+            let maps = Maps::from_path(root, &d.maps)?;
+            if done.insert(maps.clone()) {
+                report.add(&bank, &[maps], progress)?;
+            }
+        }
         for mesh in scene.entities.iter().filter_map(|e| e.mesh.as_ref()) {
             for (link, local) in std::iter::once((&mesh.material, &mesh.surface))
                 .chain(mesh.slots.values().map(|slot| (&slot.material, &slot.surface)))

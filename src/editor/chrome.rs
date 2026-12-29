@@ -14,6 +14,7 @@ pub(super) const ADD: &[&str] = &[
     "point light",
     "spot light",
     "mist volume",
+    "decal",
     "particles",
     "sound",
     "trigger",
@@ -37,6 +38,8 @@ fn item(ui: &mut Ui, label: &str, keys: &str) -> bool {
 fn entity_icon(e: &Entity) -> (&'static str, Color) {
     if e.light.is_some() {
         (ic::LIGHTBULB, WARM)
+    } else if e.decal.is_some() {
+        (ic::STAMP, WARM)
     } else if e.mist.is_some() {
         (ic::CLOUD, SKY)
     } else if e.emitter.is_some() {

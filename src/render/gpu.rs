@@ -142,8 +142,17 @@ impl Target {
             format,
             usage: w::TextureUsages::RENDER_ATTACHMENT
                 | w::TextureUsages::TEXTURE_BINDING
-                | w::TextureUsages::COPY_SRC,
-            view_formats: &[],
+                | w::TextureUsages::COPY_SRC
+                | if matches!(format, w::TextureFormat::Rgba16Float | w::TextureFormat::Rgba8Unorm) {
+                    w::TextureUsages::COPY_DST
+                } else {
+                    w::TextureUsages::empty()
+                },
+            view_formats: if format == w::TextureFormat::Rgba8Unorm {
+                &[w::TextureFormat::Rgba8UnormSrgb]
+            } else {
+                &[]
+            },
         });
         let view = tex.create_view(&Default::default());
         Self { tex, view }

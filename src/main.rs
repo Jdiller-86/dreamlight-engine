@@ -178,6 +178,9 @@ enum Command {
         /// Inspect a Pool operation with the water depth overlay.
         #[arg(long,conflicts_with_all=["mask","play","tracks","terrain","probes","select","study","grade","sediment"])]
         pools: Option<u32>,
+        /// Inspect projected material coverage and sample a mark with --probe.
+        #[arg(long,conflicts_with_all=["mask","play","tracks","terrain","probes","study","grade","sediment","pools"])]
+        decals: bool,
         #[arg(long)]
         bare: bool,
         #[arg(long)]
@@ -667,6 +670,7 @@ fn main() -> Result<()> {
             mask,
             sediment,
             pools,
+            decals,
             bare,
             select,
             probe,
@@ -737,6 +741,9 @@ fn main() -> Result<()> {
             }
             if let Some(index) = sequence {
                 e.seek(index, time)?;
+            }
+            if decals {
+                e.options.view = ViewMode::Decals;
             }
             if movie {
                 e.show_recording();

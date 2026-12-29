@@ -102,7 +102,7 @@ pub struct Uniform {
     post: V,
     effects: V,
     lens: V,
-    modes: [u32; 4],
+    pub(super) modes: [u32; 4],
     splits: V,
     counts: [u32; 4],
     sh: [V; 9],
@@ -565,6 +565,7 @@ pub struct Pipelines {
     pub screen: w::BindGroupLayout,
     pub reflections: w::BindGroupLayout,
     pub(super) air: super::air::Pipelines,
+    pub(super) decals: super::decal::Pipeline,
     pub(super) visibility: Option<super::visibility::Kernels>,
     grade_inputs: w::BindGroupLayout,
     grade: w::BindGroupLayout,
@@ -608,6 +609,7 @@ impl Pipelines {
         let inputs = layout(gpu, "Pass inputs", &[Float, Float]);
         let grade_inputs = layout(gpu, "Tone inputs", &[Float; 5]);
         let air = super::air::Pipelines::new(gpu, &frame, sources);
+        let decals = super::decal::Pipeline::new(gpu, &material, &sources.0[0]);
         let mesh = module(gpu, "Geometry", sources.join(super::shaders::GEOMETRY));
         let light = module(gpu, "Light transport", sources.join(super::shaders::LIGHTING));
         let vertices = w::VertexBufferLayout {
@@ -747,6 +749,7 @@ impl Pipelines {
             screen,
             reflections,
             air,
+            decals,
             visibility: super::visibility::Kernels::new(gpu),
             grade_inputs,
             grade,
@@ -776,6 +779,7 @@ pub struct Targets {
     pub size: [u32; 2],
     pub quality: Quality,
     pub output: Target,
+    pub(super) receivers: w::BindGroup,
     pub colors: [Target; 5],
     pub depth: Target,
     shadows: [w::TextureView; 3],
@@ -864,6 +868,7 @@ impl Targets {
         let graded = Target::new(gpu, "Display transform", size, HDR);
         let history = std::array::from_fn(|_| Target::new(gpu, "Temporal history", size, HDR));
         let output = Target::new(gpu, "Viewport", size, OUTPUT);
+        let receivers = pipes.decals.receivers(gpu, &colors, &depth, [&output, &lit, &composite]);
         let coc = Target::new(gpu, "Near defocus", smaller(8), F::R16Float);
         let air = super::air::Grid::new(gpu, size, quality, cascades, shadow);
         let bind_input =
@@ -888,6 +893,7 @@ impl Targets {
             size,
             quality,
             output,
+            receivers,
             colors,
             depth,
             shadows,

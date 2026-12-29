@@ -25,6 +25,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Part the undergrowth.** Set how much a plant bends. Move the pointer through the scene to test it, attach a pressure volume to a character or record a walk and film it from another angle.
 - **Dress a mesh.** Grow moss on a rock field or shelf fungi on tree trunks. Select a material, set the facing direction and let each patch tint the surface beneath it. Save the mesh and its layers together as a prefab.
 - **Compare a model.** Turn a mesh under different lighting, scrub its animation clips and check the full, medium and distant versions together. Inspect triangle counts by material.
+- **Layer a material.** Shift-click to project a decal onto rock, soil or a moving object. Use a terrain mask or a mesh to scatter variations. Set how much collects in cavities or wears off the high points.
 - **Inspect a surface.** Shift-click the viewport to read the actual material and terrain layers. Tune the physical scale and relief of scans, adjust how soil coats stones, and set the depth and sound of a footfall by material.
 - **Backlight a material.** Use separate color, silhouette and transmitted-light maps to shade a leaf, a paper screen or thin cloth. Check the filter and the fraction of light crossing a surface with the pixel inspector.
 - **Light a scene.** Bake a directional light field and local HDR reflections. Use the mirror view to see which parts of the forest a moving vehicle reflects.

@@ -104,6 +104,8 @@ pub enum Command {
     Export,
     Quit,
     Extract { keep: bool },
+    ProjectDecal,
+    ExtractDecal { keep: bool },
     AddSurface(Debris),
     Undo,
     Redo,
@@ -247,6 +249,7 @@ pub struct Editor {
     study: study::Panel,
     grading: grading::Panel,
     pixel: Option<crate::render::inspect::Pixel>,
+    sample_frame: Option<(glam::Mat4, Vec3)>,
     probing: bool,
     listening: bool,
     show_nav: bool,
@@ -346,6 +349,7 @@ impl Editor {
             study: Default::default(),
             grading: Default::default(),
             pixel: None,
+            sample_frame: None,
             probing: false,
             listening: false,
             show_nav: false,
@@ -658,6 +662,11 @@ impl Editor {
                 e.light = Some(Light { kind: LightKind::Spot, ..Default::default() });
                 e.transform.rotation.x = -48.;
             }
+            "decal" => {
+                e.decal = Some(Decal { seed: crate::terrain::hash(id), ..Default::default() });
+                e.transform.scale = Vec3::new(1., 0.52, 1.);
+                e.transform.position.y -= 0.5;
+            }
             "mist volume" => {
                 e.mist = Some(Mist::default());
                 e.transform.scale = Vec3::new(7., 3., 7.);
@@ -734,6 +743,12 @@ impl Editor {
         } else {
             let is_dir = self.root().join(key).is_dir();
             let e = self.scene.get_mut(self.selection.id()).context("Select a mesh to assign the material")?;
+            if let Some(d) = &mut e.decal
+                && (is_dir || project::is_image(key))
+            {
+                d.maps = key.into();
+                return Ok(());
+            }
             let m = e.mesh.as_mut().context("Select an object with a mesh")?;
             if project::ext(key) == "material" || is_dir || project::is_image(key) {
                 let (link, surface) = m.edit_binding(&self.material_slot);
@@ -914,6 +929,10 @@ impl Editor {
                 self.expanded.insert(id);
                 self.select(Selection::Object(next));
                 self.inspector_open = true;
+            }
+            Command::ProjectDecal => self.project_decal()?,
+            Command::ExtractDecal { keep } => {
+                self.extract_decal(r, keep)?;
             }
             Command::Extract { keep } => {
                 self.extract_sample(r, keep)?;

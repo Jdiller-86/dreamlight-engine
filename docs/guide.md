@@ -75,6 +75,19 @@ To start from scratch, choose **Add → Paint rainfall** and paint over a slope.
 
 Add **Exposed ground** or **Sediment deposits** below the erosion layer. Set the two depth values in **Rules**. The mask rises from zero to full strength between these values. Any subsequent layer can use the mask for painting, ground cover or object placement. Canopy uses **Uncovered gravel** and **Silt fans** this way.
 
+## Project a material onto a surface
+
+1. **Shift-click** a patch of bare ground or an opaque object and choose **Place decal** in the sample panel. The box points into the surface. The projection follows an object when it moves. A mark on a generated instance follows its layer as a whole.
+2. In **Decal**, choose **Paint** for a new color, **Stain** to darken the existing color or **Relief** for a coating that keeps the original color. Select one image with optional alpha, or a material folder with `diff` and optional `alpha`, `normal`, `arm`, `ao` and `height` maps. The packed channels are occlusion, roughness and metallic. Use **Roughness** and **Metallic** for fixed values.
+3. X and Z control the image size. Y controls the projection depth. A shallow box keeps a road marking off surfaces underneath. Tighten **Angle limit** to reject sideways surfaces. **Wear** chips the edges and interior. Positive **Settle** fills cavities first. Negative values concentrate the material on exposed edges. Higher **Draw order** values land on top.
+4. With the decal selected, **Shift-click** another spot and choose **Stamp another**. This copies the material and dimensions with another wear pattern. The sampler and regular selection still hit the supporting surface. Select an existing mark by name in the hierarchy.
+5. To distribute a decal, choose **Add component → Scatter on terrain** for a ground mark or **Scatter on parent mesh** for a mark on a static model. Change density, size, spacing, slope, seed and culling distance. **Mask** follows a biome layer. **Contour** runs the X axis along contours. **Downhill** turns it with the slope. The scatter transform moves the population. **Stamp size** sets the dimensions of each projection before random scaling.
+6. Use **Show decal coverage** to check the result. Amber shows paint, blue shows stains, violet shows relief. Shift-click a visible mark and click its name to edit the whole layer. **Detach mark** keeps a generated mark as an editable object. **Remove mark** omits just that site. Undo restores it. Studio draws bounds for up to 32 nearby stamps on a selected layer. **F2** shows the visible count, passes and copied area. Wide marks that overlap each other cost more.
+
+To inspect Canopy, select **Seep lines** in the hierarchy. The **Damp tread** mask puts stains in damp patches of the trail. The neighboring **Shale pockets** and **Silt threads** layers follow erosion and deposition. From a source build, try `dreamlight snapshot --decals --sequence 2 --time 7.75 --panel profiler`.
+
+Projected relief changes shading. Use a terrain sculpt operation or mesh when you need a physical ridge. Translucent glass, water and sky are outside the opaque receiver pass.
+
 ## Grow detail on a mesh
 
 Select a boulder, tree, fallen log or a whole terrain scatter. In the Inspector, open **Add surface layer** and pick **Moss cushions**, **Shelf fungus** or **Leaf drift**. Studio creates an editable child. You can change its mesh to a different model or generate a new family in **Ground cover**.

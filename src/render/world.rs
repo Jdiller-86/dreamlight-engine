@@ -67,6 +67,9 @@ pub struct RenderStats {
     pub soil_uploads: u32,
     pub soil_bytes: u64,
     pub stain_bytes: u64,
+    pub decals: u32,
+    pub decal_passes: u32,
+    pub decal_pixels: u64,
     pub resident: u32,
     pub culled_cells: u32,
     pub frame_bytes: u64,
@@ -294,6 +297,7 @@ pub struct Resources {
     grains: HashMap<String, w::TextureView>,
     substrates: HashMap<(usize, String), usize>,
     overrides: HashMap<String, usize>,
+    stamps: HashMap<String, (usize, u32)>,
     surfaces: HashMap<String, Surface>,
     placements: HashMap<Id, Placed>,
     stains: stains::Atlas,
@@ -333,6 +337,7 @@ impl Resources {
             grains: HashMap::new(),
             substrates: HashMap::new(),
             overrides: HashMap::new(),
+            stamps: HashMap::new(),
             surfaces: HashMap::new(),
             placements: HashMap::new(),
             residents: Default::default(),
@@ -689,10 +694,50 @@ impl Resources {
         }
         Ok(())
     }
+    pub(super) fn stamp(&self, key: &str) -> (usize, u32) {
+        self.stamps[key]
+    }
+    pub(super) fn surface_maps(&self, id: usize) -> &w::BindGroup {
+        &self.groups[id]
+    }
     pub(super) fn sync_objects(&mut self, gpu: &Gpu, scene: &Scene, poses: &HashMap<Id, Pose>) -> Result<()> {
         let mut new = vec![];
         let mut fragments = std::collections::HashSet::new();
         for e in &scene.entities {
+            if let Some(d) = &e.decal
+                && !self.stamps.contains_key(&d.maps)
+            {
+                let maps = Maps::from_path(&self.root, &d.maps)?;
+                let flags = u32::from(!maps.normal.is_empty())
+                    | (u32::from(!maps.arm.is_empty()) << 1)
+                    | (u32::from(!maps.ao.is_empty()) << 2)
+                    | (u32::from(!maps.height.is_empty()) << 3);
+                // Each terrain layer is already a complete material. Bind the
+                // existing array and select its slice per instance.
+                let shared = self
+                    .field
+                    .as_ref()
+                    .and_then(|field| field.spec.layers.iter().position(|path| path == &d.maps));
+                let binding = match shared {
+                    Some(k) => (self.patches.material, flags | ((k as u32) << 8)),
+                    None => (self.material(gpu, vec![maps], &HashMap::new())?, flags),
+                };
+                self.stamps.insert(d.maps.clone(), binding);
+            }
+            if (e.mesh.is_some() || e.decal.is_some())
+                && let Some(s) = &e.scatter
+                && s.on_mesh.is_none()
+            {
+                let Some(pose) = poses.get(&e.id) else { continue };
+                let transform = pose.model;
+                if self.placements.get(&e.id).is_none_or(|p| p.settings != *s || p.transform != transform) {
+                    self.shadows_dirty |= e.mesh.is_some();
+                    self.residents.dirty |= e.mesh.is_some();
+                    let points = terrain::scatter(s, transform, self.field.as_deref());
+                    self.placements
+                        .insert(e.id, Placed { surface: None, settings: s.clone(), transform, points });
+                }
+            }
             let Some(m) = &e.mesh else { continue };
             if let Some(f) = &m.fragment {
                 fragments.insert(f);
@@ -714,19 +759,6 @@ impl Resources {
                 let maps = Maps::from_path(&self.root, &key)?;
                 let id = self.material(gpu, vec![maps], &HashMap::new())?;
                 self.overrides.insert(key, id);
-            }
-            if let Some(s) = &e.scatter
-                && s.on_mesh.is_none()
-            {
-                let Some(pose) = poses.get(&e.id) else { continue };
-                let transform = pose.model;
-                if self.placements.get(&e.id).is_none_or(|p| p.settings != *s || p.transform != transform) {
-                    self.shadows_dirty = true;
-                    self.residents.dirty = true;
-                    let points = terrain::scatter(s, transform, self.field.as_deref());
-                    self.placements
-                        .insert(e.id, Placed { surface: None, settings: s.clone(), transform, points });
-                }
             }
         }
         let cooked: Vec<_> = new.par_iter().map(|key| assets::load(&self.root, key)).collect::<Result<_>>()?;

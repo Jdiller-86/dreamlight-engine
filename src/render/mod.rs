@@ -1,5 +1,6 @@
 //! Native deferred rendering, shared by editor, game and offline capture.
 mod air;
+mod decal;
 mod effects;
 mod exposure;
 mod gpu;
@@ -262,6 +263,18 @@ impl Renderer {
             self.hits.refresh(&queue);
             self.hits.material_view = options.view == ViewMode::TerrainLayers;
         }
+        let mut decals = decal::Plan::prepare(
+            &self.gpu,
+            &self.resources,
+            scene,
+            &poses,
+            &uniform,
+            camera.position,
+            &mut queue.stats,
+        )?;
+        if !options.baking {
+            self.hits.decals = decals.as_mut().map(|p| std::mem::take(&mut p.hits)).unwrap_or_default();
+        }
         self.frame.write(&self.gpu, &self.pipes, uniform, &queue, &sub)?;
         self.visibility.reset();
         if options.occlusion
@@ -293,6 +306,9 @@ impl Renderer {
             &sub,
             (self.timer.as_ref(), Some(&self.visibility)),
         );
+        if let Some(plan) = decals {
+            plan.encode(&self.gpu, encoder, &self.pipes.decals, &self.targets, &self.frame, &self.resources);
+        }
         if let Some(t) = &self.timer {
             t.mark(encoder, 2);
         }

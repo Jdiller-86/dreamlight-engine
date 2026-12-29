@@ -1182,6 +1182,9 @@ impl Editor {
                             ),
                         );
                     }
+                    if stats.decals>0{
+                        quiet(ui,format!("Decals     {}   ·   {} passes   ·   {:.2} MP",stats.decals,stats.decal_passes,stats.decal_pixels as f32/1e6));
+                    }
                     if stats.stain_bytes > 0 {
                         quiet(ui, format!("Surface marks     {:.2} MiB", stats.stain_bytes as f64 / 1048576.));
                     }

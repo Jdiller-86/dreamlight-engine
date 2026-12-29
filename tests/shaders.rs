@@ -6,6 +6,10 @@ fn validate(text: String) {
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
 }
 #[test]
+fn decal_projection() {
+    validate(format!("{}\n{}", include_str!("../shaders/common.wgsl"), include_str!("../shaders/decal.wgsl")));
+}
+#[test]
 fn exposure_meter() {
     validate(include_str!("../shaders/exposure.wgsl").to_owned());
 }
