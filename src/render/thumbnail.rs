@@ -56,7 +56,7 @@ impl Renderer {
         self.resources.sync_objects(&self.gpu, &scene, &poses)?;
         if single {
             let mesh = scene.entities[0].mesh.as_mut().unwrap();
-            let model = self.resources.model(&mesh.source).context("Missing preview model")?;
+            let model = self.resources.mesh_model(mesh).context("Missing preview model")?;
             if mesh.part < 0 && model.parts.len() > 1 && !model.variants && model.rig.clips.is_empty() {
                 // A separated lineup of scanned variants can span many metres.
                 // Isolate the biggest member when the full bounds dwarf each item.
@@ -82,7 +82,7 @@ impl Renderer {
             if !pose.visible {
                 continue;
             }
-            let model = self.resources.model(&mesh.source).context("Missing preview model")?;
+            let model = self.resources.mesh_model(mesh).context("Missing preview model")?;
             for part in model.parts_for(mesh.part) {
                 let m = if mesh.part < 0 { pose.model * model.rest[part.node] } else { pose.model };
                 let b = part.geometry.bounds().transform(m);

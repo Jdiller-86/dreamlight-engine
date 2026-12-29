@@ -8,6 +8,7 @@ use crate::{
 };
 use egui::{Align2, FontId, Response, RichText as Rich, ScrollArea, Ui, Vec2 as V, vec2};
 use egui_phosphor::regular as ic;
+mod litter;
 const IDENTIFIERS: [Id; 3] = [10, 11, 12];
 const DETAIL: [&str; 3] = ["Full", "Medium", "Distant"];
 const COLORS: [eg::Color32; 3] = [MINT, SKY, WARM];
@@ -21,6 +22,7 @@ enum Light {
 }
 pub(super) struct Gallery {
     scene: Option<Scene>,
+    cover: Option<litter::Swatch>,
     subject: Id,
 
     points: [Option<Vec3>; 3],
@@ -45,6 +47,7 @@ impl Default for Gallery {
     fn default() -> Self {
         Self {
             scene: None,
+            cover: None,
             subject: 0,
             points: [None; 3],
             camera: Camera::default(),
@@ -66,6 +69,50 @@ impl Default for Gallery {
         }
     }
 }
+// Project lengths onto the plane through the specimen's center. This
+// keeps the scale useful during dolly, zoom and model rotation.
+fn draw_scale(painter: &eg::Painter, area: Rect, camera: &Camera, center: Vec3) {
+    if area.width() < 617. || area.height() < 93. {
+        return;
+    }
+    let depth = (center - camera.position).dot(camera.forward());
+    let span = 2. * depth * (0.5 * camera.fov.to_radians()).tan();
+    let per_pixel = span / area.height();
+    if !per_pixel.is_finite() || per_pixel <= 0. {
+        return;
+    }
+    let ideal = per_pixel * 143.;
+    let base = 10_f32.powf(ideal.log10().floor());
+    let units = if ideal >= 5. * base {
+        5.
+    } else if ideal >= 2. * base {
+        2.
+    } else {
+        1.
+    };
+    let length = units * base;
+    let label = if length >= 0.999 {
+        format!("{length:.0} m")
+    } else if length >= 0.00099 {
+        format!("{:.0} mm", length * 1000.)
+    } else {
+        format!("{:.0} µm", length * 1e6)
+    };
+    let width = length / per_pixel;
+    let caption = painter.layout_no_wrap(label, FontId::monospace(12.), TEXT);
+    let card = Align2::RIGHT_BOTTOM
+        .anchor_size(area.right_bottom() - vec2(10., 11.), vec2(width + caption.size().x + 31., 25.));
+    painter.rect_filled(card, 5., eg::Color32::from_black_alpha(180));
+    let start = card.left_center() + vec2(10., 0.);
+    painter.line_segment([start, start + vec2(width, 0.)], eg::Stroke::new(1.5, TEXT));
+    for i in 0..=4 {
+        let h = if i % 2 == 0 { 4.5 } else { 2.5 };
+        let p = start + vec2(i as f32 * 0.25 * width, 0.);
+        painter.line_segment([p - vec2(0., h), p + vec2(0., h)], eg::Stroke::new(1.5, TEXT));
+    }
+    painter.galley(start + vec2(width + 11., -0.5 * caption.size().y), caption, TEXT);
+}
+
 fn budget(model: &Model, part: i32) -> Vec<(String, [usize; 3])> {
     let mut result = vec![];
     for part in model.parts_for(part) {
@@ -98,6 +145,7 @@ impl Gallery {
             r.invalidate_shadows();
             self.state = None;
             self.fit_cache = None;
+            self.cover = None;
         }
     }
     fn frame(&mut self) {
@@ -126,6 +174,7 @@ impl Gallery {
         };
         if self.subject != item.id {
             self.subject = item.id;
+            self.tilt = if self.cover.is_some() { 33. } else { 13. };
             self.frame();
             self.clip = item.animation.as_ref().map_or(0, |a| a.clip);
             self.time = 0.;
@@ -147,7 +196,7 @@ impl Gallery {
         let center = stage.origin - stage.full.transform.position;
         let key = (mesh.source.clone(), mesh.part, item.transform.scale);
         if self.fit_cache.as_ref().is_none_or(|(old, _)| *old != key)
-            && let Some(model) = r.resources.model(&mesh.source)
+            && let Some(model) = r.resources.mesh_model(mesh)
         {
             let mut radial = 0f32;
             for part in model.parts_for(mesh.part) {
@@ -176,9 +225,13 @@ impl Gallery {
             cam.position = stage.origin - cam.forward() * want;
             cam.fov = 5.;
         }
-        stage.world.environment.shadow_distance = (radius * (distance * 1.6)).max(6.);
+        stage.world.environment.shadow_distance = radius * distance * 1.6;
         if let Some(floor) = stage.world.get_mut(1).and_then(|e| e.mesh.as_mut()) {
-            floor.surface.tint = Vec3::new(0.024, 0.03, 0.041);
+            floor.surface.tint = if self.cover.is_some() {
+                Vec3::new(0.113, 0.123, 0.136)
+            } else {
+                Vec3::new(0.024, 0.03, 0.041)
+            };
         }
         stage.world.entities.retain(|e| e.id != SUBJECT);
         stage.world.environment.wind = self.wind;
@@ -222,6 +275,11 @@ impl Gallery {
             copy.body = None;
             copy.id = id;
             copy.name = DETAIL[level].into();
+            if self.cover.is_some()
+                && let Some(m) = &mut copy.mesh
+            {
+                m.cast_shadows = true;
+            }
             if has_clip {
                 copy.animation = Some(Animation { clip: self.clip, ..Default::default() });
             }
@@ -231,6 +289,9 @@ impl Gallery {
             copy.transform.rotation.y =
                 self.yaw + (-offset).atan2(cam.position.z.max(radius * 0.24)).to_degrees();
             copy.transform.position = position - copy.transform.quat() * center;
+            if self.cover.is_some() {
+                copy.transform.position.y -= 0.0195 * radius;
+            }
             self.points[level] = Some(position);
             stage.world.entities.push(copy);
         }
@@ -320,6 +381,9 @@ impl Gallery {
                 }
             }
         }
+        if let Some(&p) = self.points.iter().flatten().next() {
+            draw_scale(&painter, rect, &self.camera, p);
+        }
         let at = rect.left_bottom() + vec2(10., -11.);
         let galley = painter.layout_no_wrap(
             "Drag to turn    ·    Shift drag to pan    ·    Scroll to zoom".into(),
@@ -342,12 +406,13 @@ impl Editor {
             && let Some(item) = self.scene.get(self.selection.id())
         {
             let aspect = if self.viewport.is_positive() { self.viewport.aspect_ratio() } else { 1.65 };
-            self.gallery.advance(item, &self.scene.environment.sky, aspect, dt, r);
+            let preview = self.gallery.swatch(item, root_of(&self.path));
+            self.gallery.advance(preview.as_ref().unwrap_or(item), &self.scene.environment.sky, aspect, dt, r);
         } else {
             self.gallery.close(r);
         }
     }
-    pub(super) fn inspect_model(&mut self, ui: &mut Ui, r: &Renderer) {
+    pub(super) fn inspect_model(&mut self, ui: &mut Ui, r: &mut Renderer) {
         let mut id = self.selection.id();
         let targets = self
             .scene
@@ -379,13 +444,24 @@ impl Editor {
             }
             if !narrow
                 && let Some(mesh) = self.scene.get(id).and_then(|e| e.mesh.as_ref())
-                && let Some(bounds) = r.resources.bounds(mesh)
+                && let Some(bounds) = r.resources.bounds(self.gallery.displayed(id, mesh))
             {
                 let d = (bounds.max - bounds.min) * self.scene.get(id).unwrap().transform.scale.abs();
-                quiet(ui, format!("{:.2} × {:.2} × {:.2} m", d.x, d.y, d.z));
+                if d.max_element() < 0.95 {
+                    quiet(ui, format!("{:.1} × {:.1} × {:.1} mm", d.x * 1000., d.y * 1000., d.z * 1000.));
+                } else {
+                    quiet(ui, format!("{:.2} × {:.2} × {:.2} m", d.x, d.y, d.z));
+                }
             }
             let gallery = &mut self.gallery;
             ui.separator();
+            if let Some(cover) = gallery.cover.as_mut() {
+                if let Some(single) = cover.controls(ui) {
+                    gallery.level = single.then_some(0);
+                    gallery.frame();
+                }
+                return;
+            }
             if flat(ui, if gallery.moving { "Pause" } else { "Animate" }, gallery.moving)
                 .on_hover_text("Run wind and the selected animation clip")
                 .clicked()
@@ -427,7 +503,8 @@ impl Editor {
             quiet(ui, "Select an object with a mesh to inspect its levels of detail.");
             return;
         };
-        let Some(model) = r.resources.model(&mesh.source) else {
+        let mesh = self.gallery.displayed(id, mesh);
+        let Some(model) = r.resources.mesh_model(mesh) else {
             quiet(ui, "Loading the selected mesh…");
             return;
         };
@@ -488,8 +565,12 @@ impl Editor {
             };
             draw(ui, "Triangles", total, true, &mut level);
             line(ui);
-            for (slot, counts) in rows {
-                draw(ui, &slot, counts, false, &mut level);
+            if let Some(cover) = self.gallery.cover.as_mut() {
+                cover.show_variants(ui, r, width);
+            } else {
+                for (slot, counts) in rows {
+                    draw(ui, &slot, counts, false, &mut level);
+                }
             }
         });
         if level != self.gallery.level {

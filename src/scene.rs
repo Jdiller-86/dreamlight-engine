@@ -660,7 +660,13 @@ impl Species {
 choices!(Debris { Needles, Twigs, Gravel, Leaves, Cones, Roots, Buttress, Moss, Brackets, Flare });
 choices!(LeafShape { Mixed, Ovate, Heart, Lance });
 record!(LeafBlade { shape: LeafShape = LeafShape::Mixed, teeth: f32 = 0.72, weathering: f32 = 0.54 });
+record!(NeedleDrop { pairs: f32 = 0.26, twist: f32 = 0.63, dryness: f32 = 0.83 });
+record!(Pebble { thickness: f32 = 0.55, rounding: f32 = 0.67, iron: f32 = 0.49 });
 record!(Litter {
+    #[serde(skip_serializing_if = "unchanged")]
+    needle: NeedleDrop = NeedleDrop::default(),
+    #[serde(skip_serializing_if = "unchanged")]
+    pebble: Pebble = Pebble::default(),
     #[serde(skip_serializing_if = "unchanged")]
     blade: LeafBlade = LeafBlade::default(),
     kind: Debris = Debris::Needles,
@@ -783,6 +789,12 @@ impl Litter {
                 && (0.0..=1.).contains(&self.alignment)
                 && (0.0..=1.).contains(&self.blade.teeth)
                 && (0.0..=1.).contains(&self.blade.weathering)
+                && (0.07..=1.45).contains(&self.pebble.thickness)
+                && (0.0..=1.).contains(&self.pebble.rounding)
+                && (0.0..=1.).contains(&self.pebble.iron)
+                && (0.0..=1.).contains(&self.needle.pairs)
+                && (0.0..=1.).contains(&self.needle.twist)
+                && (0.0..=1.).contains(&self.needle.dryness)
                 && self.tint.is_finite(),
             "Invalid ground cover recipe"
         );

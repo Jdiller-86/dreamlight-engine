@@ -26,6 +26,7 @@ Select **Pilot Sedge** or open [Sedge.dream](projects/Stillwater/Sedge.dream) in
 ![Dreamlight Studio with the Canopy scene and biome authoring tools open](docs/studio.png)
 
 - **Make a landscape.** Sculpt or import a height field, draw a path, paint density, and combine slope, material, drainage and proximity masks. One layer can alter relief, surface weights and several populations of plants or debris. Save tree and litter recipes or promote a single scattered instance to an editable object.
+- **[Shape loose material](docs/guide.md#shape-loose-material).** Change the fracture and wear of a stone, curl paired needles or adjust the teeth of a leaf. Compare a single piece or a patch at several detail levels before applying it to the forest.
 - **Project a canopy.** Measure the leaves on a tree or a whole forest. Let wind carry the litter onto the terrain, use projected shade to place understory plants or import a grayscale density mask.
 - **Erode a trail.** Paint rainfall, tune the resistance of each material and preview cuts and deposits. Use either result to scatter exposed stone, fallen needles or plants.
 - **Fill hollows.** Change rainfall and material absorption, inspect the retained depth and use it to drive vegetation or wet soil. Walk through the pools to hear splashes and leave ripples.

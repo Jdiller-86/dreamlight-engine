@@ -793,3 +793,96 @@ fn title_canopy_hands_off_both_scenes_without_advancing_the_survey() -> Result<(
     snap(&app, "RidgeSpawn")?;
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn edit_gravel_without_writing_a_recipe_until_generate() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("Field.dream");
+    let mut scene = Scene { name: "Field study".into(), ..Default::default() };
+    let recipe = Litter {
+        pebble: Pebble { thickness: 0.401, rounding: 0.181, iron: 0.196 },
+        width: 0.931,
+        ..Litter::preset(Debris::Gravel)
+    };
+    let asset = dreamlight::project::save_litter(tmp.path(), &recipe)?;
+    let mut item = Entity::new(631, "Shale flakes", Vec3::ZERO).with_mesh(&asset);
+    item.scatter = Some(Scatter { radius: 3., density: 0.18, variants: recipe.variants, ..Default::default() });
+    scene.terrain = Some(Terrain { resolution: 64, size: 24., ..Default::default() });
+    scene.entities.push(item);
+    scene.save(&path)?;
+    let mut editor = Editor::new(path.clone(), scene.clone(), false);
+    editor.options.quality = Quality::Balanced;
+    editor.selection = Selection::Object(631);
+    editor.drawer = Drawer::Model;
+    let mut app = Offscreen::new(editor, [1768, 1056])?;
+    let save = |app: &Offscreen, name: &str| -> Result<()> {
+        if let Some(root) = std::env::var_os("DREAMLIGHT_COVER_CAPTURES") {
+            let root = std::path::PathBuf::from(root);
+            std::fs::create_dir_all(&root)?;
+            app.save(&root.join(format!("{name}.png")))?;
+        }
+        Ok(())
+    };
+    let counts = |app: &Offscreen| {
+        let mut totals = [0u64; 3];
+        for row in app.studio.renderer.geometry_costs.as_ref().unwrap() {
+            if (10..=12).contains(&row.id) {
+                for (total, count) in totals.iter_mut().zip(row.lod) {
+                    *total += count;
+                }
+            }
+        }
+        totals
+    };
+    app.run(11)?;
+    save(&app, "Patch")?;
+    let patch = counts(&app);
+    assert!(patch[0] > patch[1] && patch[1] > patch[2] && patch[2] > 0, "{patch:?}");
+    assert_eq!(app.studio.renderer.resources.fragment_count(), 1);
+    click(&mut app, egui::pos2(567., 830.))?;
+    app.run(10)?;
+    save(&app, "Single")?;
+    let single = counts(&app);
+    assert!(single[0] < patch[0] && single[0] > 0 && single[1] + single[2] == 0, "{patch:?}, {single:?}");
+    let pixels = app.read()?;
+    // The rounding slider modifies the preview but leaves the recipe and document alone.
+    click(&mut app, egui::pos2(1671., 750.))?;
+    app.run(10)?;
+    save(&app, "Rounded")?;
+    let rounded = app.read()?;
+    let center = |image: &image::RgbaImage| image::imageops::crop_imm(image, 440, 201, 820, 433).to_image();
+    let distance = |a: &image::RgbaImage, b: &image::RgbaImage| -> u64 {
+        center(a).as_raw().iter().zip(center(b).as_raw()).map(|(x, y)| u64::from(x.abs_diff(*y))).sum()
+    };
+    let change = distance(&pixels, &rounded);
+    assert!(change > 100_000);
+    // Compare against the unmodified sample, then return to the same draft.
+    click(&mut app, egui::pos2(642., 830.))?;
+    app.run(9)?;
+    assert!(distance(&pixels, &app.read()?) < change / 4);
+    click(&mut app, egui::pos2(699., 830.))?;
+    app.run(9)?;
+    assert!(distance(&rounded, &app.read()?) < change / 4);
+    // Selecting a different variant leaves both the source and draft intact.
+    click(&mut app, egui::pos2(299., 951.))?;
+    app.run(4)?;
+    assert!(distance(&rounded, &app.read()?) > change);
+    save(&app, "Variant")?;
+    assert_eq!(app.studio.editor.scene, scene);
+    assert_eq!(std::fs::read_dir(tmp.path().join("assets/library"))?.count(), 1);
+    assert_eq!(app.studio.renderer.resources.fragment_count(), 1);
+    click(&mut app, egui::pos2(1501., 876.))?;
+    app.run(9)?;
+    save(&app, "Applied")?;
+    let saved = &app.studio.editor.scene.get(631).unwrap().mesh.as_ref().unwrap().source;
+    assert_ne!(saved, &asset);
+    assert!(Litter::load(tmp.path(), saved)?.pebble.rounding > 0.6);
+    assert_eq!(std::fs::read_dir(tmp.path().join("assets/library"))?.count(), 2);
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene, scene);
+    app.studio.editor.drawer = Drawer::Assets;
+    app.run(3)?;
+    assert_eq!(app.studio.renderer.resources.fragment_count(), 0);
+    Ok(())
+}

@@ -136,10 +136,21 @@ fn species(ui: &mut Ui, tree: &mut Species, assets: &[String]) -> (bool, bool) {
     (apply, all)
 }
 
-fn ground_cover(ui: &mut Ui, recipe: &mut Litter) -> (bool, bool) {
+fn ground_cover(ui: &mut Ui, recipe: &mut Litter, original: &Litter, live: bool) -> (bool, bool, bool) {
+    let mut preview = false;
     let mut apply = false;
     let mut all = false;
     section(ui, ic::LEAF, "Ground cover", true, |ui| {
+        ui.horizontal(|ui| {
+            preview = flat(ui, "Live preview", live)
+                .on_hover_text("Inspect a draft in the Model view before generating an asset")
+                .clicked();
+            if recipe != original
+                && ui.button("Reset").on_hover_text("Return all controls to the saved recipe").clicked()
+            {
+                *recipe = original.clone();
+            }
+        });
         let kind = recipe.kind;
         combo(ui, "Family", &mut recipe.kind, Debris::ALL);
         if kind != recipe.kind {
@@ -155,8 +166,19 @@ fn ground_cover(ui: &mut Ui, recipe: &mut Litter) -> (bool, bool) {
         pair(ui, "Length (m)", &mut recipe.length, 0.001, 12.);
         recipe.length.y = recipe.length.y.max(recipe.length.x);
         slider(ui, "Width", &mut recipe.width, 0.05..=6.);
-        slider(ui, "Curl", &mut recipe.curl, 0.0..=3.);
+        if recipe.kind == Debris::Gravel {
+            slider(ui, "Thickness", &mut recipe.pebble.thickness, 0.07..=1.45);
+            slider(ui, "Rounding", &mut recipe.pebble.rounding, 0.0..=1.);
+            slider(ui, "Iron stain", &mut recipe.pebble.iron, 0.0..=1.);
+        } else {
+            slider(ui, "Curl", &mut recipe.curl, 0.0..=3.);
+        }
         slider(ui, "Alignment", &mut recipe.alignment, 0.0..=1.);
+        if recipe.kind == Debris::Needles {
+            slider(ui, "Pairs", &mut recipe.needle.pairs, 0.0..=1.);
+            slider(ui, "Twist", &mut recipe.needle.twist, 0.0..=1.);
+            slider(ui, "Dryness", &mut recipe.needle.dryness, 0.0..=1.);
+        }
         if recipe.kind == Debris::Leaves {
             combo(ui, "Blade", &mut recipe.blade.shape, LeafShape::ALL);
             slider(ui, "Serration", &mut recipe.blade.teeth, 0.0..=1.);
@@ -174,7 +196,7 @@ fn ground_cover(ui: &mut Ui, recipe: &mut Litter) -> (bool, bool) {
             }
         });
     });
-    (apply || all, all)
+    (apply || all, all, preview)
 }
 fn camera(ui: &mut Ui, c: &mut Camera) {
     vector(ui, "Position", &mut c.position, 0.04);
@@ -1240,13 +1262,15 @@ impl Editor {
                 && (Litter::from_key(&mesh.source).is_some() || project::ext(&mesh.source) == "litter")
             {
                 let slot = ui.scope_id().with((root.to_owned(), id, mesh.source.clone(), "cover"));
-                let recipe = ui
-                    .data(|mem| mem.get_temp::<Litter>(slot))
-                    .map(Ok)
-                    .unwrap_or_else(|| Litter::load(root, &mesh.source));
-                match recipe {
-                    Ok(mut recipe) => {
-                        let (apply, all) = ground_cover(ui, &mut recipe);
+                match self.gallery.draft(id,&mesh.source,root) {
+                    Ok(swatch) => {
+                        let mut recipe=ui.data(|mem| mem.get_temp::<Litter>(slot)).unwrap_or_else(||swatch.initial().clone());
+                        let live=self.drawer_open&&self.drawer==Drawer::Model;
+                        let (apply, all, preview) = ground_cover(ui, &mut recipe,swatch.initial(),live);
+                        if preview {
+                            if live {self.drawer_open=false;}else{ drawer=Some(Drawer::Model); }
+                        }
+                        swatch.edit(&recipe);
                         ui.data_mut(|mem| mem.insert_temp(slot, recipe.clone()));
                         if apply {
                             cover = Some((mesh.source.clone(), recipe, all));

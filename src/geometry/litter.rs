@@ -21,91 +21,11 @@ fn tint(g: &mut Geometry, start: usize, c: Vec3) {
     }
 }
 
-fn needle(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, length: f32) {
-    let f = direction(heading);
-    let side = f.cross(Vec3::Y);
-    let w = r.range(0.00042, 0.00115) * m.width;
-    let col = color(r, Vec3::new(0.043, 0.015, 0.007), Vec3::new(0.303, 0.13, 0.047));
-    let curl = r.range(-0.16, 0.16) * m.curl;
-    let dip = r.range(-0.068, 0.102) * m.curl;
-    let base = g.vertices.len() as u32;
-    let n = (Vec3::Y + side * r.range(-1.2, 1.2)).normalize();
-    let y = r.range(-0.001, 0.003);
-    for j in 0..3u32 {
-        let u = j as f32 * 0.5;
-        let offset = (u * PI).sin();
-        let center = p
-            + f * length * (u - 0.5)
-            + side * (length * offset * curl)
-            + Vec3::Y * (y + length * dip * offset);
-        let half = w * [0.61, 1., 0.14][j as usize];
-        let tint = col * (0.67 + u * 0.66);
-        for k in 0..2 {
-            let sign = k as f32 * 2. - 1.;
-            let pos = center + side * sign * half;
-            g.vertices.push(
-                Vertex::new(pos, (n + side * sign * 0.33).normalize(), Vec2::new(k as f32, u))
-                    .color((tint * (1. + sign * 0.11)).extend(1.)),
-            );
-        }
-    }
-    for i in [base, base + 2] {
-        g.indices.extend_from_slice(&[i, i + 1, i + 2, i + 2, i + 1, i + 3]);
-    }
-}
-
 mod leaf;
+mod needle;
 
-fn stone(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, length: f32) {
-    let f = direction(heading);
-    let side = f.cross(Vec3::Y);
-    let width = length * r.range(0.33, 0.93) * m.width;
-    let h = width * r.range(0.17, 0.46);
-    let key = r.unit();
-    let c = if key < 0.17 {
-        color(r, Vec3::new(0.046, 0.042, 0.037), Vec3::new(0.19, 0.18, 0.149))
-    } else if key < 0.29 {
-        color(r, Vec3::new(0.27, 0.167, 0.089), Vec3::new(0.295, 0.247, 0.147))
-    } else {
-        color(r, Vec3::new(0.046, 0.021, 0.01), Vec3::new(0.144, 0.073, 0.043))
-    };
-    let sides = if length > 0.021 { 7 } else { 5 };
-    let mut ring = Vec::new();
-    for j in 0..sides {
-        let a = (j as f32 + r.range(-0.21, 0.21)) * TAU / sides as f32;
-        ring.push(
-            (f * length * a.cos() + side * width * a.sin()) * r.range(0.35, 0.60)
-                + Vec3::Y * h * r.range(-0.24, 0.18),
-        );
-    }
-    let offset = f * length * r.range(-0.14, 0.14) + side * width * r.range(-0.095, 0.095);
-    let tilt = r.range(-0.41, 0.41);
-    let col = g.vertices.len();
-    for ring_index in 0..3 {
-        let size = [0.65, 1., r.range(0.3, 0.78)][ring_index];
-        let y = h * [-0.74, 0.26, 1.][ring_index];
-        let stain = [0.33, 0.62, 1.08][ring_index];
-        for &d in &ring {
-            let t = if ring_index == 2 { 1. } else { 0. };
-            let v = p + d * size + Vec3::Y * (y + tilt * d.dot(f) * t * 0.46) + offset * t;
-            let uv = Vec2::new(d.dot(f) / length, d.dot(side) / width) * 0.39 + Vec2::splat(0.5);
-            let n = (d.normalize() + Vec3::Y * [-0.32, 0.37, 2.2][ring_index]).normalize();
-            g.vertices.push(Vertex::new(v, n, uv).color((c * stain * r.range(0.81, 1.13)).extend(1.)));
-        }
-    }
-    for j in 0..sides {
-        let next = (j + 1) % sides;
-        for i in 0..2 {
-            let a = col + i * sides;
-            let [a, b, c, d] = [a + j, a + next, a + j + sides, a + next + sides].map(|x| x as u32);
-            g.indices.extend_from_slice(&[a, c, b, b, c, d]);
-        }
-        if j > 0 && j + 1 < sides {
-            let t = col + 2 * sides;
-            g.indices.extend_from_slice(&[t, t + j + 1, t + j].map(|x| x as u32));
-        }
-    }
-}
+mod pebble;
+
 /// Duplicate the bark seam to keep the end grain and bark normals distinct.
 fn broken_end(g: &mut Geometry, offset: u32, sides: u32, center: Vec3, travel: Vec3, color: Vec3, base: bool) {
     let index = g.vertices.len() as u32;
@@ -487,9 +407,9 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
     let mut g = Geometry::default();
     let mut r = Rng(m.seed.wrapping_add(variant.wrapping_mul(1374521)));
     let create = match m.kind {
-        Debris::Needles => needle,
+        Debris::Needles => needle::blades,
         Debris::Twigs | Debris::Roots => woody,
-        Debris::Gravel => stone,
+        Debris::Gravel => pebble::stone,
         Debris::Leaves => leaf::blade,
         Debris::Cones => cone,
         Debris::Buttress | Debris::Flare => buttress,
@@ -518,7 +438,8 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
         let len = m.length.x + (m.length.y - m.length.x) * (1. - u).powf(1.75);
         let start = g.indices.len();
         create(&mut g, m, &mut r, point, angle, len);
-        if matches!(m.kind, Debris::Buttress | Debris::Flare | Debris::Moss | Debris::Leaves) {
+        if matches!(m.kind, Debris::Buttress | Debris::Flare | Debris::Moss | Debris::Leaves | Debris::Needles)
+        {
             continue;
         }
         if i * 2 < count {

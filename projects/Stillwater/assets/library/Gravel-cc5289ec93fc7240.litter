@@ -1,0 +1,24 @@
+{
+  "pebble": {
+    "thickness": 0.401,
+    "rounding": 0.181,
+    "iron": 0.196
+  },
+  "kind": "Gravel",
+  "variants": 6,
+  "seed": 72345,
+  "pieces": 15,
+  "radius": 0.144,
+  "length": [
+    0.006,
+    0.038
+  ],
+  "width": 0.931,
+  "curl": 1.0,
+  "alignment": 0.28,
+  "tint": [
+    1.0,
+    1.0,
+    1.0
+  ]
+}

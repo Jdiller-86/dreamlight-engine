@@ -187,7 +187,7 @@ impl Uniform {
         let up = if to_sun.y.abs() > 0.98 { Vec3::Z } else { Vec3::Y };
         let basis = view::look_to_mat4(Vec3::ZERO, -to_sun, up);
         let vp = camera.view_projection(w / h);
-        let max = env.shadow_distance.max(5.);
+        let max = env.shadow_distance.max(if options.preview_lods.is_some() { 0.01 } else { 5. });
         let splits = [max * 0.105, max * 0.35, max];
         let pixels = options.quality.shadow_size() as f32;
         let mut next = 0;

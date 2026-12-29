@@ -456,6 +456,19 @@ Select an object in the hierarchy and choose **Mesh → Inspect**, or open the *
 
 Try `.\dreamlight-cli.exe snapshot --panel model --select 173 -o hazel.png` to capture the comparison for the Canopy hazel.
 
+## Shape loose material
+
+Select **Shale flakes** in the Canopy hierarchy. In **Ground cover** choose **Live preview**. Studio opens the Model workspace on a separate work surface. The scale bar measures distances at the center of the specimen. Scroll to zoom in.
+
+![A 35 mm pebble in Studio with six generated variations and the rounding control in use](pebbles.png)
+
+1. Choose **Patch** to see a whole deposit, or **One piece** for a single example at the upper end of the length range. Pick any of the numbered thumbnails. A variant changes the arrangement and shapes while preserving the recipe. The full scene uses the entire set.
+2. For **Gravel**, lower **Thickness** to split the rock into flatter pieces. **Rounding** changes how much of the rim is cut away and how smoothly the facets shade. **Iron stain** shifts the stone toward rusty browns. The **Runoff stones** layer has rounder pieces than the exposed shale.
+3. Select **Needle drifts**. **Pairs** sets the chance of two needles sharing a base, **Twist** rolls each blade along its length, and **Dryness** shifts green tips toward copper. **Curl** bends the centerline. Compare the close and distant silhouettes with the detail controls.
+4. Switch between **Saved** and **Draft** to see what changed. **Reset** restores the last generated recipe. **Generate** writes a reusable `.litter` asset and applies it to this object. **Update all** also redirects the other unlocked uses of that recipe in the current scene. Undo restores the earlier links. Save the scene to keep the change.
+
+Thumbnails draw one at a time after you release the control. They show the unpainted geometry. The large view includes the object's material settings. Returning to the scene restores terrain contact, plant motion and surface deposits.
+
 ## Prepare a cutout mesh
 
 To make a silhouette without painting a mask, start with a detailed mesh whose UVs cover the shape of the object. A card that is already rectangular will produce a rectangle. The command works offline on glTF or GLB files and needs no graphics device.

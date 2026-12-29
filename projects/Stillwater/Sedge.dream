@@ -11090,7 +11090,7 @@
         "lod_bias": 1.6200000047683716,
         "material": "",
         "part": -1,
-        "source": "gravel",
+        "source": "assets/library/Gravel-cc5289ec93fc7240.litter",
         "surface": {
           "cutoff": -1.0,
           "emission": [
@@ -11184,6 +11184,7 @@
       "id": 632,
       "mesh": {
         "cast_shadows": false,
+        "full_detail": 1.649999976158142,
         "lod_bias": 1.6200000047683716,
         "material": "",
         "part": -1,
@@ -11234,7 +11235,7 @@
         "influence": 1.0,
         "inner": 0.0,
         "invert": false,
-        "offset": 0.0020000000949949026,
+        "offset": 0.00044999999227002263,
         "radius": 17.0,
         "scale": [
           0.5199999809265137,
@@ -11280,6 +11281,7 @@
       "id": 633,
       "mesh": {
         "cast_shadows": false,
+        "full_detail": 1.649999976158142,
         "lod_bias": 1.6200000047683716,
         "material": "",
         "part": -1,
@@ -11330,7 +11332,7 @@
         "influence": 1.0,
         "inner": 0.0,
         "invert": false,
-        "offset": 0.0024999999441206455,
+        "offset": 0.0007999999797903001,
         "radius": 17.0,
         "scale": [
           0.5099999904632568,
@@ -12193,6 +12195,7 @@
       "id": 643,
       "mesh": {
         "cast_shadows": false,
+        "full_detail": 1.649999976158142,
         "lod_bias": 1.6200000047683716,
         "material": "",
         "part": -1,
@@ -12249,7 +12252,7 @@
         "influence": 1.0,
         "inner": 0.0,
         "invert": false,
-        "offset": 0.0017000000225380063,
+        "offset": 0.0003800000122282654,
         "radius": 17.0,
         "scale": [
           0.7599999904632568,
@@ -12298,7 +12301,7 @@
         "lod_bias": 1.6200000047683716,
         "material": "",
         "part": -1,
-        "source": "gravel",
+        "source": "assets/library/Gravel-af016d664381419a.litter",
         "surface": {
           "cutoff": -1.0,
           "emission": [
@@ -16178,7 +16181,7 @@
     "bias": 0.14000000059604645,
     "bounce": 1.7599999904632568,
     "enabled": true,
-    "file": "assets/lighting/119e6b6ba372fcc7d89e.dlgi",
+    "file": "assets/lighting/d7beb586b8326b61b95e.dlgi",
     "grid": {
       "clamp": 5.800000190734863,
       "counts": [

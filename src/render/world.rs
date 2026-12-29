@@ -357,6 +357,12 @@ impl Resources {
     pub fn model(&self, key: &str) -> Option<&Model> {
         self.models.get(key).map(|m| &m.model)
     }
+    pub(crate) fn mesh_model<'a>(&'a self, mesh: &'a Mesh) -> Option<&'a Model> {
+        match &mesh.fragment {
+            Some(f) => Some(&f.0.model),
+            None => self.model(&mesh.source),
+        }
+    }
     pub fn placements(&self, id: Id) -> Option<&[Placement]> {
         self.placements.get(&id).map(|p| p.points.as_slice())
     }
@@ -1586,8 +1592,14 @@ impl DrawList {
                 level = lod;
             }
         }
+        // The inspection stand is scaled to a single subject. A five
+        // millimetre chip there can fill the screen and must cast the
+        // same silhouette as the explicitly selected detail level.
+        let inspecting = self.preview_lods.is_some();
         let mut mask = passes.any
-            & if cast && size >= 0.0025 {
+            & if cast && inspecting {
+                self.active_passes
+            } else if cast && size >= 0.0025 {
                 let cascades = if size < 0.1024 {
                     3
                 } else if size < 0.95 {
@@ -1606,7 +1618,7 @@ impl DrawList {
             if passes.full & bit == 0 && !self.frusta[i].contains(center, half) {
                 continue;
             }
-            let lod = if i == 0 {
+            let lod = if i == 0 || inspecting {
                 level
             } else if i == 1 {
                 level.max(usize::from(d > size * 36.))

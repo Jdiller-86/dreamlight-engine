@@ -1700,8 +1700,8 @@ fn main() -> Result<()> {
     for (id, habitat, name, key, density, scale, offset, distance, tint, cast) in [
         (630, 1, "Trail gravel", "gravel", 13.21, [0.48, 1.50], -0.0014, 12., [0.99, 0.95, 0.91], true),
         (631, 8, "Shale flakes", "gravel", 23.02, [0.4, 1.14], -0.0006, 9., [0.878, 0.838, 0.793], true),
-        (632, 2, "Fallen needles", "pine_needles", 22.6, [0.52, 1.34], 0.002, 11., [0.87, 0.88, 0.79], false),
-        (633, 20, "Needle drifts", "pine_needles", 68.2, [0.51, 1.28], 0.0025, 10., [0.81, 0.79, 0.59], false),
+        (632, 2, "Fallen needles", "pine_needles", 22.6, [0.52, 1.34], 0.00045, 11., [0.87, 0.88, 0.79], false),
+        (633, 20, "Needle drifts", "pine_needles", 68.2, [0.51, 1.28], 0.0008, 10., [0.81, 0.79, 0.59], false),
         (634, 18, "Broken tips", "twigs", 1.93, [0.47, 1.1], 0.001, 15., [1.; 3], true),
         (635, 2, "Dry twigs", "twigs", 1.64, [0.5, 1.45], 0.001, 15., [1.; 3], true),
         (636, 9, "Dry leaves", "fallen_leaves", 2.02, [0.4, 1.19], 0.0014, 12., [0.76, 0.82, 0.69], true),
@@ -1716,6 +1716,17 @@ fn main() -> Result<()> {
         e.parent = 4;
         let m = e.mesh.as_mut().unwrap();
         m.lod_bias = 1.62;
+        if recipe.kind == Debris::Needles {
+            m.full_detail = 1.65;
+        }
+        if id == 631 {
+            let shale = Litter {
+                pebble: Pebble { thickness: 0.401, rounding: 0.181, iron: 0.196 },
+                width: 0.931,
+                ..recipe.clone()
+            };
+            m.source = dreamlight::project::save_litter(path.parent().unwrap(), &shale)?;
+        }
         m.cast_shadows = cast;
         m.surface.tint = tint.into();
         e.scatter = Some(Scatter {
@@ -1739,11 +1750,18 @@ fn main() -> Result<()> {
     }
     for (id, prototype, mask, name, density, scale, offset, spread) in [
         (642, 640, 13, "Trail buttresses", 1.086, [0.80, 1.28], -0.012, 9.6),
-        (643, 632, 19, "Washed litter", 21., [0.76, 1.41], 0.0017, 18.),
+        (643, 632, 19, "Washed litter", 21., [0.76, 1.41], 0.00038, 18.),
         (644, 631, 18, "Runoff stones", 11.47, [0.58, 1.64], -0.0017, 16.),
     ] {
         let mut e = scene.get(prototype).unwrap().clone();
         e.id = id;
+        if id == 644 {
+            let river = Litter {
+                pebble: Pebble { thickness: 0.692, rounding: 0.974, iron: 0.38 },
+                ..Litter::preset(Debris::Gravel)
+            };
+            e.mesh.as_mut().unwrap().source = dreamlight::project::save_litter(path.parent().unwrap(), &river)?;
+        }
         e.name = name.into();
         let s = e.scatter.as_mut().unwrap();
         s.biome = mask;

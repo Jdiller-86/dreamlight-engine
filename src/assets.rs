@@ -135,6 +135,40 @@ impl Model {
         b
     }
 }
+fn cover_material(kind: Debris) -> Material {
+    Material {
+        rough: 0.81,
+        // A flare shares its host's fluted bark shading. Its
+        // vertex colors encode occlusion, with a fallback for
+        // recipes used in a project without scanned materials.
+        base: if kind == Debris::Flare { Vec4::new(0.174, 0.085, 0.041, 1.) } else { Vec4::ONE },
+        bark: (kind == Debris::Flare).then_some(0.74),
+        debris: (kind != Debris::Flare).then_some(kind),
+        transmission: match kind {
+            Debris::Leaves => 0.18,
+            Debris::Moss => 0.21,
+            _ => 0.,
+        },
+        ..Default::default()
+    }
+}
+
+/// Build exactly one sample for a live recipe preview. It uses the same
+/// geometry and surface as a saved asset and has no dependency on a path.
+pub(crate) fn cover_sample(recipe: &Litter, variant: u32) -> Model {
+    Model {
+        rest: vec![Mat4::IDENTITY],
+        parts: vec![Part {
+            geometry: Arc::new(geometry::ground_cover(recipe, variant)),
+            material: cover_material(recipe.kind),
+            mesh: 0,
+            node: 0,
+            skin: None,
+        }],
+        ..Default::default()
+    }
+}
+
 fn builtin(root: &Path, key: &str) -> Result<Model> {
     let mut model = Model { rest: vec![Mat4::IDENTITY], ..Default::default() };
     model.rig.names.push(key.to_owned());
@@ -218,29 +252,7 @@ fn builtin(root: &Path, key: &str) -> Result<Model> {
     } else if Litter::from_key(key).is_some() || crate::project::ext(key) == "litter" {
         let recipe = Litter::load(root, key)?;
         for i in 0..recipe.variants {
-            add(
-                geometry::ground_cover(&recipe, i),
-                Material {
-                    rough: 0.81,
-                    // A flare shares its host's fluted bark shading. Its
-                    // vertex colors encode occlusion, with a fallback for
-                    // recipes used in a project without scanned materials.
-                    base: if recipe.kind == Debris::Flare {
-                        Vec4::new(0.174, 0.085, 0.041, 1.)
-                    } else {
-                        Vec4::ONE
-                    },
-                    bark: (recipe.kind == Debris::Flare).then_some(0.74),
-                    debris: (recipe.kind != Debris::Flare).then_some(recipe.kind),
-                    transmission: match recipe.kind {
-                        Debris::Leaves => 0.18,
-                        Debris::Moss => 0.21,
-                        _ => 0.,
-                    },
-                    ..Default::default()
-                },
-                i as usize,
-            );
+            add(geometry::ground_cover(&recipe, i), cover_material(recipe.kind), i as usize);
         }
         model.variants = true;
     } else if key == "grass" {

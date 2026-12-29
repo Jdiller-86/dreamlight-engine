@@ -12,6 +12,14 @@ A scatter population can use a fixed number of candidates or a density on jitter
 
 A single detail scan can cover two scales. At close range a rotated, finer sample contributes slopes, local contrast and roughness. The screen footprint limits that contribution before individual grains disappear. Both frequencies use the material coverage sliders and fade under a compressed boot print. Damp soil darkens according to the surface roughness. Only hollows with enough moisture develop a smooth film. The [wet material study by Jensen et al.](https://graphics.ucsd.edu/~henrik/papers/egwr99/) describes absorption and free surface water. The real-time response here is an approximation. Standing water comes from the separate rainfall calculation.
 
+## Chips and needles
+
+The [gravel generator](../src/geometry/litter/pebble.rs) intersects fracture planes in a normalized volume, clips a second bevel around larger stones and orders the surviving corners on each face. Sharp caps split the shading normals at their edges. The material evaluates mineral bands and fine grains in three dimensions. A surface gradient turns their height into normal detail, including along the steep cut walls.
+
+[Needle litter](../src/geometry/litter/needle.rs) has a bent spine, rolled cross section and tapered tip. Two needles can share one base. The lowest edge of each group defines its initial contact before displacement and soil pressure. Coarser levels reconnect existing vertices. The most distant mesh retains the primary blade of each pair. Neither family creates independent rigid bodies.
+
+[Studio samples](../src/editor/gallery/litter.rs) use the same generators as placed models. A single temporary mesh supplies every detail level. The renderer reuses temporary mesh slots on later edits. The preview scales the shadow range with the subject and retains the chosen level of detail in its shadow.
+
 ## Leaf silhouettes at different distances
 
 The [hazel cooker](../tools/broadleaf.py) follows each connected island of the [CC0 source model](https://polyhaven.com/a/tree_small_02). Single leaves become small quads. Sprays with several leaves use bent grids. Weighted local planes initialize the corners, then a least-squares fit minimizes error at the original vertices using the same triangle interpolation as the GPU. The 112,142-triangle leaf mesh fits 1,612,442 source vertices with 2.68 mm RMS error at unit scale. That figure measures positions in UV space mapped back to the model. It excludes the tiny woody junctions and gives no estimate of image or lighting error.

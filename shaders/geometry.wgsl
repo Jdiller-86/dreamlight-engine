@@ -850,6 +850,20 @@ fn terrain(v:Raster,o:Object,form:vec3f,load:f32,bed_height:ptr<function,f32>)->
 }
 // Organic fibers, stone mineral grain and leaf veins are evaluated only
 // on generated litter. World-space speckling prevents identical repeats.
+// Differentiate the local relief against the visible surface. Projecting
+// that gradient into the actual tangent frame avoids a seam at the cut rim.
+fn relief_slope(v:Raster,h:f32)->vec2f{
+    let dx=dpdx(v.world);
+    let dy=dpdy(v.world);
+    let n=safe_unit(v.normal);
+    let t=safe_unit(v.tangent.xyz-n*dot(v.tangent.xyz,n));
+    let b=cross(n,t)*v.tangent.w;
+    let along=cross(dy,n);
+    let across=cross(n,dx);
+    let area=dot(dx,along);
+    let grad=(along*dpdx(h)+across*dpdy(h))*(-sign(area)/max(abs(area),1.e-13));
+    return clamp(vec2f(dot(t,grad),dot(b,grad)),vec2f(-1.),vec2f(1.));
+}
 fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
     var m=s;
     let size=max(length(dpdx(v.world)),length(dpdy(v.world)));
@@ -863,12 +877,59 @@ fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
     var reflectance=s.base.rgb;
     var normal=vec2f(grain,chips);
     if layer==3u {
-        let crystal=smoothstep(0.21,0.49,pores*0.58+chips+grain*0.39);
-        let soil=vec3f(0.082,0.042,0.019);
-        reflectance=mix(reflectance,soil,0.34-0.2*pores);
-        reflectance=reflectance*(0.86+chips*0.65+grain*0.76+pores*0.68)+vec3f(0.027,0.019,0.012)*crystal;
-        cavity=mix(0.24,1.,smoothstep(-0.002,0.007,v.local.y));
-        m.arm.g*=0.92-0.19*crystal;
+        // Sample through the mineral volume on the cap and side walls.
+        // Several scales of inclusions share a tilted bedding plane.
+        let p3=mat3x3f(0.,0.8,0.6,-0.8,0.36,-0.48,-0.6,-0.48,0.64)*v.local;
+        let dx=max(length(dpdx(p3)),length(dpdy(p3)));
+        let clear=1.-smoothstep(0.0005,0.0024,dx);
+        let fine=1.-smoothstep(0.00009,0.00062,dx);
+        let dust=1.-smoothstep(0.000035,0.00017,dx);
+        let mass=volume_noise(p3*119.)-0.5;
+        let flakes=(volume_noise(v.local*612.+0.41*mass)-0.5)*clear;
+        let bond=(volume_noise(p3*1663.+0.62*flakes)-0.5)*fine;
+        let grain3=(volume_noise(v.local*4317.)-0.5)*fine;
+        let grit=(volume_noise(p3*10220.)-0.5)*dust;
+        let stratum=v.uv.y+0.17*mass+0.042*flakes+0.016*bond;
+        let seam=abs(fract(stratum*3.75)-0.5);
+        let vein=(1.-smoothstep(0.027,0.116,seam))*clear;
+        let cleft=smoothstep(0.173,0.42,0.84*flakes+bond*0.53+0.41*mass)*clear;
+        let mica=smoothstep(0.31,0.60,bond+0.94*grain3+0.39*grit+0.4*flakes)*fine;
+        let pits=smoothstep(0.231,0.475,grain3+0.76*grit-0.48*bond-0.47*mass);
+        let rise=smoothstep(-0.0042,0.0027,v.local.y+0.003*(flakes+0.42*bond));
+        let film=(1.-rise)*(0.66-0.51*mass);
+        reflectance=mix(reflectance,vec3f(0.081,0.036,0.017),film);
+        reflectance=mix(reflectance,vec3f(0.255,0.224,0.168),(0.32*vein+mica*0.63)*rise);
+        let variation=0.94+0.63*mass+0.59*flakes+0.63*bond+1.19*grain3+0.86*grit-0.33*cleft;
+        reflectance*=max(0.126,variation-0.46*pits);
+        // Relief amplitudes in metres. Cavity occlusion and roughness
+        // follow the same fractures and embedded grains as the height.
+        let height=0.000131*(0.73*flakes-0.619*cleft+0.56*bond+0.43*vein
+                               +0.327*grain3-0.225*pits+0.131*grit+0.214*mica);
+        normal=relief_slope(v,height)*1.46;
+        cavity=mix(0.43,1.,rise)*(1.-0.42*pits);
+        m.arm.g*=clamp(0.885+0.19*film+0.17*cleft-0.194*vein-0.46*mica+0.23*grain3,0.35,1.13);
+    }else if layer==1u {
+        // A sunken channel bordered by two waxy ribs, with a papery
+        // sheath where paired needles separate. Fade before the width
+        // of the groove falls below one pixel.
+        let across=v.uv.x*2.-1.;
+        let y=v.uv.y;
+        let px=max(0.001,fwidth(across));
+        let close=1.-smoothstep(0.28,1.34,px);
+        let channel=(1.-smoothstep(0.027,0.151+0.12*px,abs(across)))*close;
+        let ridge=(1.-smoothstep(0.091,0.452,abs(abs(across)-0.393)))*close;
+        let lines=soil_gradient(v.uv*vec2f(7.4,17.1)+pores*0.18);
+        let fiber=lines.x*(1.-smoothstep(0.076,0.49,px));
+        let end=smoothstep(0.78,0.976,y);
+        let sleeve=(1.-smoothstep(0.011,0.125+0.025*chips,y))*far;
+        let rust=smoothstep(0.13,0.48,chips*0.61+pores+grain*0.49);
+        let mottling=max(0.123,1.+0.49*grain+0.6*fiber+0.51*chips-0.39*rust);
+        reflectance=mix(reflectance,vec3f(0.292,0.159,0.059),0.42*sleeve);
+        reflectance*=mottling*(0.931+0.24*ridge-0.4*channel+0.22*end);
+        reflectance*=mix(vec3f(1.),vec3f(0.78,0.594,0.399),rust);
+        normal=vec2f(0.57*grain+0.29*lines.y*close-0.27*channel*sign(across),0.37*grain+0.41*chips);
+        m.arm.g*=0.88+0.15*rust-0.154*ridge;
+        cavity=mix(0.56,1.,smoothstep(-0.00021,0.0021,v.local.y))*(1.-0.32*channel);
     }else if layer==4u {
         let uv=v.uv;
         // The central rib tapers toward the tip. Secondary veins follow
@@ -959,7 +1020,7 @@ fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
             m.arm.g=mix(m.arm.g,0.87,max(moss,packed_soil));
         }
     }else{
-        let striation=select(vein,chips,layer==1u||layer==5u);
+        let striation=select(vein,chips,layer==5u);
         let wood=1.+grain*0.81+chips*0.47+striation*0.84+pores*0.48;
         let wear=smoothstep(0.06,0.48,pores+chips*0.35);
         reflectance=mix(reflectance,vec3f(0.099,0.062,0.032),wear*0.35)*max(0.07,wood);
