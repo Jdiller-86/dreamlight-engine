@@ -197,6 +197,7 @@ pub const BUILTINS: &[&str] = &[
     "pine_cones",
     "surface_roots",
     "root_fan",
+    "root_flare",
     "moss",
     "shelf_fungus",
 ];

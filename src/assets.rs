@@ -221,7 +221,16 @@ fn builtin(root: &Path, key: &str) -> Result<Model> {
                 geometry::ground_cover(&recipe, i),
                 Material {
                     rough: 0.81,
-                    debris: Some(recipe.kind),
+                    // A flare shares its host's fluted bark shading. Its
+                    // vertex colors encode occlusion, with a fallback for
+                    // recipes used in a project without scanned materials.
+                    base: if recipe.kind == Debris::Flare {
+                        Vec4::new(0.174, 0.085, 0.041, 1.)
+                    } else {
+                        Vec4::ONE
+                    },
+                    bark: (recipe.kind == Debris::Flare).then_some(0.74),
+                    debris: (recipe.kind != Debris::Flare).then_some(recipe.kind),
                     transmission: match recipe.kind {
                         Debris::Leaves => 0.18,
                         Debris::Moss => 0.21,

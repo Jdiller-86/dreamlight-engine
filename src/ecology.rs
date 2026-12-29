@@ -81,7 +81,8 @@ pub fn validate(t: &Terrain) -> Result<()> {
             b.name
         );
         ensure!(
-            b.band.x >= 0.
+            (0.0..=1000.).contains(&b.footprint.tolerance)
+                && b.band.x >= 0.
                 && b.band.y >= b.band.x
                 && b.feather >= 0.
                 && b.wavelength > 0.
@@ -98,11 +99,12 @@ pub fn validate(t: &Terrain) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Stamp {
     pub source: Id,
     pub center: Vec2,
     pub scale: f32,
+    pub mesh: Option<crate::terrain::footprint::Source>,
 }
 /// Only explicitly referenced actors are dependencies. A moving unrelated
 /// vehicle must never recook the forest.
@@ -112,6 +114,12 @@ pub fn anchors(t: &Terrain, scene: &Scene, poses: &HashMap<Id, Pose>) -> Vec<Sta
         if stamps.iter().any(|s: &Stamp| s.source == b.anchor) {
             continue;
         }
+        let capture = t.biomes.iter().any(|other| {
+            other.enabled
+                && other.domain == Domain::Anchors
+                && other.anchor == b.anchor
+                && other.footprint.shape != AnchorShape::Pivot
+        });
         let ids = scene.descendants(b.anchor);
         for e in &scene.entities {
             if !ids.contains(&e.id)
@@ -123,6 +131,17 @@ pub fn anchors(t: &Terrain, scene: &Scene, poses: &HashMap<Id, Pose>) -> Vec<Sta
             let Some(p) = poses.get(&e.id).filter(|p| p.active) else { continue };
             stamps.push(Stamp {
                 source: b.anchor,
+                mesh: if capture && e.scatter.is_none() && e.animation.is_none() {
+                    e.mesh.as_ref().filter(|m| m.fragment.is_none()).map(|m| {
+                        crate::terrain::footprint::Source {
+                            key: m.source.clone(),
+                            part: m.part,
+                            model: p.model,
+                        }
+                    })
+                } else {
+                    None
+                },
                 center: p.position().xz(),
                 scale: ((p.model.x_axis.length() + p.model.z_axis.length()) * 0.5).max(0.001),
             });
@@ -208,6 +227,15 @@ impl Field {
     fn proximity(&self, b: &Biome) -> Vec<f32> {
         if !matches!(b.domain, Domain::Corridor | Domain::Anchors) {
             return vec![];
+        }
+        if b.domain == Domain::Anchors && b.footprint.shape != AnchorShape::Pivot {
+            if let Some(cache) = &self.projection
+                && self.checkpoint.as_ref().is_some_and(|c| c.count == self.masks.len())
+                && cache.matches(self, b)
+            {
+                return cache.distances.clone();
+            }
+            return self.footprint(b, b.band.y + b.feather + b.warp.abs());
         }
         let mut distances = vec![f32::INFINITY; self.cells.len()];
         let mut segment = |from: Vec2, to: Vec2, scale: f32| {
@@ -357,9 +385,60 @@ impl Field {
         }
         Mask { id: b.id, mean: (total / data.len() as f64) as f32, data, water: None, transport: None }
     }
-    pub(super) fn compose(&mut self) {
-        self.water = None;
-        for b in &self.spec.biomes {
+    /// Reuse the finished mask and its incoming paint. No later layer
+    /// can sample the changed weights, and scatter only reads tint,
+    /// heights, exclusions and masks. Water is unchanged by a repaint.
+    pub(super) fn repaint_last(&mut self, t: &Terrain) -> bool {
+        let Some((b, prior)) = t.biomes.split_last() else { return false };
+        let Some((old, previous)) = self.spec.biomes.split_last() else { return false };
+        if !b.enabled || t.strokes != self.spec.strokes || prior != previous {
+            return false;
+        }
+        let mut test = old.clone();
+        test.material = b.material;
+        test.wetness = b.wetness;
+        test.coverage = b.coverage;
+        if test != *b {
+            return false;
+        }
+        let base = if prior.is_empty() {
+            &self.bare
+        } else if let Some(c) = self.checkpoint.as_ref().filter(|c| c.count == prior.len()) {
+            &c.cells
+        } else {
+            return false;
+        };
+        let mask = self.masks.last().unwrap();
+        self.cells.par_iter_mut().zip(base).zip(&mask.data).for_each(|((c, start), &k)| {
+            if k > 0. {
+                c.weights = start.weights;
+                c.wetness = start.wetness;
+                b.paint_surface(c, k);
+            }
+        });
+        self.spec = t.clone();
+        true
+    }
+    pub(super) fn compose(&mut self, capture: Option<usize>) {
+        let start = self.masks.len();
+        for (i, b) in self.spec.biomes.iter().enumerate().skip(start) {
+            if capture == Some(i) && i > 0 && self.checkpoint.as_ref().is_none_or(|c| c.count != i) {
+                self.checkpoint = Some(std::sync::Arc::new(crate::terrain::Checkpoint {
+                    cells: self.cells.clone(),
+                    count: i,
+                    water: self.water.clone(),
+                }));
+            }
+            if capture == Some(i)
+                && i > 0
+                && b.enabled
+                && b.domain == Domain::Anchors
+                && b.footprint.shape != AnchorShape::Pivot
+                && self.projection.as_ref().is_none_or(|c| !c.matches(self, b))
+            {
+                self.projection =
+                    Some(std::sync::Arc::new(crate::terrain::footprint::Projection::new(self, b)));
+            }
             let mut mask = self.rasterize(b);
             if b.enabled {
                 // The inputs include material resistance before this operation's
@@ -382,13 +461,8 @@ impl Field {
                     if k == 0. {
                         return;
                     }
-                    if let Some(m) = b.material {
-                        let mut target = Vec4::ZERO;
-                        target[m.min(3) as usize] = 1.;
-                        c.weights = c.weights.lerp(target, (k * b.coverage).clamp(0., 1.));
-                    }
+                    b.paint_surface(c, k);
                     c.tint = c.tint.lerp(b.tint * c.tint, k);
-                    c.wetness = (c.wetness + k * b.wetness).clamp(0., 1.);
                     c.excluded += (1. - c.excluded) * (b.clear * k).clamp(0., 1.);
                     let delta = match b.relief {
                         Relief::Pool => 0.,
@@ -427,5 +501,16 @@ impl Field {
             }
             self.masks.push(mask);
         }
+    }
+}
+
+impl Biome {
+    fn paint_surface(&self, c: &mut crate::terrain::Sample, k: f32) {
+        if let Some(m) = self.material {
+            let mut target = Vec4::ZERO;
+            target[m.min(3) as usize] = 1.;
+            c.weights = c.weights.lerp(target, (k * self.coverage).clamp(0., 1.));
+        }
+        c.wetness = (c.wetness + k * self.wetness).clamp(0., 1.);
     }
 }

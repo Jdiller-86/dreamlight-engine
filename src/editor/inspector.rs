@@ -422,7 +422,18 @@ fn scatter(ui: &mut Ui, s: &mut Scatter, mesh: bool) {
     if s.bearing.direction != Heading::Random {
         slider(ui, "Turn (°)", &mut s.bearing.yaw, -180.0..=180.);
         slider(ui, "Spread (°)", &mut s.bearing.spread, 0.0..=180.);
-        if s.on_mesh.is_none() && matches!(s.bearing.direction, Heading::Downhill | Heading::Contour) {
+        match s.bearing.direction {
+            Heading::Anchor => {
+                quiet(ui, "Point +X away from the closest object in the footprint layer.");
+            }
+            Heading::MaskEdge => {
+                quiet(ui, "Point +X towards lower mask coverage. Flat areas follow the closest footprint.");
+            }
+            _ => {}
+        }
+        if s.bearing.direction == Heading::MaskEdge
+            || (s.on_mesh.is_none() && matches!(s.bearing.direction, Heading::Downhill | Heading::Contour))
+        {
             value(ui, "Sample (m)", &mut s.bearing.span, 0.001..=1000., 0.01);
         }
     }

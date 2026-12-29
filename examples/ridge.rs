@@ -1910,6 +1910,7 @@ fn main() -> Result<()> {
         },
     ]);
     surface_deposits(&mut scene);
+    root_collars(&mut scene);
     // Low vegetation responds to a passing person, independent of wind.
     for e in &mut scene.entities {
         let Some(mesh) = &mut e.mesh else { continue };
@@ -1925,9 +1926,10 @@ fn main() -> Result<()> {
             _ => 0.,
         };
     }
-    let walk_take = footpath(&scene, path.parent().unwrap(), &finished)?;
+    let walk_take = footpath(&scene, path.parent().unwrap())?;
     scene.sequences.push(walk_take);
     after_rain(&mut scene);
+    under_the_giants(&mut scene);
     // Rebuilding the authored scene can reuse a matching static lighting cache.
     if let Ok(old) = Scene::load(&path)
         && let Ok(bake) =
@@ -1943,13 +1945,14 @@ fn main() -> Result<()> {
 
 // A reproducible controller take. All contacts, positions and sounds here
 // come from actual gameplay. No stamp coordinates are set by the recipe.
-fn footpath(scene: &Scene, root: &std::path::Path, land: &Field) -> Result<Sequence> {
+fn footpath(scene: &Scene, root: &std::path::Path) -> Result<Sequence> {
     use dreamlight::{
         physics::STEP,
         runtime::{Game, Input},
     };
     let mut game = Game::start(scene, root, None)?;
     let p = Vec2::new(-0.46, -3.86);
+    let land = game.field.as_ref().unwrap();
     game.camera.position = Vec3::new(p.x, land.height(p) + scene.player.eye_height + 0.015, p.y);
     game.camera.yaw = -10.;
     game.camera.pitch = -16.;
@@ -2016,6 +2019,84 @@ fn after_rain(scene: &mut Scene) {
     }
     scene.sequences.push(Sequence {
         name: "After rain".into(),
+        duration: 8.,
+        tracks: vec![pass],
+        ..Default::default()
+    });
+}
+
+// Shape the soil around the actual intersection of the giants and the
+// existing hillside. Project only hand-placed hosts to break feedback.
+fn root_collars(scene: &mut Scene) {
+    scene.terrain.as_mut().unwrap().biomes.push(Biome {
+        id: 25,
+        name: "Root collar".into(),
+        domain: Domain::Anchors,
+        anchor: 1,
+        footprint: Footprint { shape: AnchorShape::Contact, tolerance: 0.134 },
+        seed: 7821,
+        band: Vec2::new(0., 0.027),
+        feather: 0.169,
+        tint: Vec3::new(0.46, 0.377, 0.328),
+        material: Some(1),
+        coverage: 0.62,
+        wetness: 0.12,
+        height: 0.068,
+        clear: 0.31,
+        noise: 0.27,
+        threshold: 0.31,
+        warp: 0.025,
+        wavelength: 0.91,
+        ..Default::default()
+    });
+    let mut e = scene.get(642).unwrap().clone();
+    e.id = 860;
+    e.name = "Radial roots".into();
+    let m = e.mesh.as_mut().unwrap();
+    m.source = "root_flare".into();
+    m.surface.maps = layer("chinese_cedar_bark");
+    m.surface.tint = Vec3::new(0.656, 0.638, 0.453);
+    m.surface.ground_blend = 0.054;
+    m.surface.uv_scale = Vec2::new(1.14, 1.376);
+    m.surface.normal = 1.64;
+    let r = e.scatter.as_mut().unwrap();
+    r.biome = 25;
+    r.seed = 4671;
+    r.radius = 22.;
+    r.scale = Vec2::new(0.682, 1.089);
+    r.variants = 8;
+    r.align = 0.25;
+    r.contact = Contact::Drape;
+    r.bearing = Bearing { direction: Heading::Anchor, spread: 11., span: 0.36, ..Default::default() };
+    r.density = 12.;
+    r.offset = -0.01;
+    r.spacing = 0.33;
+    r.ground_tint = 0.11;
+    r.tint_variance = 0.17;
+    r.influence = 1.17;
+    scene.entities.push(e);
+}
+fn under_the_giants(scene: &mut Scene) {
+    let mut pass = Track::default();
+    for (time, x, y, z, yaw, pitch, fov, focus) in [
+        (0., 0.12, 4.55, -14.1, -13., -26., 56., 2.86),
+        (2., 0.58, 4.35, -14.22, -35., -22., 51., 2.45),
+        (4., 1.31, 4.34, -14.95, -60., -19., 44., 2.18),
+        (6., 1.87, 4.04, -15.64, -74., -14., 46., 2.29),
+        (8., 2.35, 4.21, -16.39, -78., -9., 52., 2.88),
+    ] {
+        let camera = Camera {
+            position: Vec3::new(x, y, z),
+            yaw,
+            pitch,
+            fov,
+            lens: Some(Lens { focus, aperture: 0.042 }),
+            ..Default::default()
+        };
+        pass.insert(Keyframe::camera(time, &camera));
+    }
+    scene.sequences.push(Sequence {
+        name: "At the roots".into(),
         duration: 8.,
         tracks: vec![pass],
         ..Default::default()

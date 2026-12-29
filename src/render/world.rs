@@ -419,6 +419,9 @@ impl Resources {
     ) -> Result<()> {
         let maps = t.layers.iter().map(|path| Maps::from_path(&self.root, path)).collect::<Result<Vec<_>>>()?;
         let material = self.substrate(gpu, maps, &t.detail.micro.material)?;
+        if self.patches.material != material {
+            self.stamps.clear();
+        }
         if let Some(current) = &mut self.field
             && current.anchors == anchors
             && self.patches.preview == preview
@@ -450,12 +453,28 @@ impl Resources {
                 && crate::canopy::paths(t).eq(crate::canopy::paths(&f.spec))
         });
         let changed = self.field.as_ref().is_none_or(|f| f.spec != *t || anchors != f.anchors);
+        let mut new = vec![];
+        for source in anchors.iter().filter_map(|a| a.mesh.as_ref()) {
+            if !self.models.contains_key(&source.key) && !new.contains(&source.key) {
+                new.push(source.key.clone());
+            }
+        }
+        if !new.is_empty() {
+            self.load_models(gpu, new)?;
+        }
+        let footprints = self.field.as_ref().map(|f| f.footprints.clone()).unwrap_or_default().resolve(
+            &self.root,
+            &anchors,
+            |key| self.model(key),
+        )?;
+        let mut replace_sites = changed;
         if !changed {
             // Only the mask display selection changed.
         } else if can_append
             && (!t.biomes.is_empty() || self.field.as_ref().is_some_and(|f| !f.masks.is_empty()))
         {
-            Arc::make_mut(self.field.as_mut().unwrap()).recompose(t, anchors);
+            crate::ecology::validate(t)?;
+            replace_sites = Arc::make_mut(self.field.as_mut().unwrap()).recompose(t, anchors, footprints);
         } else if can_append {
             let field = Arc::make_mut(self.field.as_mut().unwrap());
             dirty.fill(false);
@@ -469,14 +488,14 @@ impl Resources {
                 }
             }
         } else {
-            self.field = Some(Arc::new(Field::build(t, &self.root, anchors)?));
+            self.field = Some(Arc::new(Field::build_resolved(t, &self.root, anchors, footprints)?));
         }
         if self.patches.preview != preview {
             dirty.fill(true);
             self.patches.preview = preview;
         }
         let f = self.field.as_ref().unwrap();
-        if changed {
+        if replace_sites {
             let water = landscape::strips(f);
             self.patches.ponds =
                 (!water.is_empty()).then(|| gpu.buffer("Standing water", w::BufferUsages::VERTEX, &water));
@@ -505,6 +524,8 @@ impl Resources {
         self.patches.material = material;
         if changed {
             self.terrain_revision += 1;
+        }
+        if replace_sites {
             self.placements.clear();
             self.shadows_dirty = true;
         }
@@ -627,6 +648,7 @@ impl Resources {
                 self.sync_terrain(gpu, t, stamps, preview)?;
             }
         } else if self.field.take().is_some() {
+            self.stamps.clear();
             self.patches.ponds = None;
             self.placements.clear();
             self.shadows_dirty = true;
@@ -700,9 +722,28 @@ impl Resources {
     pub(super) fn surface_maps(&self, id: usize) -> &w::BindGroup {
         &self.groups[id]
     }
+    fn load_models(&mut self, gpu: &Gpu, new: Vec<String>) -> Result<()> {
+        let cooked: Vec<_> = new.par_iter().map(|key| assets::load(&self.root, key)).collect::<Result<_>>()?;
+        for (key, model) in new.into_iter().zip(cooked) {
+            let mut parts = vec![];
+            let mut shared = HashMap::new();
+            for sub in &model.parts {
+                let mat = self.material(gpu, vec![sub.material.maps.clone()], &model.embedded)?;
+                let geo = *shared.entry(Arc::as_ptr(&sub.geometry)).or_insert_with(|| {
+                    self.meshes.push(GpuMesh::upload(gpu, &sub.geometry));
+                    self.meshes.len() - 1
+                });
+                parts.push((geo, mat));
+            }
+            self.shadows_dirty = true;
+            self.models.insert(key, Loaded { model, parts });
+        }
+        Ok(())
+    }
     pub(super) fn sync_objects(&mut self, gpu: &Gpu, scene: &Scene, poses: &HashMap<Id, Pose>) -> Result<()> {
         let mut new = vec![];
         let mut fragments = std::collections::HashSet::new();
+        let mut stands = Vec::new();
         for e in &scene.entities {
             if let Some(d) = &e.decal
                 && !self.stamps.contains_key(&d.maps)
@@ -733,9 +774,7 @@ impl Resources {
                 if self.placements.get(&e.id).is_none_or(|p| p.settings != *s || p.transform != transform) {
                     self.shadows_dirty |= e.mesh.is_some();
                     self.residents.dirty |= e.mesh.is_some();
-                    let points = terrain::scatter(s, transform, self.field.as_deref());
-                    self.placements
-                        .insert(e.id, Placed { surface: None, settings: s.clone(), transform, points });
+                    stands.push((e.id, s, transform));
                 }
             }
             let Some(m) = &e.mesh else { continue };
@@ -761,20 +800,21 @@ impl Resources {
                 self.overrides.insert(key, id);
             }
         }
-        let cooked: Vec<_> = new.par_iter().map(|key| assets::load(&self.root, key)).collect::<Result<_>>()?;
-        for (key, model) in new.into_iter().zip(cooked) {
-            let mut parts = vec![];
-            let mut shared = HashMap::new();
-            for sub in &model.parts {
-                let mat = self.material(gpu, vec![sub.material.maps.clone()], &model.embedded)?;
-                let geo = *shared.entry(Arc::as_ptr(&sub.geometry)).or_insert_with(|| {
-                    self.meshes.push(GpuMesh::upload(gpu, &sub.geometry));
-                    self.meshes.len() - 1
-                });
-                parts.push((geo, mat));
-            }
-            self.shadows_dirty = true;
-            self.models.insert(key, Loaded { model, parts });
+        if !new.is_empty() {
+            self.load_models(gpu, new)?;
+        }
+        // Per-layer RNG and spacing are independent. Merge only after all
+        // stands finish so mesh attachments see the current parent sites.
+        if !stands.is_empty() {
+            let field = self.field.as_deref();
+            let updates: Vec<_> = stands
+                .into_par_iter()
+                .map(|(id, s, transform)| {
+                    let points = terrain::scatter(s, transform, field);
+                    (id, Placed { surface: None, settings: s.clone(), transform, points })
+                })
+                .collect();
+            self.placements.extend(updates);
         }
         if !self.debris.slots.is_empty() || !fragments.is_empty() {
             self.sync_fragments(gpu, fragments, scene)?;
@@ -792,6 +832,7 @@ impl Resources {
         }
         // Resolve mesh layers after all assets and ground populations. Entity order
         // in a file is unrelated to the scene hierarchy.
+        let mut attachments = Vec::new();
         for e in &scene.entities {
             let Some(rule) = e.scatter.as_ref().filter(|s| s.on_mesh.is_some()) else { continue };
             let Some(pose) = poses.get(&e.id) else { continue };
@@ -818,28 +859,38 @@ impl Resources {
             }) {
                 continue;
             }
-            let host = terrain::surface::Host {
-                model: &self.models[&mesh.source].model,
-                pose: matrix,
-                mesh,
-                stand: parent.scatter.as_ref().map(|s| (s, self.placements(e.parent).unwrap_or_default())),
-            };
-            let result = terrain::surface::scatter(rule, transform, self.field.as_deref(), host);
-            let surface = SurfaceSource {
-                parent: e.parent,
-                source: mesh.source.clone(),
-                part: mesh.part,
-                matrix,
-                stand: parent.scatter.clone(),
-                stats: SurfaceStats { area: result.area, tested: result.tested, capped: result.capped },
-            };
-            self.placements.insert(
-                e.id,
-                Placed { surface: Some(surface), settings: rule.clone(), transform, points: result.points },
-            );
-            self.residents.dirty = true;
-            self.shadows_dirty = true;
+            attachments.push((e, rule, transform, parent, mesh, matrix));
         }
+        if attachments.is_empty() {
+            return Ok(());
+        }
+        let updates: Vec<_> = attachments
+            .into_par_iter()
+            .map(|(e, rule, transform, parent, mesh, matrix)| {
+                let host = terrain::surface::Host {
+                    model: &self.models[&mesh.source].model,
+                    pose: matrix,
+                    mesh,
+                    stand: parent.scatter.as_ref().map(|s| (s, self.placements(e.parent).unwrap_or_default())),
+                };
+                let result = terrain::surface::scatter(rule, transform, self.field.as_deref(), host);
+                let surface = SurfaceSource {
+                    parent: e.parent,
+                    source: mesh.source.clone(),
+                    part: mesh.part,
+                    matrix,
+                    stand: parent.scatter.clone(),
+                    stats: SurfaceStats { area: result.area, tested: result.tested, capped: result.capped },
+                };
+                (
+                    e.id,
+                    Placed { surface: Some(surface), settings: rule.clone(), transform, points: result.points },
+                )
+            })
+            .collect();
+        self.placements.extend(updates);
+        self.residents.dirty = true;
+        self.shadows_dirty = true;
         Ok(())
     }
 

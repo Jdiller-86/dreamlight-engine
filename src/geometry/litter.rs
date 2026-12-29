@@ -276,11 +276,22 @@ fn grow_root(g: &mut Geometry, m: &Litter, r: &mut Rng, root: Root) {
             if i == 0 { start } else { last + direction(0.5 * (theta + heading_now)) * length / count as f32 };
         heading_now = theta;
         let reach = smooth(0.66, 1., t);
-        let marrow = radius * (1. - 0.96 * t).powf(0.79);
+        // Keep the high shoulder inside the tree, then taper the exposed
+        // length. Branches use the same taper as loose surface roots.
+        let flare = m.kind == Debris::Flare && order == 0;
+        let progress = if flare { ((t - 0.195) / 0.805).max(0.) } else { t };
+        let marrow = radius * (1. - 0.96 * progress).powf(0.79);
         let fissure = (t * 57. + seed2).sin();
         let width = marrow * (1. + 0.093 * twist + 0.12 * arc + 0.051 * fissure);
         let lift = radius * (0.29 * arc + 0.184 * twist + 0.061 * fissure) * m.curl;
-        pt.y = if order == 0 {
+        pt.y = if flare {
+            // The broad end starts inside its host, descends steeply at the
+            // collar, then travels just under the soil and splits into feeders.
+            // On a steep bank the first ring may miss the trunk. Bury
+            // the inlet and let the shoulder emerge in a continuous arc.
+            let bury = 3.3 * (1. - smooth(0., 0.135, t));
+            radius * (0.98 * (1. - smooth(0.135, 0.473, t)) - bury - 0.169 - reach) + lift
+        } else if order == 0 {
             -radius * (1.76 * (1. - smooth(0., 0.267, t)) + 0.146 + 0.95 * reach) + lift
         } else {
             let y = lift * 0.86 + radius * (-0.12 - 0.85 * reach);
@@ -349,11 +360,17 @@ fn grow_root(g: &mut Geometry, m: &Litter, r: &mut Rng, root: Root) {
 
 fn buttress(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, length: f32) {
     let root = Root {
-        start: p - direction(heading) * (0.49 * length),
+        start: p - direction(heading) * (if m.kind == Debris::Flare { 0.524 } else { 0.49 } * length),
         heading,
-        length,
-        radius: r.range(0.037, 0.059) * length * m.width,
-        color: color(r, Vec3::new(0.042, 0.018, 0.008), Vec3::new(0.115, 0.056, 0.022)),
+        length: if m.kind == Debris::Flare { length * 1.24 } else { length },
+        radius: if m.kind == Debris::Flare { r.range(0.055, 0.079) } else { r.range(0.037, 0.059) }
+            * length
+            * m.width,
+        color: if m.kind == Debris::Flare {
+            Vec3::splat(r.range(0.46, 0.77))
+        } else {
+            color(r, Vec3::new(0.042, 0.018, 0.008), Vec3::new(0.115, 0.056, 0.022))
+        },
         order: 0,
     };
     grow_root(g, m, r, root);
@@ -475,7 +492,7 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
         Debris::Gravel => stone,
         Debris::Leaves => leaf::blade,
         Debris::Cones => cone,
-        Debris::Buttress => buttress,
+        Debris::Buttress | Debris::Flare => buttress,
         Debris::Moss => moss,
         Debris::Brackets => bracket,
     };
@@ -488,7 +505,7 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
                 PI
             }
         }
-        Debris::Brackets => 0.,
+        Debris::Flare | Debris::Brackets => 0.,
         _ => r.range(0., TAU),
     };
     let count = ((m.pieces as f32 * r.range(0.64, 1.)).round() as u32).max(1);
@@ -501,7 +518,7 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
         let len = m.length.x + (m.length.y - m.length.x) * (1. - u).powf(1.75);
         let start = g.indices.len();
         create(&mut g, m, &mut r, point, angle, len);
-        if matches!(m.kind, Debris::Buttress | Debris::Moss | Debris::Leaves) {
+        if matches!(m.kind, Debris::Buttress | Debris::Flare | Debris::Moss | Debris::Leaves) {
             continue;
         }
         if i * 2 < count {

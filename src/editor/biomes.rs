@@ -245,6 +245,22 @@ impl Editor {
                             .map(|e| (e.id, e.name.clone()))
                             .collect();
                         choose(ui, "Entity", &mut b.anchor, &choices, "Select a group or object");
+                        combo(ui, "Footprint", &mut b.footprint.shape, AnchorShape::ALL);
+                        if b.footprint.shape == AnchorShape::Contact {
+                            value(ui, "Reach (m)", &mut b.footprint.tolerance, 0.0..=1000., 0.004);
+                        }
+                        quiet(
+                            ui,
+                            match b.footprint.shape {
+                                AnchorShape::Pivot => "Distance from each origin, scaled with the object.",
+                                AnchorShape::Outline => {
+                                    "Distance from the projected shape of each static mesh."
+                                }
+                                AnchorShape::Contact => {
+                                    "Only solid faces within reach above or below the ground count. Changes follow the object."
+                                }
+                            },
+                        );
                     }
                     if b.domain == Domain::Corridor {
                         ui.horizontal(|ui| {

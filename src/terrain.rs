@@ -3,6 +3,7 @@ pub mod calibration;
 mod drainage;
 pub(crate) mod drops;
 pub mod erosion;
+pub mod footprint;
 pub mod pressure;
 pub mod retention;
 pub mod surface;
@@ -125,7 +126,7 @@ fn generated_height(t: &Terrain, p: Vec2) -> f32 {
     h + t.base
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sample {
     pub height: f32,
     pub weights: Vec4,
@@ -142,6 +143,13 @@ impl Sample {
         preview.unwrap_or_else(|| -1. + (self.sediment * 20.).clamp(-0.998, 0.998))
     }
 }
+/// A single restart point before the active layer. Do not retain a copy
+/// per layer, especially on terrains that carry many erosion masks.
+pub(super) struct Checkpoint {
+    pub count: usize,
+    pub cells: Vec<Sample>,
+    pub water: Option<std::sync::Arc<retention::Water>>,
+}
 #[derive(Clone)]
 pub struct Field {
     pub spec: Terrain,
@@ -151,7 +159,10 @@ pub struct Field {
     pub masks: Vec<crate::ecology::Mask>,
     pub water: Option<std::sync::Arc<retention::Water>>,
     pub anchors: Vec<crate::ecology::Stamp>,
+    pub(crate) footprints: footprint::Library,
     pub(super) bare: Vec<Sample>,
+    pub(super) checkpoint: Option<std::sync::Arc<Checkpoint>>,
+    pub(super) projection: Option<std::sync::Arc<footprint::Projection>>,
     pub(crate) images: HashMap<String, std::sync::Arc<Vec<f32>>>,
 }
 impl Field {
@@ -159,6 +170,15 @@ impl Field {
         Self::build(t, root, Vec::new())
     }
     pub fn build(t: &Terrain, root: &Path, anchors: Vec<crate::ecology::Stamp>) -> Result<Self> {
+        let footprints = footprint::Library::default().resolve(root, &anchors, |_| None)?;
+        Self::build_resolved(t, root, anchors, footprints)
+    }
+    pub(crate) fn build_resolved(
+        t: &Terrain,
+        root: &Path,
+        anchors: Vec<crate::ecology::Stamp>,
+        footprints: footprint::Library,
+    ) -> Result<Self> {
         crate::ecology::validate(t)?;
         let n = t.resolution as usize;
         let stride = n + 1;
@@ -193,9 +213,12 @@ impl Field {
             stride,
             step,
             anchors,
+            footprints,
             masks: vec![],
             water: None,
             bare: vec![],
+            checkpoint: None,
+            projection: None,
             images,
         };
         f.spec.strokes.clear();
@@ -206,7 +229,7 @@ impl Field {
         if !t.biomes.is_empty() {
             f.bare = f.cells.clone();
         }
-        f.compose();
+        f.compose(None);
         Ok(f)
     }
     pub fn contains(&self, p: Vec2) -> bool {
@@ -296,6 +319,8 @@ impl Field {
         }
     }
     pub fn apply(&mut self, s: &Stroke) {
+        self.checkpoint = None;
+        self.projection = None;
         if self.bare.is_empty() {
             self.stroke(s);
             return;
@@ -304,24 +329,72 @@ impl Field {
         self.stroke(s);
         self.bare.clone_from(&self.cells);
         self.masks.clear();
-        self.compose();
+        self.water = None;
+        self.compose(None);
     }
-    pub(crate) fn recompose(&mut self, t: &Terrain, anchors: Vec<crate::ecology::Stamp>) {
-        if !self.bare.is_empty() {
-            self.cells.clone_from(&self.bare);
+    pub(crate) fn recompose(
+        &mut self,
+        t: &Terrain,
+        anchors: Vec<crate::ecology::Stamp>,
+        footprints: footprint::Library,
+    ) -> bool {
+        if self.anchors == anchors && self.repaint_last(t) {
+            return false;
         }
+        // A group may back several layers. Moving an actor invalidates the
+        // first dependent layer, even when the actor's pivot hasn't moved.
+        let same = |b: &Biome| {
+            if !b.enabled || b.domain != Domain::Anchors {
+                return true;
+            }
+            let uses = |s: &&crate::ecology::Stamp| s.source == b.anchor;
+            let a = self.anchors.iter().filter(uses);
+            let z = anchors.iter().filter(uses);
+            if b.footprint.shape == AnchorShape::Pivot {
+                a.map(|s| (s.center, s.scale)).eq(z.map(|s| (s.center, s.scale)))
+            } else {
+                a.eq(z)
+            }
+        };
+        let prefix = if t.strokes == self.spec.strokes {
+            self.spec.biomes.iter().zip(&t.biomes).take_while(|(a, b)| a == b && same(a)).count()
+        } else {
+            0
+        };
+        // A stored projection depends on all the layers that fed its height field.
+        if self.checkpoint.as_ref().is_none_or(|c| c.count != prefix) {
+            self.projection = None;
+        }
+        self.footprints = footprints;
         self.anchors = anchors;
-        self.masks.clear();
-        for s in &t.strokes[self.spec.strokes.len()..] {
-            self.stroke(s);
+        // Appending a layer can start from the current composite. Otherwise
+        // resume at the latest valid checkpoint, or the painted base.
+        if prefix > 0 && prefix == self.masks.len() {
+            // Existing masks and water remain valid.
+        } else if let Some(c) = self.checkpoint.as_ref().filter(|c| c.count <= prefix) {
+            self.cells.clone_from(&c.cells);
+            self.water = c.water.clone();
+            self.masks.truncate(c.count);
+        } else {
+            self.checkpoint = None;
+            self.masks.clear();
+            self.water = None;
+            if !self.bare.is_empty() {
+                self.cells.clone_from(&self.bare);
+            }
+            let painted = t.strokes.len() > self.spec.strokes.len();
+            for s in &t.strokes[self.spec.strokes.len()..] {
+                self.stroke(s);
+            }
+            if t.biomes.is_empty() {
+                self.bare.clear();
+            } else if self.bare.is_empty() || painted {
+                self.bare.clone_from(&self.cells);
+            }
         }
         self.spec = t.clone();
-        if t.biomes.is_empty() {
-            self.bare.clear();
-        } else {
-            self.bare.clone_from(&self.cells);
-        }
-        self.compose();
+        self.compose(Some(prefix));
+        true
     }
     fn stroke(&mut self, s: &Stroke) {
         let extent = self.stride - 1;
@@ -416,6 +489,38 @@ pub struct Placement {
     pub tint: Vec3,
     pub variant: u32,
 }
+// A mask can be derived from an earlier footprint. Follow the input
+// chain back to the group, then use the closest source in world metres.
+fn mask_direction(rule: &Scatter, field: Option<&Field>, p: Vec2) -> Vec2 {
+    let Some(f) = field else { return Vec2::ZERO };
+    if rule.bearing.direction == Heading::MaskEdge {
+        let d = rule.bearing.span;
+        let at = |q: Vec2| f.coverage(rule.biome, q);
+        let v = Vec2::new(at(p - Vec2::X * d) - at(p + Vec2::X * d), at(p - Vec2::Y * d) - at(p + Vec2::Y * d));
+        if v.length_squared() > 1e-10 {
+            return if rule.invert { -v } else { v };
+        }
+    }
+    let mut id = rule.biome;
+    for _ in 0..f.spec.biomes.len() {
+        let Some(b) = f.spec.biomes.iter().find(|b| b.id == id) else { break };
+        if b.domain == Domain::Anchors {
+            return f
+                .anchors
+                .iter()
+                .filter(|s| s.source == b.anchor)
+                .filter(|s| b.footprint.shape == AnchorShape::Pivot || s.mesh.is_some())
+                .map(|s| p - s.center)
+                .min_by(|u, v| u.length_squared().total_cmp(&v.length_squared()))
+                .unwrap_or_default();
+        }
+        if b.input == 0 {
+            break;
+        }
+        id = b.input;
+    }
+    Vec2::ZERO
+}
 pub fn scatter(s: &Scatter, model: Mat4, field: Option<&Field>) -> Vec<Placement> {
     if s.on_mesh.is_some() {
         // A missing host must never spill its population onto the ground.
@@ -487,6 +592,12 @@ pub fn scatter(s: &Scatter, model: Mat4, field: Option<&Field>) -> Vec<Placement
                 let coverage = (suitability * s.influence).clamp(0., 1.);
                 masked |= Rng(key ^ s.seed ^ 0xd148c9a1).unit() >= coverage;
             }
+            // A masked density cell consumes neither a count quota nor
+            // spacing when there is no exclusion radius. Skip the normal,
+            // trail and clump queries. Each cell has its own random stream.
+            if masked && cells && s.spacing == 0. {
+                continue;
+            }
             ground = ground.lerp(sample.tint, s.ground_tint);
             if path_distance(&f.spec, xy) < s.avoid_path {
                 continue;
@@ -553,6 +664,7 @@ pub fn scatter(s: &Scatter, model: Mat4, field: Option<&Field>) -> Vec<Placement
                     )
                 }),
                 Heading::Radial => xy - model.w_axis.xz(),
+                Heading::Anchor | Heading::MaskEdge => mask_direction(s, field, xy),
                 _ => Vec2::X,
             };
             // The local growth axis is +X. A contour runs perpendicular
@@ -590,6 +702,76 @@ mod tests {
         assert!((g.raycast(Vec3::Y * 10., -Vec3::Y, 12.).unwrap().y - 2.).abs() < 0.001);
         let dir = Vec2::new(0.3, 0.3);
         assert_eq!(g.height(dir), f.height(dir));
+    }
+    #[test]
+    fn incremental_edits_match_a_clean_cook_including_water_and_paint() -> Result<()> {
+        let bowl = Biome {
+            id: 2,
+            domain: Domain::Corridor,
+            points: vec![Vec2::ZERO],
+            height: -0.8,
+            band: Vec2::new(0., 1.5),
+            feather: 2.,
+            ..Default::default()
+        };
+        let mut t = Terrain {
+            size: 16.,
+            resolution: 32,
+            biomes: vec![
+                bowl,
+                Biome { id: 3, relief: Relief::Pool, ..Default::default() },
+                Biome { id: 4, domain: Domain::WaterDepth, material: Some(2), ..Default::default() },
+                Biome { id: 5, input: 4, tint: Vec3::splat(0.6), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let mut f = Field::load(&t, Path::new("."))?;
+        assert!(f.depth(Vec2::ZERO) > 0.);
+        let edit = |f: &mut Field, t: &Terrain| -> Result<()> {
+            f.recompose(t, vec![], Default::default());
+            let g = Field::load(t, Path::new("."))?;
+            assert_eq!(f.cells, g.cells);
+            assert_eq!(f.bare, g.bare);
+            assert_eq!(f.masks.len(), g.masks.len());
+            for (a, b) in f.masks.iter().zip(&g.masks) {
+                assert_eq!(a.id, b.id);
+                assert_eq!(a.data, b.data);
+            }
+            assert_eq!(f.water.as_ref().map(|w| &w.levels), g.water.as_ref().map(|w| &w.levels));
+            assert_eq!(f.water.as_ref().map(|w| &w.depths), g.water.as_ref().map(|w| &w.depths));
+            Ok(())
+        };
+        t.biomes[3].wetness = 0.8;
+        edit(&mut f, &t)?;
+        let first = f.checkpoint.clone().unwrap();
+        t.biomes[3].material = Some(1);
+        t.biomes[3].coverage = 0.47;
+        assert!(!f.recompose(&t, vec![], Default::default()));
+        edit(&mut f, &t)?;
+        t.biomes[3].height = 0.14;
+        edit(&mut f, &t)?;
+        assert!(std::sync::Arc::ptr_eq(f.checkpoint.as_ref().unwrap(), &first));
+        t.biomes[2].paint.push(Dab { amount: -1., ..Default::default() });
+        edit(&mut f, &t)?;
+        t.biomes[0].height = -0.14;
+        edit(&mut f, &t)?;
+        t.biomes[1].rainfall.rain_mm = 45.;
+        edit(&mut f, &t)?;
+        t.biomes.push(Biome { id: 6, input: 5, clear: 0.82, ..Default::default() });
+        edit(&mut f, &t)?;
+        t.strokes.push(Stroke { amount: 0.75, ..Default::default() });
+        edit(&mut f, &t)?;
+        let undo = t.biomes.pop().unwrap();
+        edit(&mut f, &t)?;
+        t.biomes.push(undo);
+        edit(&mut f, &t)?;
+        f.apply(&Stroke { amount: 0.36, ..Default::default() });
+        assert!(f.checkpoint.is_none());
+        t = f.spec.clone();
+        t.biomes.clear();
+        edit(&mut f, &t)?;
+        t.biomes.push(Biome { height: 0.008, ..Default::default() });
+        edit(&mut f, &t)
     }
     #[test]
     fn reproducible_scatter_with_spacing() {

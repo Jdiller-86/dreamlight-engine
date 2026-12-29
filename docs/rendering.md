@@ -38,6 +38,16 @@ Litter uses triangle area in world space. Shade uses the absolute dot product of
 
 A raw map stores area per square metre `a` as `a / (1 + a)` in a single 16-bit channel. At field build, the engine decodes the map and applies `1 − exp(−density × a)`, then levels, inversion, masks and paint. The player reads the asset without reprojecting the forest. **Export 16-bit mask** in Studio writes the final coverage. Use this version for the linear **Image** domain.
 
+## Mesh contact and live terrain editing
+
+A footprint references a scene id. Studio resolves the parent's transform, active children, selected variants and opaque rest geometry. Outline mode projects triangle interiors and edges. Contact mode clips each face against the vertical prisms of the two terrain triangles in every overlapping cell, then against both vertical tolerance limits around each sloped floor. This preserves small contacts that would disappear if only vertices were tested. A bounding volume tree finds distances to the projected polygons at terrain vertices. A very thin mark still needs a feather wide enough to reach the sampling grid.
+
+The input is the collision height field up through the preceding layer. Shader displacement, animated vertices and moving gameplay objects do not write back into the terrain. A change to an earlier layer, a referenced transform or a sculpt stroke invalidates dependent results. Studio retains one restart point with the incoming samples and pond state. The active distance field can survive a change in edge softness. A final-layer material or wetness adjustment can reuse the existing placements. Different stands are built independently before resolving their mesh attachments.
+
+Run `cargo run --release --example authoring -- projects/Stillwater/Canopy.dream 25 feather 14` to time preparing scene resources and waiting for queued GPU work after each edit. Substitute `height`, `material` or `tint` to exercise other controls. The first edit includes setting up the restart point. These timings exclude drawing the viewport and the UI.
+
+[EA's description of procedural terrain editing](https://www.ea.com/news/procedural-terrain-in-ea-sports-pga-tour) describes changing the terrain around objects as artists move them. The geometry and caching algorithms here are Dreamlight's own.
+
 ## Rain and soil
 
 The [erosion solver](../src/terrain/erosion.rs) advances water, suspended soil and bed height on the physical terrain grid. Rain falls within a layer's mask. Water follows the gradient of the water surface toward up to eight neighbors. Local slope and flow determine carrying capacity. The four underlying terrain material weights determine resistance to cutting. A cell with limited space left to receive sediment passes that limit back to the incoming flows. Excess soil settles upstream. Infiltration removes water alone, and all remaining sediment settles at the end.

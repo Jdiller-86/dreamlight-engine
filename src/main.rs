@@ -18,6 +18,17 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Evaluate the biome stack and show area and coverage, optionally saving one mask.
+    Mask {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        /// Filter by a single layer id.
+        #[arg(long)]
+        layer: Option<Id>,
+        /// Write a linear grayscale 16-bit PNG.
+        #[arg(short, long, requires = "layer")]
+        output: Option<PathBuf>,
+    },
     /// Collect rain in closed terrain depressions and report the water balance.
     Rainfall {
         #[arg(default_value=SAMPLE)]
@@ -455,6 +466,45 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Mask { scene, layer, output }) => {
+            let path = bundled(&scene);
+            let world = Scene::load(&path)?;
+            let t = world.terrain.as_ref().ok_or_else(|| anyhow::anyhow!("Scene needs terrain"))?;
+            let stamps = dreamlight::ecology::anchors(t, &world, &world.poses());
+            let start = Instant::now();
+            let f = dreamlight::terrain::Field::build(t, root_of(&path), stamps)?;
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            let mut report = vec![];
+            for (b, mask) in t.biomes.iter().zip(&f.masks) {
+                if layer.is_some_and(|id| id != b.id) {
+                    continue;
+                }
+                if let Some(file) = &output {
+                    ensure!(project::ext(&file.to_string_lossy()) == "png", "Choose a .png path");
+                    mask.save(file, f.stride)?;
+                }
+                // The two triangles of each terrain quad give the four
+                // corners weights of 1/6, 2/6, 2/6 and 1/6.
+                let mut total = 0.;
+                for z in 0..f.stride - 1 {
+                    for x in 0..f.stride - 1 {
+                        let i = x + z * f.stride;
+                        let v = &mask.data;
+                        total += f64::from(v[i] + 2. * (v[i + 1] + v[i + f.stride]) + v[i + 1 + f.stride]);
+                    }
+                }
+                let area = total * f64::from(f.step).powi(2) / 6.;
+                report.push(serde_json::json!({"id":b.id,"layer":b.name,"domain":b.domain,
+                    "weighted_m2":area,"fraction":area/f64::from(t.size).powi(2),"enabled":b.enabled}));
+            }
+            ensure!(layer.is_none() || !report.is_empty(), "Unknown layer");
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &serde_json::json!({"build_ms":elapsed,"grid_step":f.step,"masks":report})
+                )?
+            );
+        }
         Some(Command::Rainfall { scene, layer, mm, output, white, apply }) => {
             let path = bundled(&scene);
             let root = root_of(&path);

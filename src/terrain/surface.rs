@@ -96,7 +96,7 @@ struct Support {
     site: Option<[u32; 2]>,
     area: f64,
 }
-fn rotation(rule: &Scatter, normal: Vec3, radial: Vec3, turn: f32) -> Quat {
+fn rotation(rule: &Scatter, normal: Vec3, radial: Vec3, turn: f32, field: Option<&Field>, p: Vec3) -> Quat {
     let axis = Quat::IDENTITY.slerp(Quat::from_rotation_arc(Vec3::Y, normal), rule.align);
     let b = &rule.bearing;
     if b.direction == Heading::Random {
@@ -105,6 +105,10 @@ fn rotation(rule: &Scatter, normal: Vec3, radial: Vec3, turn: f32) -> Quat {
     let dir = match b.direction {
         Heading::Fixed | Heading::Random => Vec3::X,
         Heading::Radial => radial,
+        Heading::Anchor | Heading::MaskEdge => {
+            let v = super::mask_direction(rule, field, p.xz());
+            Vec3::new(v.x, 0., v.y)
+        }
         Heading::Downhill => normal * normal.y - Vec3::Y,
         Heading::Contour => normal.cross(Vec3::Y),
     };
@@ -262,7 +266,7 @@ pub fn scatter(rule: &Scatter, transform: Mat4, field: Option<&Field>, host: Hos
             if exclusions.contains(&site) {
                 continue;
             }
-            let rot = rotation(rule, n, p - center, rng.unit());
+            let rot = rotation(rule, n, p - center, rng.unit(), field, p);
             let scale =
                 rng.range(rule.scale.x, rule.scale.y) * (1. - rule.growth * (1. - suitability)).max(0.03);
             let v = rng.range(-rule.tint_variance, rule.tint_variance);

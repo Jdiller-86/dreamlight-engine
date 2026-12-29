@@ -28,6 +28,18 @@ Under **Tracks**, choose a sole or animal print. Click once, or drag with altern
 
 For a dry leaf, select **Hazel fall** and open **Ground cover** in its mesh inspector. Choose **Heart** for broad leaves with lobed bases, **Ovate** for rounded leaves, **Lance** for narrow ones, or **Mixed**. Adjust **Serration**, **Curl** and **Weathering**. **Generate** saves a new recipe and assigns it to that object. **Update all** replaces other uses of the same source too.
 
+## Fit the soil to a tree or a stone
+
+Preview **At the roots** in the sequencer. Press **B** and select **Root collar**. In **Rules** enable **Mask**, then look at the bases of the tall trees. Switch to **Bare ground** to see the complete shape under the trunks.
+
+1. **Pivot** measures from the origin of each object and follows its scale. **Outline** projects every solid triangle, including overhangs. **Contact** projects only the part within **Reach** metres vertically above or below the incoming ground. Lift one end of a log to leave just the grounded end in the mask.
+2. Set the outer distance for the collar and soften the boundary with **Feather**. These distances are in world metres for both mesh modes. In **Surface**, darken the collar, add wetness or raise a ridge of soil. The ridge affects subsequent layers. It cannot change its own input.
+3. For a new layer use **Object footprint** and pick the source object or group. The mesh modes use active, static, solid surfaces. They skip scatter populations, cutouts, glass, skinned meshes, animations and fractured pieces. Place individual trees where you want a custom collar, or extract a generated tree first.
+4. On a scatter population using this layer, set **Heading** to **Anchor** to grow along local +X away from the nearest source pivot. **MaskEdge** follows decreasing coverage over the sample distance. Turn it 90° to follow the border. **Spread** adds variation. These settings preserve each site's id, size and mesh variant.
+5. To build a branching buttress, select `root_flare` as the population mesh and give it a bark material. Use **Drape** to follow local changes in soil height. Adjust **Y offset** to bury or expose the finer roots.
+
+Run `.\dreamlight-cli.exe mask --layer 25 -o collar.png` from the Studio folder for a 16-bit mask and the coverage report. Omit the layer and image arguments to list every layer.
+
 ## Drop leaves and needles from the canopy
 
 In **Biomes**, select **Under hazel** and open **Rules**. The source group includes planted trees and individual trees. The `tree_small_02_leaves` slot picks only the hazel foliage. Its projected area meets the earlier **Needle banks** mask to concentrate dry leaves at the edges of the trail. **Needle fall** uses the redwoods and **Windfall**.
@@ -44,7 +56,7 @@ From the Studio folder try these commands. The first two write raw 16-bit measur
 
 ```powershell
 .\dreamlight-cli.exe canopy --layer 21 -o hazel.png
-.\dreamlight-cli.exe canopy --layer 25 --source 1 --mode Shade --drift 0.3 -0.2 --spread 0.03 -o shade.png
+.\dreamlight-cli.exe canopy --layer 26 --source 1 --mode Shade --drift 0.3 -0.2 --spread 0.03 -o shade.png
 .\dreamlight-cli.exe canopy --layer 21 --apply
 ```
 

@@ -105,6 +105,9 @@ pub fn signature(scene: &Scene, id: Id) -> Result<String> {
     state.update(&serde_json::to_vec(&(&t, p))?);
     for a in ecology::anchors(&t, scene, &poses) {
         state.update(&serde_json::to_vec(&(a.source, a.center, a.scale))?);
+        if let Some(mesh) = a.mesh {
+            state.update(&serde_json::to_vec(&mesh)?);
+        }
     }
     for e in scene.entities.iter().filter(|e| selected.contains(&e.id) && e.mesh.is_some()) {
         if let Some(pose) = poses.get(&e.id) {

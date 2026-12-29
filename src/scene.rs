@@ -330,6 +330,12 @@ fn sediment_band(v: &Vec2) -> bool {
 }
 record!(Terrace { interval: f32 = 0.285, riser: f32 = 0.24, warp: f32 = 0.21 });
 record!(Dab { center: Vec2 = Vec2::ZERO, radius: f32 = 3., amount: f32 = 0.5, hardness: f32 = 0.25 });
+choices!(AnchorShape { Pivot, Outline, Contact });
+record!(Footprint {
+    shape: AnchorShape = AnchorShape::Pivot,
+    // Vertical distance above and below the incoming terrain, in metres.
+    tolerance: f32 = 0.08,
+});
 record!(Biome {
     id: Id = 1,
     name: String = "New layer".into(),
@@ -342,6 +348,8 @@ record!(Biome {
     // Corridor control points are in world XZ. Anchors use an entity or a group.
     points: Vec<Vec2> = Vec::new(),
     anchor: Id = 0,
+    #[serde(skip_serializing_if="unchanged")]
+    footprint:Footprint=Footprint::default(),
     band: Vec2 = Vec2::new(0.,2.),
     feather: f32 = 0.65,
     outside: bool = false,
@@ -460,7 +468,7 @@ pub struct Site {
     pub support: Option<[u32; 2]>,
 }
 
-choices!(Heading { Random, Fixed, Radial, Downhill, Contour });
+choices!(Heading { Random, Fixed, Radial, Downhill, Contour, Anchor, MaskEdge });
 record!(Bearing { direction: Heading = Heading::Random, yaw: f32 = 0., spread: f32 = 12., span: f32 = 0.67 });
 impl Site {
     pub(crate) fn wear_key(self) -> u32 {
@@ -648,7 +656,7 @@ impl Species {
 }
 // Flexible near-field details grow in small repeated clusters. The recipe
 // is project data. Each seed produces several full 3D mesh variants.
-choices!(Debris { Needles, Twigs, Gravel, Leaves, Cones, Roots, Buttress, Moss, Brackets });
+choices!(Debris { Needles, Twigs, Gravel, Leaves, Cones, Roots, Buttress, Moss, Brackets, Flare });
 choices!(LeafShape { Mixed, Ovate, Heart, Lance });
 record!(LeafBlade { shape: LeafShape = LeafShape::Mixed, teeth: f32 = 0.72, weathering: f32 = 0.54 });
 record!(Litter {
@@ -702,6 +710,16 @@ impl Litter {
                 alignment: 0.97,
                 ..Default::default()
             },
+            Debris::Flare => Self {
+                kind,
+                pieces: 1,
+                radius: 0.033,
+                length: Vec2::new(1.43, 2.37),
+                alignment: 0.979,
+                variants: 8,
+                curl: 0.86,
+                ..Default::default()
+            },
             Debris::Buttress => Self {
                 kind,
                 pieces: 1,
@@ -732,6 +750,7 @@ impl Litter {
             "pine_cones" => Debris::Cones,
             "surface_roots" => Debris::Roots,
             "root_fan" => Debris::Buttress,
+            "root_flare" => Debris::Flare,
             "moss" => Debris::Moss,
             "shelf_fungus" => Debris::Brackets,
             _ => return None,
@@ -744,7 +763,7 @@ impl Litter {
             Debris::Moss => 64,
             Debris::Cones => 9,
             Debris::Roots => 12,
-            Debris::Buttress => 4,
+            Debris::Buttress | Debris::Flare => 4,
             Debris::Twigs => 52,
             _ => 160,
         }

@@ -23,6 +23,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Erode a trail.** Paint rainfall, tune the resistance of each material and preview cuts and deposits. Use either result to scatter exposed stone, fallen needles or plants.
 - **Fill hollows.** Change rainfall and material absorption, inspect the retained depth and use it to drive vegetation or wet soil. Walk through the pools to hear splashes and leave ripples.
 - **Part the undergrowth.** Set how much a plant bends. Move the pointer through the scene to test it, attach a pressure volume to a character or record a walk and film it from another angle.
+- **Fit terrain to objects.** Use the outline of a rock or the part of a tilted log touching the ground to drive material, height and placement. Move the original and the footprint follows it. Point roots away from the nearest tree or lay debris along a mask edge.
 - **Dress a mesh.** Grow moss on a rock field or shelf fungi on tree trunks. Select a material, set the facing direction and let each patch tint the surface beneath it. Save the mesh and its layers together as a prefab.
 - **Compare a model.** Turn a mesh under different lighting, scrub its animation clips and check the full, medium and distant versions together. Inspect triangle counts by material.
 - **Build a [surface graph](docs/guide.md#make-a-surface-graph).** Blend scans with warped noise, masks and reusable graphs. Inspect a single operation, relight the preview and bake maps for the terrain, a mesh or a decal.
