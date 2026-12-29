@@ -779,11 +779,6 @@ impl Editor {
             self.pause(true);
             self.step_requested = true;
         }
-        if pressed(Key::R)
-            && let Some(g) = &mut self.game
-        {
-            g.respawn();
-        }
         if pressed(Key::F2) {
             self.show_stats = !self.show_stats;
         }
@@ -797,6 +792,7 @@ impl Editor {
                     look: delta * 0.1,
                     sprint: i.modifiers.shift,
                     jump: i.key_pressed(Key::Space),
+                    respawn: i.key_pressed(Key::R),
                     interact: i.key_pressed(Key::E),
                     fire: i.pointer.primary_down() || i.pointer.primary_pressed(),
                     toggle_flight: i.key_pressed(Key::F),
@@ -817,7 +813,24 @@ impl Editor {
         self.raw_look = Vec2::ZERO;
         let Some(g) = &mut self.game else { return };
         if self.step_requested || !self.paused {
-            g.advance(if self.step_requested { STEP } else { dt }, input);
+            let delta = if self.step_requested { STEP } else { dt };
+            if let Some(p) = &mut self.playback {
+                let done = p.done();
+                if let Err(err) = p.advance(g, delta) {
+                    self.error(err);
+                    self.playback = None;
+                    self.pause(true);
+                    return;
+                }
+                if !done && p.done() {
+                    self.logs.push_back(format!(
+                        "Playback complete   ·   {} ticks   ·   {} checkpoints passed",
+                        p.tick, p.checks
+                    ));
+                }
+            } else {
+                g.advance(delta, input);
+            }
             self.step_requested = false;
             for cue in g.sounds.drain(..) {
                 if let Some(a) = &mut self.audio
@@ -929,6 +942,16 @@ impl Editor {
                             TEXT,
                         );
                     }
+                }
+                if let Some(play) = &self.playback
+                    && !self.player_only
+                {
+                    let status = if play.done() {
+                        "Playback complete    Esc to return".to_owned()
+                    } else {
+                        format!("Replay    {:.2} / {:.2} s", play.tick as f32 * STEP, play.total as f32 * STEP)
+                    };
+                    badge(&p, rect.center_top() + vec2(0., 31.), Align2::CENTER_TOP, &status, 13., MINT);
                 }
                 if let Some(t) = g.walk_take_time() {
                     badge(

@@ -164,6 +164,31 @@ enum Command {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Replay a .dlplay recording on a scene or packed game and verify its checkpoints.
+    Replay {
+        tape: PathBuf,
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(long, default_value_t = 1920)]
+        width: u32,
+        #[arg(long, default_value_t = 1080)]
+        height: u32,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        /// Write a game and HUD image for each checkpoint into this directory.
+        #[arg(long)]
+        snapshots: Option<PathBuf>,
+        /// Export per-tick CPU and GPU intervals, submission counts and page uploads as JSON lines.
+        #[arg(long)]
+        trace: Option<PathBuf>,
+        /// Optionally stream every gameplay frame into an MP4 with sound.
+        #[arg(long)]
+        movie: Option<PathBuf>,
+        #[arg(long)]
+        mute: bool,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Bake directional sky visibility and one diffuse light bounce.
     Bake {
         #[arg(default_value=SAMPLE)]
@@ -425,6 +450,43 @@ fn main() -> Result<()> {
             let quality = serde_json::from_value(quality.into())?;
             let value =
                 dreamlight::benchmark::run(&bundled(&scene), [width, height], quality, frames, sequence)?;
+            let text = serde_json::to_string_pretty(&value)?;
+            println!("{text}");
+            if let Some(path) = output {
+                atomic_write(&path, text.as_bytes())?;
+            }
+        }
+        Some(Command::Replay {
+            tape,
+            scene,
+            width,
+            height,
+            quality,
+            snapshots,
+            trace,
+            movie,
+            mute,
+            output,
+        }) => {
+            let tape = dreamlight::replay::Tape::load(&bundled(&tape))?;
+            let size = [width, height];
+            let quality = serde_json::from_value(quality.into())?;
+            let movie = movie.map(|output| dreamlight::capture::Settings {
+                output,
+                size,
+                quality,
+                audio: !mute,
+                ..Default::default()
+            });
+            let value = dreamlight::benchmark::replay(
+                &bundled(&scene),
+                tape,
+                size,
+                quality,
+                snapshots.as_deref(),
+                movie,
+                trace.as_deref(),
+            )?;
             let text = serde_json::to_string_pretty(&value)?;
             println!("{text}");
             if let Some(path) = output {

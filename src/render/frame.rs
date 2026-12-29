@@ -425,8 +425,8 @@ pub struct Pipelines {
     pub material: w::BindGroupLayout,
     pub screen: w::BindGroupLayout,
     inputs: w::BindGroupLayout,
-    pub shadows: [w::RenderPipeline; 3],
-    pub geometry: w::RenderPipeline,
+    pub shadows: [[w::RenderPipeline; 3]; 3],
+    pub geometry: [w::RenderPipeline; 4],
     ambient: w::RenderPipeline,
     lighting: w::RenderPipeline,
     surface: w::RenderPipeline,
@@ -489,9 +489,20 @@ impl Pipelines {
             depth: depth_state(false),
             blend: None,
         };
-        let geometry = geo.build(gpu, "geometry_vs", Some("geometry_fs"));
-        let shadows = ["sun0", "sun1", "sun2"].map(|vs| {
-            Pipeline { colors: &[], depth: depth_state(true), ..geo }.build(gpu, vs, Some("shadow_fs"))
+        let geometry = [
+            ("rigid_vs", "solid_fs"),
+            ("land_vs", "land_fs"),
+            ("geometry_vs", "geometry_fs"),
+            ("rigid_vs", "cutout_fs"),
+        ]
+        .map(|(vs, fs)| geo.build(gpu, vs, Some(fs)));
+        let sun = Pipeline { colors: &[], depth: depth_state(true), ..geo };
+        let shadows = std::array::from_fn(|i| {
+            [
+                sun.build(gpu, &format!("depth{i}"), None),
+                sun.build(gpu, &format!("sun{i}"), Some("shadow_fs")),
+                sun.build(gpu, &format!("leaf{i}"), Some("shadow_fs")),
+            ]
         });
         let fullscreen = |fs: &str, format: F| {
             Pipeline {
@@ -672,9 +683,8 @@ impl Targets {
                 depth_stencil_attachment: Some(depth(&self.shadows[i], true)),
                 ..Default::default()
             });
-            pass.set_pipeline(&pipes.shadows[i]);
             pass.set_bind_group(0, frame, &[]);
-            res.draw(&mut pass, &sub.batches[i + 1]);
+            res.draw(&mut pass, &sub.batches[i + 1], &pipes.shadows[i]);
         }
         if let Some(t) = timer {
             t.mark(encoder, 1);
@@ -686,9 +696,8 @@ impl Targets {
             depth_stencil_attachment: Some(depth(&self.depth.view, true)),
             ..Default::default()
         });
-        pass.set_pipeline(&pipes.geometry);
         pass.set_bind_group(0, frame, &[]);
-        res.draw(&mut pass, &sub.batches[0]);
+        res.draw(&mut pass, &sub.batches[0], &pipes.geometry);
     }
     fn screen_pass(
         &self,

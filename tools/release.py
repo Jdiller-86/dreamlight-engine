@@ -1,0 +1,197 @@
+"""Build and exercise the two Windows archives. This never publishes a release.
+
+Run from a clean clone with Python 3.11+, Git, MSVC and stable Rust. Verification
+requires a hardware graphics device and a desktop session. No cloud services or
+third-party Python packages are used. All staging is private to this invocation.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import tomllib
+import zipfile
+
+import notices
+from verify_content import ROOT, links, verify
+
+TARGET = "x86_64-pc-windows-msvc"
+OUTPUT = ROOT / "dist"
+CACHE = ROOT / ".cache" / "release-target"
+PROJECT = Path("projects/Stillwater")
+ENTRY = PROJECT / "Canopy.dream"
+VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
+STUDIO = f"Dreamlight-Studio-{VERSION}-windows-x64"
+DEMO = f"Canopy-{VERSION}-windows-x64"
+REPO = "https://github.com/Jdiller-86/dreamlight-engine"
+
+
+def command(*args, cwd=ROOT, env=None, timeout=240):
+    print("  ", Path(args[0]).name, *args[1:], flush=True)
+    subprocess.run(args, cwd=cwd, env=env, timeout=timeout, check=True,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def build():
+    flags = ["-Ctarget-feature=+crt-static",
+             f"--remap-path-prefix={Path.home()}=/build/user",
+             f"--remap-path-prefix={ROOT}=/src/dreamlight"]
+    env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags),
+               CARGO_TARGET_DIR=str(CACHE), CFLAGS="/Brepro")
+    command("cargo", "build", "--release", "--locked", "--bins", "--target", TARGET,
+            env=env, timeout=3600)
+    return CACHE / TARGET / "release"
+
+
+def check_exe(path):
+    data = path.read_bytes().lower()
+    if not data.startswith(b"mz"):
+        raise ValueError(f"Invalid executable {path.name}")
+    for key in (str(Path.home()), str(ROOT), "vcruntime140.dll", "msvcp140.dll"):
+        for form in (key, key.replace("\\", "/")):
+            if any(form.lower().encode(enc) in data for enc in ("utf8", "utf-16-le")):
+                raise ValueError(f"Unexpected host path or CRT dependency in {path.name}")
+
+
+def text(path, data):
+    path.write_text(data, encoding="utf8", newline="\n")
+
+
+def stage(work, bins):
+    studio = work / STUDIO
+    studio.mkdir()
+    cli = studio / "dreamlight-cli.exe"
+    editor = studio / "Dreamlight.exe"
+    for source, target in (("dreamlight-studio.exe", editor), ("dreamlight.exe", cli)):
+        shutil.copyfile(bins / source, target)
+        check_exe(target)
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", PROJECT.as_posix()], cwd=ROOT)
+    for name in tracked.decode("utf8").strip("\0").split("\0"):
+        relative = Path(name)
+        if any(part.startswith(".") for part in relative.parts) or (ROOT / relative).is_symlink():
+            raise ValueError(f"Unexpected project entry {name}")
+        (studio / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, studio / relative)
+    verify(studio)
+    shutil.copyfile(ROOT / "LICENSE", studio / "Engine-LICENSE.txt")
+    text(studio / "THIRD-PARTY.txt", notices.render(TARGET))
+    text(studio / "START HERE.txt", f"""Dreamlight Studio {VERSION}   /   Windows x64
+
+Extract the full archive into a writable folder. Open Dreamlight.exe.
+Press F1 for the control list, F5 to play and Esc to return to Studio.
+Use File > Save as in an empty folder to start from a copy.
+Press B to inspect procedural layers and F8 to record a walk.
+
+For a lighter quality preset, open PowerShell in this folder and run
+    .\\Dreamlight.exe --quality Balanced
+
+The command-line tools are in dreamlight-cli.exe. Run with --help for options.
+The editor and player work offline. FFmpeg is optional for MP4 encoding.
+Read the included Guide.md or visit {REPO}/tree/v{VERSION}/docs
+""")
+    guide = (ROOT / "docs/guide.md").read_text(encoding="utf8")
+    text(studio / "Guide.md", guide.replace("](../", f"]({REPO}/blob/v{VERSION}/"))
+    # Launch outside the bundle to catch accidental dependencies on the working directory.
+    command(cli, "check", cwd=work)
+    command(cli, "check", PROJECT / "Stillwater.dream", cwd=work)
+    demo = work / DEMO
+    command(cli, "export", studio / ENTRY, "-o", demo, cwd=work)
+    for ext in ("exe", "dlpak"):
+        (demo / f"Game.{ext}").rename(demo / f"Canopy.{ext}")
+    if not (demo / "THIRD-PARTY.txt").is_file() or digest(demo / "Canopy.exe") != digest(editor):
+        raise ValueError("Export did not copy the windowed player and notices")
+    text(demo / "START HERE.txt", f"""Canopy   /   Dreamlight Engine {VERSION}
+
+Extract the entire folder and start Canopy.exe.
+Keep Canopy.dlpak alongside it. Allow space for temporary game files.
+
+Follow the path uphill. Aim at the blue relay lenses and press E to connect
+all three. Watch the cable car depart or press Enter to skip the shot.
+
+WASD   Move        Mouse   Look        Shift   Sprint      Space   Jump
+E      Connect     F       Fly/walk    R       Respawn     Esc     Menu
+
+For a lighter quality preset, open PowerShell in this folder and run
+    .\\Canopy.exe --quality Balanced
+
+Source and editable projects   {REPO}
+""")
+    return studio, demo
+
+
+def digest(path):
+    with path.open("rb") as src:
+        return hashlib.file_digest(src, "sha256").hexdigest()
+
+
+def bundle(folder):
+    path = folder.parent / (folder.name + ".zip")
+    with zipfile.ZipFile(path, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for file in sorted(folder.rglob("*")):
+            if file.is_file():
+                archive.write(file, file.relative_to(folder.parent).as_posix())
+    return path
+
+
+def exercise(folder):
+    with tempfile.TemporaryDirectory(prefix="Dreamlight unpack ") as scratch:
+        unpack = Path(scratch)
+        for stem in (STUDIO, DEMO):
+            with zipfile.ZipFile(folder / f"{stem}.zip") as archive:
+                for item in archive.namelist():
+                    if not item.startswith(stem + "/") or ".." in Path(item).parts or "\\" in item:
+                        raise ValueError(f"Invalid archive entry {item}")
+                archive.extractall(unpack)
+        studio = unpack / STUDIO
+        demo = unpack / DEMO
+        cli = studio / "dreamlight-cli.exe"
+        verify(studio)
+        command(cli, "check", cwd=unpack)
+        command(cli, "check", demo / "Canopy.dlpak", cwd=unpack)
+        command(studio / "Dreamlight.exe", "--smoke-frames", "32", cwd=unpack)
+        command(demo / "Canopy.exe", "--smoke-frames", "60", cwd=unpack)
+        for name, path in [("source", studio / ENTRY), ("packed", demo / "Canopy.dlpak")]:
+            command(cli, "snapshot", path, "--play", "--frames", "24", "--width", "1280",
+                    "--height", "720", "-o", unpack / f"{name}.png", cwd=unpack)
+        if digest(unpack / "source.png") != digest(unpack / "packed.png"):
+            raise ValueError("Unpacked player frame differs from the editable project")
+        print("Editable and packed gameplay frames match")
+        report = unpack / "route.json"
+        command(cli, "replay", studio / PROJECT / "Canopy.dlplay", demo / "Canopy.dlpak",
+                "-o", report, cwd=unpack, timeout=900)
+        route = json.loads(report.read_bytes())
+        if not (route["packed"] and route["won"] and route["score"] == 3 and
+                route["grounded"] and route["checks_passed"] == 12):
+            raise ValueError("Packed game failed the recorded Canopy route")
+        print(f"Completed {route['ticks']} gameplay frames and all twelve checks")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify-only", type=Path, help="Exercise both existing archives in this directory")
+    args = parser.parse_args()
+    if os.name != "nt":
+        raise SystemExit("This packager targets Windows x64")
+    if args.verify_only:
+        exercise(args.verify_only.resolve())
+        return
+    verify()
+    links()
+    bins = build()
+    OUTPUT.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".package-", dir=OUTPUT) as work:
+        stage_dir = Path(work)
+        paths = [bundle(folder) for folder in stage(stage_dir, bins)]
+        exercise(stage_dir)
+        checksums = stage_dir / "SHA256SUMS.txt"
+        text(checksums, "".join(f"{digest(p)}  {p.name}\n" for p in paths))
+        for p in paths + [checksums]:
+            p.replace(OUTPUT / p.name)
+            print(OUTPUT / p.name)
+
+
+if __name__ == "__main__":
+    main()

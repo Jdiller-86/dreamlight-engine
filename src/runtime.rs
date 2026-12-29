@@ -1,4 +1,4 @@
-//! Play an isolated copy of a document. Gameplay, scripts, physics and networking share a fixed tick.
+//! Play an isolated copy of a document. Gameplay, scripts and physics share a fixed tick.
 mod take;
 mod tracks;
 use crate::{
@@ -18,20 +18,35 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Input {
+    #[serde(skip_serializing_if = "zero")]
     pub movement: Vec3,
+    #[serde(skip_serializing_if = "zero")]
     pub look: Vec2,
+    #[serde(skip_serializing_if = "zero")]
     pub sprint: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub jump: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub toggle_flight: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub interact: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub fire: bool,
+    #[serde(skip_serializing_if = "zero")]
+    pub respawn: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<String>,
+}
+fn zero<T: Default + PartialEq>(v: &T) -> bool {
+    v == &T::default()
 }
 impl Input {
     pub fn clear_edges(&mut self) {
         self.jump = false;
+        self.respawn = false;
         self.interact = false;
         self.toggle_flight = false;
         self.look = Vec2::ZERO;
@@ -169,6 +184,7 @@ impl Game {
         pending.sprint = input.sprint;
         pending.fire |= input.fire;
         pending.jump |= input.jump;
+        pending.respawn |= input.respawn;
         pending.interact |= input.interact;
         pending.toggle_flight |= input.toggle_flight;
         pending.keys.extend(input.keys);
@@ -177,7 +193,7 @@ impl Game {
         while self.accumulator + 1e-6 >= STEP && steps < 12 {
             let mut sample = std::mem::take(&mut self.pending_input);
             self.tick(&sample);
-            self.sample_walk();
+            self.sample_walk(&sample);
             sample.clear_edges();
             sample.fire = input.fire;
             self.pending_input = sample;
@@ -662,6 +678,9 @@ impl Game {
         }
     }
     fn tick(&mut self, input: &Input) {
+        if input.respawn {
+            self.respawn();
+        }
         self.time += STEP;
         self.ticks += 1;
         if self.time >= self.until_message {

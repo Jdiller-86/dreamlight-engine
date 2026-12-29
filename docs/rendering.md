@@ -43,6 +43,8 @@ Run in the extracted Studio distribution. The CLI in a source build is `target/r
 
 The [benchmark](../src/benchmark.rs) warms eight frames, traverses one sequence and waits for the GPU on each frame. The reported wall time includes submission and synchronization. GPU counters measure individual passes where supported. This test excludes asset loading, physics, UI, audio, presentation and image readback. Record the device, driver, resolution, quality, scene revision, camera and frame count with any result. A 60 Hz frame has 16.67 ms for the complete game.
 
+The input replay benchmark includes a fixed simulation step and the game HUD. It warms the renderer without advancing the player and checks the recorded scene state at defined ticks. Camera positions have a 12 cm tolerance. Save files, loading, display presentation and playback on a physical audio device are outside the timed interval. The `--trace` report records CPU submission and GPU completion separately. The CPU and GPU can overlap, so their individual intervals cannot simply be added.
+
 ## Research background
 
 - Johan Andersson's [Terrain Rendering in Frostbite](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/chapter5-andersson-terrain-rendering-in-frostbite.pdf#page=19) describes generating undergrowth from terrain material masks and jittered placements.

@@ -2,9 +2,11 @@
 //! including spatial one-shots and editable terrain contacts. No renderer,
 //! OS timestamps or audio device are required to record a path.
 use super::*;
+use crate::replay::{Checkpoint, Tape};
 
 pub(super) struct WalkTake {
     start: u64,
+    inputs: Tape,
     frames: Vec<Keyframe>,
     contacts: Vec<ContactEvent>,
 }
@@ -13,6 +15,7 @@ impl Game {
     pub fn start_walk_take(&mut self) {
         self.take = Some(WalkTake {
             start: self.ticks,
+            inputs: Tape::new(&self.scene),
             frames: vec![Keyframe::camera(0., &self.camera)],
             contacts: vec![],
         });
@@ -34,10 +37,30 @@ impl Game {
             ..Default::default()
         })
     }
-    pub(super) fn sample_walk(&mut self) {
+    pub fn take_inputs(&mut self) -> Option<Tape> {
+        let point = Checkpoint::sample("End", self);
+        let take = self.take.as_mut()?;
+        if take.inputs.segments.is_empty() || take.start != 0 {
+            return None;
+        }
+        let mut tape = std::mem::replace(&mut take.inputs, Tape::new(&self.scene));
+        tape.mark(point);
+        Some(tape)
+    }
+    pub(super) fn sample_walk(&mut self, input: &Input) {
         if let Some(take) = &mut self.take {
             let t = (self.ticks - take.start) as f32 * STEP;
             take.frames.push(Keyframe::camera(t, &self.camera));
+            let mut recorded = input.clone();
+            // Retain only keys actually used as game events. Ordinary unbound
+            // keyboard input has no place in a portable play recording.
+            recorded.keys.retain(|key| {
+                key == "Enter"
+                    || self.scene.entities.iter().any(|e| {
+                        e.rules.iter().any(|r| r.when == Trigger::Key && key.eq_ignore_ascii_case(&r.event))
+                    })
+            });
+            take.inputs.push(recorded);
         }
     }
     pub(super) fn record_ground_contact(&mut self, cue: &Cue, marks: &[Imprint]) {

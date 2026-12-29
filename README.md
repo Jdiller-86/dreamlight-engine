@@ -21,7 +21,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Make a landscape.** Sculpt or import a height field, draw a path, paint density, and combine slope, material, drainage and proximity masks. One layer can alter relief, surface weights and several populations of plants or debris. Save tree and litter recipes or promote a single scattered instance to an editable object.
 - **Inspect a surface.** Shift-click the viewport to read the actual material and terrain layers. Tune the physical scale and relief of scans, adjust how soil coats stones, and set the depth and sound of a footfall by material.
 - **Give the scene behavior.** Add collision, lights, emitters, spatial audio, animated glTF models, navigation agents and event rules. Extend individual entities with Rhai scripts. Play operates on a separate simulation copy.
-- **Record a take.** Press **F8**, walk the scene and press **Esc**. Edit the resulting camera path and timed foot contacts alongside object tracks. Render PNG frames with WAV audio or encode MP4 using FFmpeg.
+- **Record a take.** Press **F8**, walk the scene and press **Esc**. Edit the camera path and timed foot contacts or replay the recorded controls through physics and game logic. Render PNG frames with WAV audio or encode MP4 using FFmpeg.
 - **Find the cost.** Press **F2** for the profiler. Inspect pass timing and per-object geometry costs by detail level and shadow cascade. Build a player folder containing the scene and its reachable assets.
 
 ## Build from source
@@ -42,7 +42,11 @@ Use release builds for interactive work. To start at a lower rendering cost, pas
 cargo test --release --locked
 # Additional rendering and editor tests require a graphics device
 cargo test --release --locked --tests -- --ignored --test-threads=1
+# Complete all three relays through the controller and verify each checkpoint
+.\target\release\dreamlight.exe replay projects/Stillwater/Canopy.dlplay -o report.json
 ```
+
+To build and verify the Windows distribution archives, run `python tools/release.py` from a clean checkout with Python 3.11 or later. The packager checks the content inventory, launches both apps after extraction, compares a gameplay frame and plays the full route from the packed game.
 
 ## How the ground works
 

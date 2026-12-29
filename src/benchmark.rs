@@ -86,3 +86,148 @@ pub fn run(
         "mean_draws":draws/frames as f64,"material_bytes":renderer.stats.textures,"geometry_bytes":renderer.stats.meshes
     }))
 }
+
+fn timings(values: &[f32]) -> Value {
+    let n = values.len();
+    if n == 0 {
+        return Value::Null;
+    }
+    let mean = values.iter().sum::<f32>() / n as f32;
+    json!({"mean":mean,"p50":percentile(values,0.5),"p95":percentile(values,0.95),"p99":percentile(values,0.99),
+        "over_60hz":values.iter().filter(|&&ms|ms>1000./60.).count(),"max":percentile(values,1.)})
+}
+
+/// Runs the actual controller, physics, scripts, renderer and HUD. Checkpoint
+/// captures and optional movie encoding are always outside the timed interval.
+pub fn replay(
+    scene: &Path,
+    tape: crate::replay::Tape,
+    size: [u32; 2],
+    quality: Quality,
+    capture: Option<&Path>,
+    movie: Option<crate::capture::Settings>,
+    trace: Option<&Path>,
+) -> Result<Value> {
+    use crate::{
+        capture::ReplayMovie,
+        editor::{Editor, studio::Offscreen},
+        physics::STEP,
+        project,
+    };
+    let mounted =
+        if project::ext(&scene.to_string_lossy()) == "dlpak" { Some(project::unpack(scene)?) } else { None };
+    let path = mounted.as_ref().map_or(scene, |m| m.path.as_path());
+    let world = Scene::load(path)?;
+    let name = world.name.clone();
+    let mut editor = Editor::new(path.into(), world, true);
+    editor.options.quality = quality;
+    let mut app = Offscreen::new(editor, size)?;
+    let frames = tape.ticks();
+    let mut trace_bytes = Vec::new();
+    if trace.is_some() {
+        app.studio.renderer.profile(true);
+    }
+    let mut writer = movie
+        .as_ref()
+        .map(|settings| {
+            ReplayMovie::begin(
+                &app.studio.editor.scene,
+                project::root_of(path),
+                settings,
+                &tape,
+                &app.studio.renderer.resources,
+            )
+        })
+        .transpose()?;
+    app.studio.editor.replay(tape, &mut app.studio.renderer)?;
+    const WARMUP: usize = 8;
+    for _ in 0..WARMUP {
+        app.tick(Vec::new(), 0.)?;
+    }
+    app.studio.renderer.gpu.wait()?;
+    if let Some(folder) = capture {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut checkpoints = vec![];
+    let mut timings_ms = Vec::with_capacity(frames as usize);
+    let mut walk = vec![];
+    let mut sequence = vec![];
+    let mut uploads = 0u64;
+    let mut peak_pages = 0;
+    let mut peak_triangles = 0;
+    let mut slowest = 0usize;
+    for index in 0..frames {
+        let check = app.studio.editor.playback.as_ref().context("Playback stopped")?.next_check().cloned();
+        let start = Instant::now();
+        app.tick(Vec::new(), STEP)?;
+        let submit_ms = start.elapsed().as_secs_f32() * 1000.;
+        app.studio.renderer.gpu.wait()?;
+        let ms = start.elapsed().as_secs_f32() * 1000.;
+        if ms > timings_ms.get(slowest).copied().unwrap_or_default() {
+            slowest = index as usize;
+        }
+        timings_ms.push(ms);
+        let game = app.studio.editor.game.as_ref().context("Simulation stopped")?;
+        ensure!(game.ticks == index + 1, "Expected one tick per frame");
+        if game.playing_sequence.is_some() {
+            sequence.push(ms);
+        } else {
+            walk.push(ms);
+        }
+        let stats = &app.studio.renderer.stats;
+        if trace.is_some() {
+            let gpu = app.studio.renderer.read_profile()?;
+            serde_json::to_writer(
+                &mut trace_bytes,
+                &json!({"tick":game.ticks,"position":game.camera.position,
+            "ms":ms,"submit":submit_ms,"encode":stats.cpu_ms,"gpu":gpu,
+            "tris":stats.triangles,"shadows":stats.shadow_triangles,"draws":stats.draws,
+            "terrain":stats.terrain_triangles,"soil":stats.soil_uploads,"marks":game.scene.impressions.len()}),
+            )?;
+            trace_bytes.push(b'\n');
+        }
+        uploads += u64::from(stats.soil_uploads);
+        peak_pages = peak_pages.max(stats.soil_pages);
+        peak_triangles = peak_triangles.max(stats.triangles);
+        let image =
+            if writer.is_some() || (check.is_some() && capture.is_some()) { Some(app.read()?) } else { None };
+        if let Some(point) = check {
+            let tick = game.ticks;
+            if let Some(folder) = capture
+                && let Some(image) = &image
+            {
+                image.save(folder.join(format!("tick-{tick:06}.png")))?;
+            }
+            checkpoints.push(json!({"tick":tick,"name":point.name,"score":game.score,"won":game.won,
+                "marks":game.scene.impressions.len(),"position":game.camera.position,"sequence":game.playing_sequence}));
+        }
+        if let Some(movie) = &mut writer
+            && let Some(image) = &image
+        {
+            movie.push(image)?;
+        }
+    }
+    if let Some(path) = trace {
+        atomic_write(path, &trace_bytes)?;
+    }
+    if let Some(movie) = writer {
+        movie.finish()?;
+    }
+    let replay = app.studio.editor.playback.as_ref().context("No recording")?;
+    ensure!(replay.done() && replay.tick == frames, "Incomplete replay");
+    let g = app.studio.editor.game.as_ref().context("Lost gameplay state")?;
+    let r = &app.studio.renderer;
+    ensure!(r.stats.size == size, "Render scale differs from the requested benchmark size");
+    Ok(json!({
+        "version":env!("CARGO_PKG_VERSION"),"scene":name,"packed":mounted.is_some(),"quality":quality,
+        "mode":"fixed simulation, renderer and HUD, offscreen synchronized, no presentation or audio device",
+        "resolution":r.stats.size,"device":r.gpu.info.name,"driver":r.gpu.info.driver_info,
+        "backend":format!("{:?}",r.gpu.info.backend),"ticks":g.ticks,"warmup":WARMUP,
+        "clock_hz":60,"walk_frames":walk.len(),"sequence_frames":sequence.len(),"slowest_tick":slowest+1,
+        "wall_ms":timings(&timings_ms),"walk_ms":timings(&walk),"sequence_ms":timings(&sequence),
+        "score":g.score,"won":g.won,"grounded":g.grounded,"impressions":g.scene.impressions.len(),
+        "peak_geometry_triangles":peak_triangles,"peak_soil_pages":peak_pages,"page_uploads":uploads,
+        "material_bytes":r.stats.textures,"geometry_bytes":r.stats.meshes,"checks_passed":replay.checks,
+        "checkpoints":checkpoints
+    }))
+}

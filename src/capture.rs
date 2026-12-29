@@ -140,8 +140,6 @@ fn render_mix(
     let scene = &mut s.clone();
     let seq = &s.sequences[settings.sequence];
     let poses = s.poses();
-    let mut cache = HashMap::new();
-    let mut voices: Vec<Source> = Vec::new();
     let entity_events = s
         .entities
         .iter()
@@ -157,7 +155,35 @@ fn render_mix(
         .contacts
         .iter()
         .filter_map(|m| Some((m.time, Cue { id: 0, position: m.position, sound: m.sound.clone()? })));
-    let mut events = entity_events.chain(spatial).collect::<Vec<_>>();
+    let events = entity_events.chain(spatial).collect::<Vec<_>>();
+    let path = |time| {
+        seq.apply(time, &mut scene.camera, &mut scene.entities);
+        let poses = scene.poses().into_iter().map(|(id, p)| (id, p.position())).collect();
+        Listener { camera: scene.camera.clone(), poses }
+    };
+    write_mix(root, settings, frames, file, report, Soundtrack { events, mixer: &s.mixer, listener: path })
+}
+
+struct Listener {
+    camera: Camera,
+    poses: HashMap<Id, glam::Vec3>,
+}
+struct Soundtrack<'a, F> {
+    events: Vec<(f32, Cue)>,
+    mixer: &'a Mixer,
+    listener: F,
+}
+
+fn write_mix(
+    root: &Path,
+    settings: &Settings,
+    frames: u32,
+    file: &Path,
+    report: &Progress,
+    Soundtrack { mut events, mixer, mut listener }: Soundtrack<impl FnMut(f32) -> Listener>,
+) -> Result<bool> {
+    let mut cache = HashMap::new();
+    let mut voices: Vec<Source> = Vec::new();
     events.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (time, cue) in events {
         report.check()?;
@@ -180,7 +206,14 @@ fn render_mix(
         {
             prev.stop = start;
         }
-        voices.push(Source { cue, clip, start, stop: i64::MAX, last: None });
+        let stop = if sound.looping {
+            i64::MAX
+        } else {
+            let frames = clip.frames.len() as f64 * RATE as f64
+                / (clip.sample_rate as f64 * sound.pitch.clamp(0.15, 4.) as f64);
+            start + frames.ceil() as i64
+        };
+        voices.push(Source { cue, clip, start, stop, last: None });
     }
     if voices.is_empty() {
         return Ok(false);
@@ -196,22 +229,24 @@ fn render_mix(
     f.write_all(b"\x04\0\x10\0data")?;
     f.write_all(&(n * 4).to_le_bytes())?;
     let mut samples = [Frame::ZERO; 800];
+    let mut pending = voices.into_iter().peekable();
+    let mut active: Vec<Source> = Vec::new();
     for base in (0..n).step_by(samples.len()) {
         report.check()?;
         let len = (n - base).min(samples.len() as u32) as usize;
         samples.fill(Frame::ZERO);
         let time = settings.start + (base + len as u32) as f32 / RATE as f32;
-        seq.apply(time, &mut scene.camera, &mut scene.entities);
-        let poses = scene.poses();
-        for v in &mut voices {
-            let begin = zero + base as i64;
-            if v.start >= begin + len as i64 || begin >= v.stop {
-                continue;
+        let head = listener(time);
+        let begin = zero + base as i64;
+        while pending.peek().is_some_and(|v| v.start < begin + len as i64) {
+            active.push(pending.next().unwrap());
+        }
+        active.retain(|v| v.stop > begin);
+        for v in &mut active {
+            if let Some(position) = head.poses.get(&v.cue.id) {
+                v.cue.position = *position;
             }
-            if v.cue.id != 0 {
-                v.cue.position = poses[&v.cue.id].position();
-            }
-            let (db, pan) = audio::spatial(&v.cue, &scene.camera, &s.mixer, false);
+            let (db, pan) = audio::spatial(&v.cue, &head.camera, mixer, false);
             let gain = Frame::from_mono(db.as_amplitude()).panned(pan);
             let last = v.last.replace(gain).unwrap_or(gain);
             for (j, frame) in samples[..len].iter_mut().enumerate() {
@@ -314,19 +349,14 @@ pub fn record(scene: &Scene, root: &Path, s: &Settings, progress: &Progress) -> 
         }
         let image = r.capture()?;
         if let Some(proc) = &mut enc {
-            if let Err(err) = proc.0.stdin.as_mut().context("Encoder is closed")?.write_all(image.as_raw()) {
-                return Err(err)
-                    .context(format!("FFmpeg stopped. {}", fs::read_to_string(&log).unwrap_or_default()));
-            }
+            proc.write(&image, &log)?;
         } else {
             image.save(temp.path().join(format!("{index:06}.png")))?;
         }
         progress.done.store(index + 1, Ordering::Relaxed);
     }
     if let Some(proc) = &mut enc {
-        proc.0.stdin.take();
-        let status = proc.0.wait()?;
-        ensure!(status.success(), "FFmpeg failed. {}", fs::read_to_string(&log).unwrap_or_default());
+        proc.finish(&log)?;
         progress.check()?;
         tempfile::TempPath::try_from_path(path)?.persist(&s.output)?;
     } else {
@@ -334,4 +364,110 @@ pub fn record(scene: &Scene, root: &Path, s: &Settings, progress: &Progress) -> 
         fs::rename(temp.path(), &s.output)?;
     }
     Ok(frames)
+}
+
+/// A gameplay export encodes the actual HUD surface. Mix the same tick's
+/// events with its listener and emitter poses, even on a machine without speakers.
+pub(crate) struct ReplayMovie {
+    stream: Encoder,
+    workspace: tempfile::TempDir,
+    target: PathBuf,
+}
+impl ReplayMovie {
+    pub fn begin(
+        s: &Scene,
+        root: &Path,
+        settings: &Settings,
+        tape: &crate::replay::Tape,
+        resources: &crate::render::Resources,
+    ) -> Result<Self> {
+        use crate::{physics::STEP, replay::Playback, runtime::Game};
+        ensure!(
+            settings.fps == 60 && settings.start == 0.,
+            "Replay movies must start at zero and use the fixed clock"
+        );
+        ensure!(project::ext(&settings.output.to_string_lossy()) == "mp4", "Choose an .mp4 for the replay");
+        ensure!(settings.size.iter().all(|n| n.is_multiple_of(2)), "H.264 dimensions must be even");
+        let parent = project::root_of(&settings.output);
+        fs::create_dir_all(parent)?;
+        let workspace = tempfile::Builder::new().prefix(".gameplay-").tempdir_in(parent)?;
+        let wave = workspace.path().join("Sound.wav");
+        let mix = if settings.audio {
+            let mut play = Playback::new(tape.clone(), s)?;
+            let mut game = Game::start(s, root, Some(resources))?;
+            let mut events = vec![];
+            let mut heads = Vec::new();
+            // A short prepass stages sound without a second GPU pass. Store
+            // positions only for emitting entities, independent of mesh count.
+            let mut poses = 0usize;
+            while !play.done() {
+                let time = play.tick as f32 * STEP;
+                play.advance(&mut game, STEP)?;
+                game.bursts.clear();
+                events.extend(game.sounds.drain(..).map(|cue| (time, cue)));
+                let mut head = Listener { camera: game.camera.clone(), poses: HashMap::new() };
+                let transforms = game.scene.poses();
+                for e in &game.scene.entities {
+                    if e.sound.is_some()
+                        && let Some(p) = transforms.get(&e.id)
+                    {
+                        head.poses.insert(e.id, p.position());
+                    }
+                }
+                poses += head.poses.len();
+                ensure!(
+                    poses <= 4_000_000 && events.len() <= 250_000,
+                    "Shorten this replay or record without audio"
+                );
+                heads.push(head);
+            }
+            let mut heads = heads.into_iter();
+            write_mix(
+                root,
+                settings,
+                play.total as u32,
+                &wave,
+                &Progress::default(),
+                Soundtrack {
+                    events,
+                    mixer: &s.mixer,
+                    listener: move |_| heads.next().expect("One mix block per tick"),
+                },
+            )?
+        } else {
+            false
+        };
+        let stream = encoder(
+            settings,
+            &workspace.path().join("movie.mp4"),
+            mix.then_some(&wave),
+            &workspace.path().join("encoder.log"),
+        )?;
+        Ok(Self { stream, workspace, target: settings.output.clone() })
+    }
+    pub fn push(&mut self, image: &image::RgbaImage) -> Result<()> {
+        self.stream.write(image, &self.workspace.path().join("encoder.log"))
+    }
+    pub fn finish(mut self) -> Result<()> {
+        self.stream.finish(&self.workspace.path().join("encoder.log"))?;
+        tempfile::TempPath::try_from_path(self.workspace.path().join("movie.mp4"))?.persist(&self.target)?;
+        Ok(())
+    }
+}
+
+impl Encoder {
+    fn write(&mut self, image: &image::RgbaImage, log: &Path) -> Result<()> {
+        self.0
+            .stdin
+            .as_mut()
+            .context("Encoder is closed")?
+            .write_all(image.as_raw())
+            .with_context(|| format!("FFmpeg stopped. {}", fs::read_to_string(log).unwrap_or_default()))
+    }
+    fn finish(&mut self, log: &Path) -> Result<()> {
+        self.0.stdin.take();
+        let status = self.0.wait()?;
+        ensure!(status.success(), "FFmpeg failed. {}", fs::read_to_string(log).unwrap_or_default());
+        Ok(())
+    }
 }

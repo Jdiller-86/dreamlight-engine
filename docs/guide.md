@@ -40,6 +40,16 @@ Read `time`, `dt`, `score`, `player_x`, `player_y`, `player_z`, `hit` or `intera
 
 **F8** starts a recording. Walk a few metres, turn to look down and press **Esc**. A new take appears in **Sequencer**. Scrub the camera path to check that each contact appears on time. A take stores camera and footfall data. Arbitrary gameplay changes such as breaking objects require separate tracks to reproduce in a movie.
 
+**File → Save recorded inputs** saves the controls from the latest F8 walk to a `.dlplay` file. **File → Replay inputs** drives the real player from the start of the current scene. The recorder stores movement, view changes, game buttons and keys used by game rules. It checks the ending position, active interaction, sequence, ground state and objective. A path blocked by an edit can now fail a replay even if a camera movie still looks correct. Press **Esc** to return to Studio. Recordings cover one scene and stay separate from saved camera tracks.
+
+The included [Canopy input recording](../projects/Stillwater/Canopy.dlplay) uses twelve checkpoints. It plays through the three relay interactions and the full departure. To generate a timing report, run this in the Studio folder.
+
+```powershell
+.\dreamlight-cli.exe replay projects/Stillwater/Canopy.dlplay -o walk.json
+```
+
+Add `--snapshots proof` for a PNG at each checkpoint or `--trace timings.jsonl` for CPU submission time, optional GPU timestamps and geometry counts per tick. Add `--movie walk.mp4` to record the rendered game with its interface and an offline mix of the simulation's audio events. Run benchmarks separately so the encoder does not compete for CPU and GPU time.
+
 The bundled sequences are indexed from zero in the CLI.
 
 | Index | Take | Useful for |

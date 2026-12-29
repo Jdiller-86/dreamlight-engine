@@ -376,5 +376,13 @@ fn walk_recorder_is_one_edit_and_keeps_the_original_ground() -> Result<()> {
     assert_eq!(app.studio.renderer.stats.soil_pages, 0);
     key(&mut app, Key::Z, true)?;
     assert_eq!(app.studio.editor.scene, scene);
+    let tape = app.studio.editor.last_inputs.clone().expect("Walk contains controls");
+    let ticks = tape.ticks();
+    app.studio.editor.replay(tape, &mut app.studio.renderer)?;
+    app.run(ticks as usize + 2)?;
+    let played = app.studio.editor.playback.as_ref().unwrap();
+    assert!(played.done());
+    assert_eq!(played.checks, 1);
+    assert_eq!(app.studio.editor.game.as_ref().unwrap().ticks, ticks);
     Ok(())
 }

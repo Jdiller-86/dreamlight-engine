@@ -100,6 +100,8 @@ pub enum Command {
     Add(String),
     Play,
     RecordWalk,
+    SaveInputs,
+    LoadInputs,
     Pause,
     Step,
     Stop,
@@ -160,6 +162,8 @@ pub struct Editor {
     pub drawer: Drawer,
     pub geometry_costs: bool,
     pub game: Option<Game>,
+    pub playback: Option<crate::replay::Playback>,
+    pub last_inputs: Option<crate::replay::Tape>,
     pub paused: bool,
     pub player_only: bool,
     pub close: bool,
@@ -247,6 +251,8 @@ impl Editor {
             tool: Tool::Move,
             drawer: Drawer::Assets,
             game: None,
+            playback: None,
+            last_inputs: None,
             paused: false,
             player_only,
             close: false,
@@ -376,7 +382,14 @@ impl Editor {
         self.drawer = d;
         self.drawer_open = true;
     }
+    pub fn replay(&mut self, tape: crate::replay::Tape, r: &mut Renderer) -> Result<()> {
+        let replay = crate::replay::Playback::new(tape, &self.scene)?;
+        self.play(r)?;
+        self.playback = Some(replay);
+        Ok(())
+    }
     pub fn play(&mut self, r: &mut Renderer) -> Result<()> {
+        self.playback = None;
         r.prepare(&self.scene)?;
         let game = Game::start(&self.scene, self.root(), Some(&r.resources))?;
         if self.audio_enabled && !self.quiet && self.audio.is_none() {
@@ -400,6 +413,10 @@ impl Editor {
     fn stop(&mut self, r: &mut Renderer) {
         if r.resources.root != self.root() {
             r.reload(self.root());
+        }
+        self.playback = None;
+        if let Some(tape) = self.game.as_mut().and_then(Game::take_inputs) {
+            self.last_inputs = Some(tape);
         }
         let name = format!("Walk {}", self.scene.sequences.len() + 1);
         if let Some(clip) = self.game.as_mut().and_then(|g| g.finish_walk_take(name)) {
@@ -846,10 +863,31 @@ impl Editor {
                     self.stop(r);
                 }
             }
+            Command::SaveInputs => {
+                let tape = self.last_inputs.as_ref().context("Record a walk with F8 first")?;
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_directory(self.root())
+                    .set_file_name("Walk.dlplay")
+                    .add_filter("Game inputs", &["dlplay"])
+                    .save_file()
+                {
+                    tape.save(&path.with_extension("dlplay"))?;
+                    self.log(format!("Saved {} input ticks", tape.ticks()));
+                }
+            }
+            Command::LoadInputs => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_directory(self.root())
+                    .add_filter("Game inputs", &["dlplay"])
+                    .pick_file()
+                {
+                    self.replay(crate::replay::Tape::load(&path)?, r)?;
+                }
+            }
             Command::RecordWalk => {
                 self.play(r)?;
                 self.game.as_mut().unwrap().start_walk_take();
-                self.log("Recording camera and foot contacts   ·   Esc to finish");
+                self.log("Recording inputs, camera and foot contacts   ·   Esc to finish");
             }
             Command::Stop => self.stop(r),
             Command::Pause => {

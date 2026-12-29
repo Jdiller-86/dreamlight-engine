@@ -202,7 +202,7 @@ impl TerrainMesh {
                     list.stats.objects[2 - level.min(2)] += 1;
                     list.stats.terrain_triangles += triangles;
                 }
-                list.buckets[pass].entry((mat, geometry, 0)).or_default().push(idx);
+                list.buckets[pass].entry((1, mat, geometry, 0)).or_default().push(idx);
             }
             list.stats.submitted += 1;
         };

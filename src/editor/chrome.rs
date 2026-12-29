@@ -182,6 +182,8 @@ impl Editor {
                     ("Import assets…", "Ctrl+I", Command::Import),
                     ("Reload from disk", "", Command::Reload),
                     ("Save frame…", "", Command::Screenshot),
+                    ("Save recorded inputs…", "", Command::SaveInputs),
+                    ("Replay inputs…", "", Command::LoadInputs),
                     ("Build game…", "", Command::Export),
                     ("Exit", "", Command::Quit),
                 ] {
@@ -659,6 +661,8 @@ impl Editor {
                     ("Save scene".into(), Command::Save),
                     ("Play".into(), Command::Play),
                     ("Record walk".into(), Command::RecordWalk),
+                    ("Save recorded inputs".into(), Command::SaveInputs),
+                    ("Replay inputs".into(), Command::LoadInputs),
                     ("Build game".into(), Command::Export),
                     ("Import assets".into(), Command::Import),
                     ("Frame selection".into(), Command::Frame),

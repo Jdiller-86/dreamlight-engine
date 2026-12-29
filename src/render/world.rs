@@ -116,6 +116,7 @@ struct Stand {
     bounds: Vec<Footprint>,
     clusters: Vec<Cluster>,
     first: u32,
+    path: Paths,
 }
 struct Cluster {
     bounds: Bounds,
@@ -159,6 +160,7 @@ impl Stand {
                     self.first + index as u32,
                     shadows,
                     full_range2,
+                    self.path,
                 );
             }
         }
@@ -392,7 +394,14 @@ impl Resources {
                 let color = Vec4::from(instance.base);
                 let bounds = self.meshes[geo].bounds;
                 let wind = Vec3::splat(instance.detail[2].min(1.) * 0.16);
-                let mut stand = Stand { geo, mat, first: data.len() as u32, clusters: vec![], bounds: vec![] };
+                let mut stand = Stand {
+                    geo,
+                    mat,
+                    path: instance.paths(),
+                    first: data.len() as u32,
+                    clusters: vec![],
+                    bounds: vec![],
+                };
                 let mut prev = None;
                 for &(point_index, point) in &all {
                     instance.flags[1] = point_index as u32 + 2;
@@ -675,7 +684,7 @@ impl Resources {
         }
         list.stats.lights = list.lights.len() as u32;
     }
-    pub fn draw(&self, pass: &mut w::RenderPass<'_>, set: &[Batch]) {
+    pub fn draw(&self, pass: &mut w::RenderPass<'_>, set: &[Batch], pipes: &[w::RenderPipeline]) {
         let Some(first) = set.first() else { return };
         // Rebind the terrain's existing material as a second read-only set.
         // All objects share its exact layers, mip chains and sampler.
@@ -683,7 +692,12 @@ impl Resources {
         pass.set_bind_group(2, &self.groups[surface], &[]);
         let mut last = None;
         let mut bound = None;
+        let mut pipeline = None;
         for b in set {
+            if pipeline != Some(b.path) {
+                pass.set_pipeline(&pipes[b.path]);
+                pipeline = Some(b.path);
+            }
             let m = &self.meshes[b.geo];
             if last != Some(b.mat) {
                 pass.set_bind_group(1, &self.groups[b.mat], &[]);
@@ -698,7 +712,38 @@ impl Resources {
         }
     }
 }
+/// Select small entry points for common objects so every leaf and opaque
+/// depth vertex does not need the full displacement and skinning path.
+#[derive(Clone, Copy)]
+struct Paths {
+    geometry: usize,
+    shadow: usize,
+}
 impl Instance {
+    fn paths(&self) -> Paths {
+        if self.flags[1] == 1 {
+            return Paths { geometry: 1, shadow: 1 };
+        }
+        let draped = (self.flags[3] & (3 << 18)) != 0;
+        let coated = self.flags[3] >> 25 != 0;
+        let cutout = self.surface[3] > 0.;
+        Paths {
+            geometry: if draped || coated {
+                2
+            } else if cutout {
+                3
+            } else {
+                0
+            },
+            shadow: if draped {
+                1
+            } else if cutout {
+                2
+            } else {
+                0
+            },
+        }
+    }
     fn contact(&mut self, s: &Scatter, y: f32) {
         self.flags[3] |= (s.contact as u32) << 18;
         if matches!(s.contact, Contact::Drape | Contact::Embed) {
@@ -762,6 +807,7 @@ impl Frustum {
     }
 }
 pub struct Batch {
+    path: usize,
     geo: usize,
     mat: usize,
     lod: usize,
@@ -773,7 +819,7 @@ pub struct Submission {
     pub indices: Vec<u32>,
     pub batches: [Vec<Batch>; 4],
 }
-type Buckets = BTreeMap<(usize, usize, usize), Vec<u32>>;
+type Buckets = BTreeMap<(usize, usize, usize, usize), Vec<u32>>;
 pub struct DrawList {
     buckets: [Buckets; 4],
     frusta: [Frustum; 4],
@@ -842,7 +888,7 @@ impl DrawList {
         let size = half.length_squared() * self.lod_scale.powi(2) * bias.powi(2);
         let idx = (self.resident.len() + self.dynamic.len()) as u32;
         self.dynamic.push(instance);
-        self.place(geo, mat, center, half, size, idx, cast, self.detail_limit(range));
+        self.place(geo, mat, center, half, size, idx, cast, self.detail_limit(range), instance.paths());
     }
     #[allow(clippy::too_many_arguments)]
     fn place(
@@ -855,6 +901,7 @@ impl DrawList {
         idx: u32,
         cast: bool,
         limit2: f32,
+        paths: Paths,
     ) {
         self.stats.submitted += 1;
         let d = center.distance_squared(self.eye);
@@ -906,7 +953,8 @@ impl DrawList {
                 self.stats.visible += 1;
                 self.stats.objects[lod] += 1;
             }
-            self.buckets[i].entry((mat, geo, lod)).or_default().push(idx);
+            let path = if i == 0 { paths.geometry } else { paths.shadow };
+            self.buckets[i].entry((path, mat, geo, lod)).or_default().push(idx);
         }
     }
     pub fn flatten(&mut self, res: &Resources) -> Result<Submission> {
@@ -915,7 +963,7 @@ impl DrawList {
         let mut sub =
             Submission { update: self.update, indices: Vec::with_capacity(count), ..Default::default() };
         for (i, set) in self.buckets.iter_mut().enumerate() {
-            for (&(mat, geo, lod), batch) in set {
+            for (&(path, mat, geo, lod), batch) in set {
                 let start = sub.indices.len() as u32;
                 let tris = res.meshes[geo].ranges[lod].len() as u64 / 3 * batch.len() as u64;
                 if i == 0 {
@@ -926,7 +974,7 @@ impl DrawList {
                     self.stats.shadow_triangles += tris;
                 }
                 sub.indices.append(batch);
-                sub.batches[i].push(Batch { mat, geo, lod, instances: start..sub.indices.len() as u32 });
+                sub.batches[i].push(Batch { path, mat, geo, lod, instances: start..sub.indices.len() as u32 });
             }
         }
         self.stats.frame_bytes = (sub.indices.len() * 4 + self.dynamic.len() * size_of::<Instance>()) as u64;

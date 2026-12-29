@@ -280,32 +280,40 @@ fn transform(v:Input,m:mat4x4f,bone:u32)->mat4x4f {
     }
     return model;
 }
-fn position(p:vec3f,m:mat4x4f,o:Object,t:f32)->Deformed {
+fn position(p:vec3f,m:mat4x4f,o:Object,t:f32,contact:bool)->Deformed {
     var w=(m*vec4f(p,1.)).xyz;
     if o.flags.y!=1u && o.detail.z>0. {
         let gust=sin(w.x*0.8+t*2.4+w.z*0.31)+0.5*sin(w.z*1.54+t*3.8);
         let strength=frame.weather.x*o.detail.z*gust*clamp(p.y,0.,1.)*0.16;
         w+=vec3f(1.,-0.06,0.55)*strength;
     }
-    if (o.flags.w&786432u)!=0u {return ground_contact(w,m,o);}
+    if contact && (o.flags.w&786432u)!=0u {return ground_contact(w,m,o);}
     return unchanged(w);
 }
-@vertex fn geometry_vs(v:Input)->Raster {
+@vertex fn land_vs(v:Input)->Raster {return vertex(v,1u);}
+@vertex fn rigid_vs(v:Input)->Raster {return vertex(v,0u);}
+@vertex fn geometry_vs(v:Input)->Raster {return vertex(v,2u);}
+fn vertex(v:Input,path:u32)->Raster {
     let object_id=visible_indices[v.instance];
     let o=objects[object_id];
-    if o.flags.y==1u {
+    if path==1u {
         let g=landscape_vertex(v,o);
         let tangent=safe_unit(vec3f(1.,0.,0.)-g.normal*g.normal.x);
         let current=vec4f(g.world,1.);
         return Raster(frame.vp*current,g.world,g.normal,vec4f(tangent,-1.),g.masks,g.weights,object_id,frame.prev_vp*current,g.tint,g.surface);
     }
     let model=transform(v,o.model,o.flags.z);
-    let point=position(v.p,model,o,frame.eye.w);
+    let point=position(v.p,model,o,frame.eye.w,path==2u);
     let p=point.world;
     var last=vec4f(0.,0.,0.,1.);
     if frame.temporal.w>0. {
-        let prev=transform(v,o.previous,select(0u,u32(o.detail.w),o.flags.z!=0u));
-        last=frame.prev_vp*vec4f(position(v.p,prev,o,frame.prev_eye.w).world,1.);
+        // Static, resident scatter only needs camera reprojection.
+        var old=p;
+        if o.flags.y<2u || o.detail.z>0. || o.flags.z!=0u {
+            let prev=transform(v,o.previous,select(0u,u32(o.detail.w),o.flags.z!=0u));
+            old=position(v.p,prev,o,frame.prev_eye.w,path==2u).world;
+        }
+        last=frame.prev_vp*vec4f(old,1.);
     }
     let a=warp_axis(model[0].xyz,point.dy);
     let b=warp_axis(model[1].xyz,point.dy);
@@ -326,9 +334,20 @@ fn shadow_vertex(v:Input,cascade:u32)->ShadowRaster {
         let terrain_vertex=landscape_vertex(v,o);
         return ShadowRaster(frame.cascades[cascade]*vec4f(terrain_vertex.world,1.),vec2f(0.),vec2f(0.,1.));
     }
-    let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w).world;
+    let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,true).world;
     return ShadowRaster(frame.cascades[cascade]*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
 }
+fn simple_shadow(v:Input,cascade:u32)->ShadowRaster {
+    let o=objects[visible_indices[v.instance]];
+    let p=position(v.p,transform(v,o.model,o.flags.z),o,frame.eye.w,false).world;
+    return ShadowRaster(frame.cascades[cascade]*vec4f(p,1.),v.uv*o.detail.xy,vec2f(o.surface.w,o.base.a));
+}
+@vertex fn depth0(v:Input)->@builtin(position) vec4f{return simple_shadow(v,0u).pos;}
+@vertex fn depth1(v:Input)->@builtin(position) vec4f{return simple_shadow(v,1u).pos;}
+@vertex fn depth2(v:Input)->@builtin(position) vec4f{return simple_shadow(v,2u).pos;}
+@vertex fn leaf0(v:Input)->ShadowRaster {return simple_shadow(v,0u);}
+@vertex fn leaf1(v:Input)->ShadowRaster {return simple_shadow(v,1u);}
+@vertex fn leaf2(v:Input)->ShadowRaster {return simple_shadow(v,2u);}
 @vertex fn sun0(v:Input)->ShadowRaster {return shadow_vertex(v,0u);}
 @vertex fn sun1(v:Input)->ShadowRaster {return shadow_vertex(v,1u);}
 @vertex fn sun2(v:Input)->ShadowRaster {return shadow_vertex(v,2u);}
@@ -635,15 +654,20 @@ struct GBuffer {
     @location(3) id:u32,
     @location(4) motion:vec2f,
 }
-@fragment fn geometry_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {
+// Literal paths let the driver remove unneeded terrain and alpha work.
+@fragment fn solid_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {return shade(v,front,0u);}
+@fragment fn land_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {return shade(v,front,1u);}
+@fragment fn geometry_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {return shade(v,front,2u);}
+@fragment fn cutout_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {return shade(v,front,3u);}
+fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     let o=objects[v.index];
     var s:Surface;
-    let is_land=o.flags.y==1u;
+    let is_land=path==1u;
     var substrate=o;
     var point=v;
     var coat=select(0.,1.,is_land);
     let width=1.5*sq(f32(o.flags.w>>25u)/127.);
-    if !is_land && width>0. && frame.land.w!=0u {
+    if path==2u && width>0. && frame.land.w!=0u {
         substrate=objects[frame.land.x];
         let grid=substrate.model[0];
         let p=v.world;
@@ -762,7 +786,7 @@ struct GBuffer {
         rough=mix(rough,0.7,amount);
     }
     let bits=(u32(clamp(o.emission.w,0.,1.)*127.)<<24u)|(o.flags.w<<31u);
-    if base.a<o.surface.w {discard;}
+    if path>=2u && base.a<o.surface.w {discard;}
     let old_uv=v.last.xy/max(v.last.w,0.0001)*vec2f(0.5,-0.5)+0.5;
     let motion=v.pos.xy*frame.resolution.zw-frame.temporal.xy-old_uv;
     var glow=select(o.emission.rgb*s.glow,s.glow,o.flags.y==1u);
