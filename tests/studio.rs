@@ -549,3 +549,56 @@ fn wire_actions_edit_and_review_without_mutating_the_scene() -> Result<()> {
     assert_eq!(app.studio.editor.scene, wired);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn compare_mesh_levels_and_return_to_authoring() -> Result<()> {
+    let path = std::path::PathBuf::from("projects/Stillwater/Canopy.dream");
+    let scene = Scene::load(&path)?;
+    let mut editor = Editor::new(path, scene.clone(), false);
+    editor.options.quality = Quality::Balanced;
+    editor.selection = Selection::Object(173);
+    editor.drawer = Drawer::Model;
+    let mut app = Offscreen::new(editor, [1600, 960])?;
+    app.run(5)?;
+    let costs = |app: &Offscreen| {
+        let rows = app.studio.renderer.geometry_costs.as_ref().unwrap();
+        let mut result = [[0u64; 3]; 3];
+        for (i, value) in result.iter_mut().enumerate() {
+            if let Some(row) = rows.iter().find(|r| r.id == 10 + i as u32) {
+                *value = row.lod;
+            }
+        }
+        result
+    };
+    let amounts = costs(&app);
+    assert!(
+        amounts[0][0] > amounts[1][1] && amounts[1][1] > amounts[2][2] && amounts[2][2] >= 55626,
+        "{amounts:?}"
+    );
+    for (i, row) in amounts.iter().enumerate() {
+        assert_eq!(row[i], row.iter().sum::<u64>());
+    }
+    let origin = app.studio.editor.viewport.left_top();
+    click(&mut app, origin + vec2(225., -19.))?;
+    app.run(2)?;
+    let solo = costs(&app);
+    assert_eq!(solo, [[0; 3], [0; 3], amounts[2]]);
+    let p = app.studio.editor.viewport.center();
+    let pixels = app.read()?;
+    app.tick(vec![Event::PointerMoved(p), mouse(p, true)], DT)?;
+    app.tick(vec![Event::PointerMoved(p + vec2(92., 39.))], DT)?;
+    app.tick(vec![mouse(p + vec2(92., 39.), false)], DT)?;
+    app.run(3)?;
+    assert!(pixels.as_raw() != app.read()?.as_raw());
+    click(&mut app, origin + vec2(33., -19.))?;
+    app.run(3)?;
+    assert_eq!(costs(&app), amounts);
+    assert_eq!(app.studio.editor.scene, scene);
+    app.studio.editor.drawer = Drawer::Assets;
+    app.run(2)?;
+    assert!(app.studio.renderer.resources.field.is_some());
+    assert!(app.studio.renderer.geometry_costs.is_none());
+    assert_eq!(app.studio.editor.scene, scene);
+    Ok(())
+}

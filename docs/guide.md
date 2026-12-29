@@ -228,6 +228,17 @@ Projects, packaged games and offline movies use the built-in renderer. To ship y
 
 Open **F2 → Profiler** and toggle **Cull hidden detail** while facing a wall, ridge or dense group of trees. Compare CPU, geometry and total time. The hidden count estimates how many objects the GPU omits after drawing solid surfaces. This option is off by default. Skipping distant objects can help in sheltered areas, while the extra depth pass can take longer than drawing them in open country.
 
+## Compare model detail
+
+Select an object in the hierarchy and choose **Mesh → Inspect**, or open the **Model** tab and pick an object. The preview uses the materials and scale from that object and displays one example of an instance population. The editor keeps the preview camera, lights, temporary copies and playback separate from your scene.
+
+- **Compare** draws full, medium and distant geometry in one lineup. The table lists triangle counts by material. Click a level in the table or toolbar for a closer look.
+- Drag to turn the model. Shift-drag to pan, scroll to zoom and double-click to fit. The rotate button starts a turntable.
+- Choose a light rig and switch between the shaded view, base color, normals, surface properties and shadow diagnostics. **Animate** runs the current clip and any material wind response. Use the step button for one frame at a time.
+- Return to any other tab to view the scene. Inspector edits to the actual object still save and undo normally.
+
+Try `.\dreamlight-cli.exe snapshot --panel model --select 173 -o hazel.png` to capture the comparison for the Canopy hazel.
+
 ## Prepare a cutout mesh
 
 To make a silhouette without painting a mask, start with a detailed mesh whose UVs cover the shape of the object. A card that is already rectangular will produce a rectangle. The command works offline on glTF or GLB files and needs no graphics device.

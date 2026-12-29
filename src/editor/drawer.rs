@@ -44,7 +44,7 @@ fn subject_controls(ui: &mut Ui, s: &mut Sequence, entities: &[Entity], post: &P
         line(ui);
     }
 }
-const TABS: [(Drawer, &str, &str); 10] = [
+const TABS: [(Drawer, &str, &str); 11] = [
     (Drawer::Assets, ic::FOLDER_OPEN, "Assets"),
     (Drawer::Biomes, ic::LEAF, "Biomes"),
     (Drawer::Fracture, ic::LIGHTNING, "Fracture"),
@@ -55,6 +55,7 @@ const TABS: [(Drawer, &str, &str); 10] = [
     (Drawer::Mixer, ic::WAVEFORM, "Audio"),
     (Drawer::Profiler, ic::GAUGE, "Profiler"),
     (Drawer::Console, ic::TERMINAL_WINDOW, "Console"),
+    (Drawer::Model, ic::CUBE, "Model"),
 ];
 fn kind(key: &str) -> Kind {
     if project::is_model(key) || BUILTINS.contains(&key) {
@@ -169,6 +170,7 @@ impl Editor {
             Drawer::Assets => self.asset_browser(ui, r),
             Drawer::Biomes => self.biome_drawer(ui, r),
             Drawer::Fracture => self.fracture_drawer(ui),
+            Drawer::Model => self.inspect_model(ui, r),
             Drawer::Timeline => self.sequence(ui, r),
             Drawer::Logic => self.connections(ui),
             Drawer::Script => self.script_editor(ui),

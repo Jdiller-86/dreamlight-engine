@@ -209,7 +209,9 @@ impl Editor {
     pub(super) fn scene_view(&mut self, ui: &mut Ui, r: &mut Renderer, texture: eg::TextureId, dt: f32) {
         if !self.maximized {
             eg::Panel::top("View tools").resizable(false).exact_size(39.).frame(panel(BAR, 6)).show(ui, |ui| {
-                if self.fracture_active() {
+                if self.inspecting() {
+                    self.gallery.tools(ui);
+                } else if self.fracture_active() {
                     self.bench.tools(ui, r);
                 } else {
                     self.toolbar(ui)
@@ -220,6 +222,10 @@ impl Editor {
             let response = image(ui, texture);
             let rect = response.rect;
             self.viewport = rect;
+            if self.inspecting() {
+                self.gallery.orbit(ui, &response);
+                return;
+            }
             if self.fracture_active() {
                 self.bench.orbit(ui, &response);
                 return;

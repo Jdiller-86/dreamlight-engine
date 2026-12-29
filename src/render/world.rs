@@ -1175,6 +1175,7 @@ pub struct DrawList {
     // Distance, material, geometry, LOD and visible object index.
     transparent: Vec<(f32, usize, usize, usize, u32)>,
     pub(super) shade_transparency: bool,
+    pub(super) preview_lods: Option<[Id; 3]>,
     frusta: [Frustum; 4],
     update: [bool; 3],
     active_passes: u8,
@@ -1215,6 +1216,7 @@ impl DrawList {
             buckets: Default::default(),
             transparent: vec![],
             shade_transparency: true,
+            preview_lods: None,
             frusta: matrices.map(Frustum::new),
             eye,
             lod_scale,
@@ -1306,6 +1308,14 @@ impl DrawList {
             } else {
                 2
             });
+        }
+        if let Some(ids) = self.preview_lods {
+            let index = idx as usize;
+            let subject =
+                self.resident.get(index).unwrap_or_else(|| &self.dynamic[index - self.resident.len()]);
+            if let Some(lod) = ids.iter().position(|&id| id != 0 && id == subject.flags[0]) {
+                level = lod;
+            }
         }
         let mut mask = passes.any
             & if cast && size >= 0.0025 {

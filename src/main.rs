@@ -527,6 +527,7 @@ fn main() -> Result<()> {
                 "script" => Drawer::Script,
                 "shaders" | "wgsl" => Drawer::Shaders,
                 "fracture" => Drawer::Fracture,
+                "model" => Drawer::Model,
                 _ => anyhow::bail!("Unknown tools panel {panel}"),
             };
             if let Some(report) = logic_report {

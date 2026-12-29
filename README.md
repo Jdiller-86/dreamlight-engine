@@ -21,6 +21,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Make a landscape.** Sculpt or import a height field, draw a path, paint density, and combine slope, material, drainage and proximity masks. One layer can alter relief, surface weights and several populations of plants or debris. Save tree and litter recipes or promote a single scattered instance to an editable object.
 - **Erode a trail.** Paint rainfall, tune the resistance of each material and preview cuts and deposits. Use either result to scatter exposed stone, fallen needles or plants.
 - **Dress a mesh.** Grow moss on a rock field or shelf fungi on tree trunks. Select a material, set the facing direction and let each patch tint the surface beneath it. Save the mesh and its layers together as a prefab.
+- **Compare a model.** Turn a mesh under different lighting, scrub its animation clips and check the full, medium and distant versions together. Inspect triangle counts by material.
 - **Inspect a surface.** Shift-click the viewport to read the actual material and terrain layers. Tune the physical scale and relief of scans, adjust how soil coats stones, and set the depth and sound of a footfall by material.
 - **Light a scene.** Bake a directional light field and local HDR reflections. Use the mirror view to see which parts of the forest a moving vehicle reflects.
 - **Shape mist.** Place moving banks of fog and clearings. Light the air with the sun, points and spots. Inspect the scattered light and its GPU cost separately.

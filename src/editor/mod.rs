@@ -5,6 +5,7 @@ mod chrome;
 mod cook;
 mod drawer;
 mod fracture;
+mod gallery;
 mod grading;
 mod inspector;
 mod logic;
@@ -68,6 +69,7 @@ pub enum Drawer {
     Script,
     Shaders,
     Fracture,
+    Model,
     Mixer,
     Profiler,
     Console,
@@ -223,6 +225,7 @@ pub struct Editor {
     script: ScriptPad,
     shader_pad: shaders::Panel,
     bench: fracture::Bench,
+    gallery: gallery::Gallery,
     brush: Stroke,
     tracks: tracks::TrackTools,
     layers: biomes::LayerTools,
@@ -320,6 +323,7 @@ impl Editor {
             script: Default::default(),
             shader_pad: Default::default(),
             bench: Default::default(),
+            gallery: Default::default(),
             brush: Default::default(),
             tracks: Default::default(),
             layers: Default::default(),
@@ -431,6 +435,7 @@ impl Editor {
     }
     pub fn play(&mut self, r: &mut Renderer) -> Result<()> {
         self.bench.close(r);
+        self.gallery.close(r);
         self.playback = None;
         r.prepare(&self.scene)?;
         let game = Game::start(&self.scene, self.root(), Some(&r.resources))?;
@@ -500,6 +505,7 @@ impl Editor {
     }
     fn reload(&mut self, r: &mut Renderer) -> Result<()> {
         self.bench.close(r);
+        self.gallery.close(r);
         self.assets = project::scan(self.root())?;
         self.previews.clear();
         self.preview_failures.clear();
@@ -1082,6 +1088,7 @@ impl Editor {
             self.chrome(ui, r);
         }
         self.tick_fracture(ui, r, dt);
+        self.prepare_gallery(r, dt);
         self.scene_view(ui, r, texture, dt);
         self.overlays(ui, r);
         if !self.dropped.is_empty() && self.requested.is_none() {
@@ -1205,6 +1212,10 @@ impl Editor {
             options.selected = 0;
             options.time = g.time;
             (&g.scene, &g.camera)
+        } else if self.inspecting()
+            && let Some(scene) = self.gallery.world(&mut options)
+        {
+            scene
         } else if self.fracture_active()
             && let Some((scene, cam, t)) = self.bench.world()
         {
@@ -1222,11 +1233,12 @@ impl Editor {
             (&self.scene, &self.camera)
         };
         r.resize(size, options.quality, &scene.environment.sky)?;
-        let collect = self.drawer == Drawer::Profiler
-            && self.profile_page == ProfilePage::Objects
-            && self.drawer_open
-            && self.game.is_none()
-            && !self.maximized;
+        let collect = self.inspecting()
+            || self.drawer == Drawer::Profiler
+                && self.profile_page == ProfilePage::Objects
+                && self.drawer_open
+                && self.game.is_none()
+                && !self.maximized;
         if collect != r.geometry_costs.is_some() {
             r.geometry_costs = collect.then(Vec::new);
         }

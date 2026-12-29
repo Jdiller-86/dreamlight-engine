@@ -1099,7 +1099,12 @@ impl Editor {
                         m.part = -1;
                     }
                     let n = model.parts_for(m.part).map(|p| p.geometry.indices.len() / 3).sum::<usize>();
-                    quiet(ui, format!("{n} triangles   ·   {} clips", model.rig.clips.len()));
+                    ui.horizontal(|ui|{
+                        quiet(ui, format!("{n} triangles   ·   {} clips", model.rig.clips.len()));
+                        if flat(ui,"Inspect",self.drawer==Drawer::Model).on_hover_text("Compare mesh detail levels and materials in isolation").clicked(){
+                            drawer=Some(Drawer::Model);
+                        }
+                    });
                 }
                 slider(ui, "Detail bias", &mut m.lod_bias, 0.2..=4.);
                 let mut limit = m.full_detail > 0.;

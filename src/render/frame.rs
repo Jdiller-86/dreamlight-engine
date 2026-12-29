@@ -21,6 +21,8 @@ pub struct Options {
     pub view: ViewMode,
     pub selected: Id,
     pub preview_mask: Id,
+    /// Model viewer overrides. Each ID requests the corresponding mesh detail level.
+    pub preview_lods: Option<[Id; 3]>,
     pub hide_scatter: bool,
     pub baking: bool,
     pub capture: bool,
@@ -40,6 +42,7 @@ impl Default for Options {
             occlusion: false,
             time: 0.,
             preview_mask: 0,
+            preview_lods: None,
             hide_scatter: false,
             baking: false,
             capture: false,
@@ -154,6 +157,7 @@ impl Uniform {
         let panes = [vp, cascades[0], cascades[1], cascades[2]];
         cache.matrices = cascades;
         let mut list = DrawList::new(camera.position, panes, options.quality, size, cache.update);
+        list.preview_lods = options.preview_lods;
         list.shade_transparency = options.view == ViewMode::Lit || options.baking || options.capture;
         list.shadow_texel = splits.map(|r| 2. * r / pixels);
         if !options.baking && !options.capture {
