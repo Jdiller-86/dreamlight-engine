@@ -76,6 +76,14 @@ The four material slots combine color, tangent normals, roughness, occlusion, me
 
 The [geometry shader](../shaders/geometry.wgsl) evaluates displacement and surface shading. Settled, draped and embedded geometry can follow the ground. A separate blend width carries the underlying material onto props at contact. It changes albedo, normal, roughness and occlusion while preserving picking. The **GroundBlend** diagnostic isolates this contribution. The controller collides with the physical terrain and colliders. Fine material relief and track details are visual.
 
+## Worn coatings
+
+Sedge uses [layered paint](../shaders/geometry.wgsl) on its metal housings and a separate rubber profile around the joints. The paint receives a signed curvature estimate from the change in geometric normals over the surface. The inverse tangent metric removes foreshortening. Convex areas favor exposed material and concave areas favor retained soil. Packed occlusion and the brightest vertex color channel also feed retention. On Sedge, [the prop builder](../tools/build_props.py) samples short hemisphere rays and writes ambient occlusion to vertex colors. Deeply tinted vertex paint can also darken this mask.
+
+The noise field and scratch positions use undeformed coordinates. The camera footprint filters the small grains and determines how much of a subpixel scratch reaches the pixel. The shader calculates a surface gradient from the height of the deposited or missing layer. The resulting normals, albedo, roughness and metal fraction go through the same lighting pass as the intact finish. Dust responds to the current orientation. These are shading details, with no added collision geometry.
+
+The four scalar weights and base type occupy the 24 filter bits of opaque non-transmitting materials. The upper byte selects transmission when needed. [The packer](../src/render/world.rs) skips blended surfaces, cutouts, unlit slots, emissive sources and thin layers. No additional per-instance storage or object texture is needed. The [Coating view](guide.md#wear-through-paint) writes the masks to a diagnostic attachment for the current frame.
+
 ## From a graph to a tile
 
 [Alluvium](../projects/Stillwater/assets/surfaces/Alluvium.dlgraph) combines three input images from the rocky trail scan with two periodic noise fields. A warped cellular field cracks the dried areas. The runoff mask smooths the fissures in low spots, darkens the dirt and pulls roughness toward a water film. The mask and stone tops feed both color and height. Each use of the tile shares the same output maps.

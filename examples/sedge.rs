@@ -123,6 +123,46 @@ fn main() -> Result<()> {
     animal.transform.rotation.y = 180.;
     animal.tag = "Sedge 06".into();
     animal.animation = Some(Animation::default());
+    let mesh = animal.mesh.as_mut().unwrap();
+    mesh.surface.coating = Some(Coating::default());
+    for (slot, coating) in [
+        (
+            "Basalt rubber",
+            Some(Coating {
+                chips: 0.22,
+                scratches: 0.31,
+                grime: 0.36,
+                dust: 0.35,
+                substrate: Substrate::Rubber,
+            }),
+        ),
+        (
+            "Track rubber",
+            Some(Coating {
+                chips: 0.54,
+                scratches: 0.25,
+                grime: 0.71,
+                dust: 0.23,
+                substrate: Substrate::Rubber,
+            }),
+        ),
+        (
+            "Blasted steel",
+            Some(Coating {
+                chips: 0.34,
+                scratches: 0.41,
+                grime: 0.24,
+                dust: 0.14,
+                substrate: Substrate::Alloy,
+            }),
+        ),
+        ("Piston rod", None),
+        ("Umber soil", None),
+        ("Optical glass", None),
+    ] {
+        let (_, surface) = mesh.edit_binding(slot);
+        surface.coating = coating;
+    }
     animal.walker = Some(gait);
     animal.body = Some(Body {
         motion: MotionType::Kinematic,

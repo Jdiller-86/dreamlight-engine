@@ -14581,8 +14581,206 @@
         "lod_bias": 1.0,
         "material": "",
         "part": -1,
+        "slots": {
+          "Basalt rubber": {
+            "material": "",
+            "surface": {
+              "coating": {
+                "chips": 0.2199999988079071,
+                "dust": 0.3499999940395355,
+                "grime": 0.36000001430511475,
+                "scratches": 0.3100000023841858,
+                "substrate": "Rubber"
+              },
+              "cutoff": -1.0,
+              "emission": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maps": "",
+              "metallic": -1.0,
+              "normal": 1.0,
+              "roughness": -1.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "transmission": 0.0,
+              "unlit": false,
+              "uv_scale": [
+                1.0,
+                1.0
+              ],
+              "weathering": 0.0,
+              "wind": 0.0
+            }
+          },
+          "Blasted steel": {
+            "material": "",
+            "surface": {
+              "coating": {
+                "chips": 0.3400000035762787,
+                "dust": 0.14000000059604645,
+                "grime": 0.23999999463558197,
+                "scratches": 0.4099999964237213,
+                "substrate": "Alloy"
+              },
+              "cutoff": -1.0,
+              "emission": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maps": "",
+              "metallic": -1.0,
+              "normal": 1.0,
+              "roughness": -1.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "transmission": 0.0,
+              "unlit": false,
+              "uv_scale": [
+                1.0,
+                1.0
+              ],
+              "weathering": 0.0,
+              "wind": 0.0
+            }
+          },
+          "Optical glass": {
+            "material": "",
+            "surface": {
+              "cutoff": -1.0,
+              "emission": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maps": "",
+              "metallic": -1.0,
+              "normal": 1.0,
+              "roughness": -1.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "transmission": 0.0,
+              "unlit": false,
+              "uv_scale": [
+                1.0,
+                1.0
+              ],
+              "weathering": 0.0,
+              "wind": 0.0
+            }
+          },
+          "Piston rod": {
+            "material": "",
+            "surface": {
+              "cutoff": -1.0,
+              "emission": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maps": "",
+              "metallic": -1.0,
+              "normal": 1.0,
+              "roughness": -1.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "transmission": 0.0,
+              "unlit": false,
+              "uv_scale": [
+                1.0,
+                1.0
+              ],
+              "weathering": 0.0,
+              "wind": 0.0
+            }
+          },
+          "Track rubber": {
+            "material": "",
+            "surface": {
+              "coating": {
+                "chips": 0.5400000214576721,
+                "dust": 0.23000000417232513,
+                "grime": 0.7099999785423279,
+                "scratches": 0.25,
+                "substrate": "Rubber"
+              },
+              "cutoff": -1.0,
+              "emission": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maps": "",
+              "metallic": -1.0,
+              "normal": 1.0,
+              "roughness": -1.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "transmission": 0.0,
+              "unlit": false,
+              "uv_scale": [
+                1.0,
+                1.0
+              ],
+              "weathering": 0.0,
+              "wind": 0.0
+            }
+          },
+          "Umber soil": {
+            "material": "",
+            "surface": {
+              "cutoff": -1.0,
+              "emission": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maps": "",
+              "metallic": -1.0,
+              "normal": 1.0,
+              "roughness": -1.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "transmission": 0.0,
+              "unlit": false,
+              "uv_scale": [
+                1.0,
+                1.0
+              ],
+              "weathering": 0.0,
+              "wind": 0.0
+            }
+          }
+        },
         "source": "assets/instruments/sedge.glb",
         "surface": {
+          "coating": {
+            "chips": 0.47999998927116394,
+            "dust": 0.23999999463558197,
+            "grime": 0.3100000023841858,
+            "scratches": 0.5699999928474426,
+            "substrate": "Steel"
+          },
           "cutoff": -1.0,
           "emission": [
             0.0,

@@ -45,7 +45,7 @@ struct Object {
     previous: mat4x4f,
     base: vec4f,
     emission: vec3f,
-    transmission: u32, // filter RGB, strength and diffuse transmission flag
+    transmission: u32, // filter RGB + strength + thin flag, or coating if high byte is zero
     surface: vec4f,
     detail: vec4f,
     flags: vec4u,

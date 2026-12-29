@@ -210,6 +210,35 @@ fn transmission_control(ui: &mut Ui, s: &mut Surface, imported: Option<&ThinLaye
         *view = if active { ViewMode::Lit } else { ViewMode::Transmission };
     }
 }
+fn coating_control(ui: &mut Ui, s: &mut Surface, view: &mut ViewMode) {
+    let mut enabled = s.coating.is_some();
+    if ui
+        .checkbox(&mut enabled, "Layered paint wear")
+        .on_hover_text(
+            "Add chipped edges, scratches, grime and dust to an opaque material. Works on moving models.",
+        )
+        .changed()
+    {
+        s.coating = enabled.then(Coating::default);
+        if !enabled && *view == ViewMode::Coating {
+            *view = ViewMode::Lit;
+        }
+    }
+    let Some(c) = &mut s.coating else { return };
+    combo(ui, "Under paint", &mut c.substrate, Substrate::ALL);
+    slider(ui, "Edge loss", &mut c.chips, 0.0..=1.);
+    slider(ui, "Scratches", &mut c.scratches, 0.0..=1.);
+    slider(ui, "Grime", &mut c.grime, 0.0..=1.);
+    slider(ui, "Dust", &mut c.dust, 0.0..=1.);
+    let active = *view == ViewMode::Coating;
+    if flat(ui, "Inspect wear", active).clicked() {
+        *view = if active { ViewMode::Lit } else { ViewMode::Coating };
+    }
+    if *view == ViewMode::Coating {
+        quiet(ui, "Amber shows exposed edges and scratches, cyan shows grime and violet shows dust.");
+    }
+    quiet(ui, "Applies to opaque, non-emissive surfaces. Smooth bevels catch edge wear.");
+}
 fn choose_material_slot(ui: &mut Ui, m: &mut Mesh, selected: &mut String, r: &Renderer) -> bool {
     if let Some(model) = r.resources.model(&m.source) {
         let slots: std::collections::BTreeSet<&str> =
@@ -1365,6 +1394,7 @@ impl Editor {
                         slider(ui, "Normals", &mut s.normal, 0.0..=3.);
                         transmission_control(ui, s, source_filter, &mut self.options.view);
                         slider(ui, "Weathering", &mut s.weathering, 0.0..=1.);
+                        coating_control(ui,s,&mut self.options.view);
                         value(ui, "Soil blend (m)", &mut s.ground_blend, 0.0..=1.5, 0.0005);
                         if s.ground_blend > 0. {
                             if flat(ui, "Preview soil blend", self.options.view == ViewMode::GroundBlend)

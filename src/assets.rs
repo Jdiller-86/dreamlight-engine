@@ -733,6 +733,7 @@ pub fn read_binding(root: &Path, material: &str, local: &Surface) -> Result<Surf
     let path = resolve(root, material)?;
     let s: Surface = serde_json::from_slice(&std::fs::read(path)?)?;
     ensure!(s.thin.as_ref().is_none_or(ThinLayer::valid), "Invalid diffuse transmission in {material}");
+    ensure!(s.coating.as_ref().is_none_or(crate::scene::Coating::valid), "Invalid coating in {material}");
     Ok(s)
 }
 #[cfg(test)]

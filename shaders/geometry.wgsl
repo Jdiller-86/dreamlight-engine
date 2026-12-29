@@ -456,6 +456,94 @@ fn volume_noise(p:vec3f)->f32{
     let st=p.xy+vec2f(43.,17.)*k;
     return mix(noise(st),noise(st+vec2f(43.,17.)),f*f*(3.-2.*f));
 }
+
+// Coating loss and dirt use rest positions so a moving panel carries its scars.
+struct CoatedSurface {
+    tint:vec3f, metal:f32, rough:f32, ambient:f32, depth:f32, masks:vec3f,
+}
+fn scrape(p:vec2f,fw:f32)->f32{
+    let tile=floor(p);
+    let seed=hash12(tile);
+    if seed<0.43 {return 0.;}
+    // A single impact may catch the paint twice. The marks share a
+    // direction and a bend but taper at different rates.
+    let jitter=vec2f(hash12(tile-3.71),hash12(tile+7.9))-0.5;
+    let d=fract(p)-0.5-jitter*0.27;
+    let angle=vec2f(hash12(tile+24.1)-0.38,0.59*hash12(tile+57.7)-0.295);
+    let axis=angle*inverseSqrt(max(1.e-8,dot(angle,angle)));
+    let x=dot(d,axis);
+    let span=0.115+0.225*hash12(tile-19.8);
+    let end=max(0.,1.-sq(x/span));
+    let y=dot(d,vec2f(-axis.y,axis.x))+x*x*(seed-0.61)*0.47;
+    let w=clamp(fw*0.6,1.e-5,0.07);
+    let r=(0.002+0.0043*jitter.x)*end;
+    let main=clamp((r+w-abs(y))/(2.*w),0.,1.)+clamp((r+w+abs(y))/(2.*w),0.,1.)-1.;
+    let lip=abs(y+0.039+jitter.y*0.046-x*0.04);
+    let other=min(0.65,0.57*r/w)*smoothstep(-w,w,0.72*r-lip)*smoothstep(0.61,0.81,seed);
+    return clamp(main+other,0.,1.)*(1.-smoothstep(0.036,0.094,fw));
+}
+fn coat_material(v:Raster,base:vec3f,r:f32,m:f32,ao:f32,width:f32,coeff:vec4f,kind:u32)->CoatedSurface {
+    let dx=dpdx(v.world);
+    let dy=dpdy(v.world);
+    let nx=dpdx(v.normal);
+    let ny=dpdy(v.normal);
+    // Differential of the geometric normal in the surface tangent plane.
+    // Removing the screen-space metric keeps a tilted bevel the same width.
+    let first=vec3f(dot(dx,dx),dot(dx,dy),dot(dy,dy));
+    let second=vec3f(dot(dx,nx),dot(dx,ny)+dot(dy,nx),dot(dy,ny));
+    let det=max(1.e-17,first.x*first.z-first.y*first.y);
+    let bend=dot(vec3f(first.z,-first.y,first.x),second)/det;
+    let exposed=smoothstep(6.,64.,bend);
+    let concave=smoothstep(4.,48.,-bend);
+    let cavity=clamp((1.-ao)+max(0.,1.-max(v.color.x,max(v.color.y,v.color.z)))*1.53+concave*0.51,0.,1.);
+    let p=v.local;
+    let q=vec2f(p.x-p.z*0.573,p.y+p.z*0.79);
+    let broad=volume_noise(p*5.71+1.6)-0.5;
+    let fleck=volume_noise(p*17.31+3.73)-0.5;
+    let silt=volume_noise(p*51.7+1.3)-0.5;
+    let clod=(volume_noise(p*147.1)-0.5)*(1.-smoothstep(0.0035,0.013,width));
+    let grain=(volume_noise(p*431.7)-0.5)*(1.-smoothstep(0.0012,0.006,width));
+    let speck=(volume_noise(p*1211.4)-0.5)*(1.-smoothstep(0.00043,0.002,width));
+    let run=noise(q*vec2f(106.,9.5)+1.24*broad)-0.5;
+    let grit=0.72*silt+0.96*clod+0.74*grain+0.41*speck;
+    let chips=0.56*fleck+0.19*broad+grit;
+    let crisp=0.055+min(0.13,width*21.);
+    let score=(1.-min(0.76,cavity*0.78))*(0.73*exposed+chips)+coeff.x*0.84-1.10;
+    let chip=smoothstep(-crisp,crisp,score)*min(1.,coeff.x*3.);
+    let primer=smoothstep(-0.15-crisp,crisp,score)*min(1.,coeff.x*3.);
+    let cuts=scrape(q*9.4+vec2f(0.38,0.27),width*9.4)
+        +scrape(vec2f(p.y+p.z*0.39,p.x-p.z*0.69)*19.51+0.72,width*19.51)
+        +0.66*scrape(vec2f(p.y+p.x*0.48,p.z-p.x*0.32)*25.87+0.9,width*25.87);
+    let mark=clamp(cuts*coeff.y*1.64*(0.93+fleck-clod)*max(0.,1.-cavity),0.,1.);
+    let cut=max(chip,mark);
+    var raw=vec3f(0.29,0.315,0.334);
+    var metal=0.88;
+    if kind==1u {raw=vec3f(0.56,0.55,0.525);metal=0.92;}
+    if kind==2u {raw=vec3f(0.119,0.051,0.023);metal=0.11;}
+    if kind==3u {raw=vec3f(0.061,0.054,0.041);metal=0.;}
+    let under=mix(vec3f(0.092,0.036,0.013),raw,0.12);
+    let bleach=0.21*broad+0.075*run+0.113*fleck+0.113*grit+0.13*speck;
+    let imperfections=clamp(coeff.x+coeff.z+coeff.w,0.,1.);
+    let intact=base*max(0.4,1.+imperfections*(bleach+0.16*grain+0.13*silt));
+    let chipped=mix(mix(intact,under,primer*0.79),raw*(0.89+0.56*grain+0.23*silt),cut);
+    let pool=0.23*broad+0.51*fleck+0.3*run+0.57*grit;
+    let g=0.66*cavity+0.17*concave+pool+coeff.z*0.84-0.81;
+    let crust=smoothstep(-0.08-crisp,0.18+crisp,g)*min(1.,coeff.z*3.6);
+    let top=clamp(v.normal.y*0.74+0.21,0.,1.);
+    let film=coeff.w*clamp(0.14+0.43*cavity+0.22*run+0.46*silt+0.35*fleck+0.18*grit+top*0.52,0.,1.);
+    let clay=vec3f(0.071,0.033,0.015)*max(0.18,0.92+0.85*silt+0.9*grain+0.81*clod);
+    let soil=mix(chipped,clay,crust);
+    let patina=mix(soil*(1.-0.34*film),vec3f(0.216,0.125,0.053),0.49*film);
+    var rough=clamp(r+(0.06+0.126*fleck+0.17*grit+0.09*run)*imperfections,0.06,1.);
+    rough=mix(rough,0.341+0.23*grain,cut);
+    rough=mix(rough,0.718+0.16*grain+0.15*silt,crust);
+    rough=mix(rough,0.866,film);
+    let height=0.00117*crust*(1.+0.56*grain+0.29*clod)-0.00045*chip-0.00023*mark
+        +imperfections*(0.000077*grain+0.000062*speck);
+    return CoatedSurface(patina,mix(m,metal,cut)*(1.-crust)*(1.-film),rough,
+         ao*(1.-crust*0.18-0.12*concave*imperfections),height,vec3f(cut,crust,film));
+}
+
 fn bark(v:Raster,uv:vec2f,moss_amount:f32)->Surface {
     let n=safe_unit(v.normal);
     let t=safe_unit(v.tangent.xyz-n*dot(n,v.tangent.xyz));
@@ -1051,6 +1139,26 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         rough=clamp(rough+wear*(0.09+patina*0.21+grain*0.085+erosion*0.123),0.05,1.);
         n=safe_unit(n+wear*(t*grain+b*pin)*0.091);
     }
+    var condition=vec3f(0.);
+    let coating=o.transmission;
+    if !is_land && coating>0u && coating<0x1000000u {
+        let profile=vec4f(f32(coating&63u)/63.,f32((coating>>6u)&31u)/31.,
+                          f32((coating>>11u)&63u)/63.,f32((coating>>17u)&31u)/31.);
+        let coat_layer=coat_material(v,albedo,rough,metal,s.arm.r,footprint,profile,coating>>22u);
+        albedo=coat_layer.tint;
+        rough=coat_layer.rough;
+        metal=coat_layer.metal;
+        s.arm.r=coat_layer.ambient;
+        condition=coat_layer.masks;
+        // Displaced surface gradient, without a tangent-space seam.
+        let dx=dpdx(v.world);
+        let dy=dpdy(v.world);
+        let bitan=cross(dy,n);
+        let tan=cross(n,dx);
+        let area=dot(dx,bitan);
+        let gradient=bitan*dpdx(coat_layer.depth)+tan*dpdy(coat_layer.depth);
+        n=safe_unit(n-gradient*sign(area)/max(0.0000001,abs(area)));
+    }
     if !is_land && coat>0. {
         let up=safe_unit(point.normal-vec3f(form.y,0.,form.z)*point.normal.y);
         let planar=safe_unit(vec3f(1.,0.,0.)-point.normal*point.normal.x);
@@ -1124,6 +1232,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         albedo=vec3f(luma(albedo))*0.15;
         rough=1.;
     }
+    if frame.modes.x==27u {glow=condition;}
     if frame.modes.x==26u {glow=vec3f(0.);}
     if frame.modes.x==23u {glow=select(vec3f(flexibility(o.flags.w),sqrt(max(0.,v.elevation)),0.),vec3f(0.),is_land);}
     if frame.modes.x==14u {glow=vec3f(select(coat,0.,is_land),select(0.,1.,is_land),0.);}

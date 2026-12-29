@@ -1216,6 +1216,16 @@ struct Paths {
     geometry: usize,
     shadow: usize,
 }
+// Opaque finishes and transmissive sheets are disjoint. Store four wear
+// controls and a substrate in the otherwise unused filter bytes.
+fn coating_bits(c: &Coating) -> u32 {
+    let pack = |v: f32, range: f32| (v.clamp(0., 1.) * range).round() as u32;
+    let weights = pack(c.chips, 63.)
+        | (pack(c.scratches, 31.) << 6)
+        | (pack(c.grime, 63.) << 11)
+        | (pack(c.dust, 31.) << 17);
+    if weights == 0 { 0 } else { weights | ((c.substrate as u32) << 22) }
+}
 impl Instance {
     fn flexible(&self) -> bool {
         self.flags[1] != 1 && self.flags[3] & 512 == 0 && (self.flags[3] >> 10) & 255 != 0
@@ -1282,11 +1292,17 @@ impl Instance {
             Coverage::Blend => -1.,
             Coverage::Glass => -2.,
         };
-        // A shared word carries the RGB filter, the material type flag
-        // and seven-bit transmission weight. The instance stride is unchanged.
         let transmission = if let Some(t) = s.thin.as_ref().or(mat.thin.as_ref()) {
             let [r, g, b] = t.filter.to_array().map(|x| (x.clamp(0., 1.).sqrt() * 255.).round() as u32);
             r | (g << 8) | (b << 16) | (((t.amount.clamp(0., 1.) * 127.).round() as u32) << 24) | 0x8000_0000
+        } else if let Some(coat) = &s.coating
+            && s.transmission.max(mat.transmission) <= 0.
+            && cutoff == 0.
+            && !s.unlit
+            && !mat.unlit
+            && (s.emission + mat.emission).max_element() < 0.015
+        {
+            coating_bits(coat)
         } else {
             ((s.transmission.max(mat.transmission).clamp(0., 1.) * 127.).round() as u32) << 24
         };
@@ -1729,5 +1745,40 @@ impl Submission {
         let mut costs: Vec<_> = index.into_values().collect();
         costs.sort_by_key(|r| (std::cmp::Reverse(r.triangles()), std::cmp::Reverse(r.casters()), r.id));
         costs
+    }
+}
+
+#[cfg(test)]
+mod coating_tests {
+    use super::*;
+    #[test]
+    fn opaque_finish_never_overwrites_transmission_or_emission() {
+        let mut s = Surface {
+            coating: Some(Coating {
+                chips: 1.,
+                scratches: 1.,
+                grime: 1.,
+                dust: 1.,
+                substrate: Substrate::Rubber,
+            }),
+            ..Default::default()
+        };
+        let word = |m: &Material, s: &Surface| Instance::new(1, m, s, 0).transmission;
+        let mut m = Material::default();
+        assert_eq!(word(&m, &s), 0x00ff_ffff);
+        s.coating.as_mut().unwrap().chips = 0.;
+        assert_eq!(word(&m, &s), 0x00ff_ffc0);
+        m.emission = Vec3::ONE;
+        assert_eq!(word(&m, &s), 0);
+        m.emission = Vec3::ZERO;
+        m.transmission = 0.4;
+        assert_eq!(word(&m, &s), 51 << 24);
+        m.thin = Some(ThinLayer { amount: 0., filter: Vec3::Z });
+        assert_eq!(word(&m, &s), 0x80ff_0000);
+        m = Material { blend: true, ..Default::default() };
+        assert_eq!(word(&m, &s), 0);
+        m = Material { cutoff: 0.5, ..Default::default() };
+        assert_eq!(word(&m, &s), 0);
+        assert!(!Coating { chips: f32::NAN, ..Default::default() }.valid());
     }
 }

@@ -481,6 +481,12 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     if sun_vis>0.015 && dot(n,frame.sun.xyz)>-0.05 {
         sun_vis*=fine_shadow(p,dist,s.pixel.xy);
     }
+    if mode==27u {
+        let neutral=vec3f(0.02,0.024,0.029)+vec3f(min(0.37,luma(base.rgb))*0.31);
+        let dust=mix(neutral,vec3f(0.67,0.34,0.98),sqrt(extra.z));
+        let mud=mix(dust,vec3f(0.084,0.75,0.89),sqrt(extra.y));
+        return vec4f(mix(mud,vec3f(1.,0.61,0.097),sqrt(extra.x)),1.);
+    }
     if mode==26u {
         let neutral=vec3f(0.014,0.017,0.021)+vec3f(min(0.44,luma(base.rgb))*0.38);
         let bits=u32(extra.b);

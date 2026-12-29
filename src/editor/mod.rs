@@ -1301,7 +1301,11 @@ impl Editor {
             options.preview_mask = if self.layers.overlay
                 && !matches!(
                     options.view,
-                    ViewMode::Sediment | ViewMode::WaterDepth | ViewMode::PlantMotion | ViewMode::Transmission
+                    ViewMode::Sediment
+                        | ViewMode::WaterDepth
+                        | ViewMode::PlantMotion
+                        | ViewMode::Transmission
+                        | ViewMode::Coating
                 ) {
                 self.layers.selected
             } else {

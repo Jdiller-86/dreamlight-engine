@@ -50,6 +50,57 @@ def screw(pos, axis, width=.013, mat=steel):
     disc(pos, axis, width, width*.53, mat, 0, 6)
 
 
+def service_mark():
+    # Follow the rake of the front enclosure. The ink sits just above the
+    # enamel so the number stays readable all the way to the camera's near clip.
+    normal=(Y + Z*(.008/.121)).normalized()
+    vertical=(Z - Y*(.008/.121)).normalized()
+    front=Y*.6397+Z*.814
+    for side in [-1,1]:
+        for up in [-1,1]:
+            p=front+X*(side*.168)+vertical*(up*.03)
+            disc(p,normal,.006,.004,dark,.0008,12)
+            disc(p+normal*.002,normal,.0031,.002,steel,0,6)
+    panel(front-X*.083+normal*.00075,normal,"06",.101,dark)
+    panel(front+X*.066+vertical*.013+normal*.0009,normal,"S E D G E",.032,coal)
+    panel(front+X*.065-vertical*.015+normal*.0009,normal,"STILLWATER   /   SURVEY",.0105,coal)
+    # Two short contrasting enamel bands at the shoulder.
+    for i, paint in enumerate([bone, teal]):
+        y=.617-i*.019
+        z=.873+(.634-y)*(.073/.076)
+        box((0,y,z+.0012),(.316,.021,.0018),paint,0,(-.765,0,0))
+
+
+def clump(point,angle,width,depth,height):
+    # A knobbly irregular group of aggregates pushed against the sole.
+    verts=[]
+    faces=[]
+    rot=Matrix.Rotation(angle,3,'Z')
+    for offset,r in [((0,0,0),1.),((.12,.69,.43),.51),((-.09,-.71,.24),.62)]:
+        start=len(verts)
+        for layer in range(4):
+            z=layer*.62-.97
+            size=sqrt(max(0.,1.-z*z))
+            for i in range(7):
+                a=tau*i/7+layer*.57
+                factor=size*rng.uniform(.74,1.19)
+                v=Vector((cos(a)*factor,sin(a)*factor,z+rng.uniform(-.13,.13)))*r+Vector(offset)
+                verts.append(point+rot@Vector((v.x*width,v.y*depth,v.z*height)))
+                if layer:
+                    last=start+(layer-1)*7
+                    b=last+i
+                    c=last+(i+1)%7
+                    faces.extend([(b,c,c+7),(c+7,b+7,b)])
+        faces.append(tuple(range(start+6,start-1,-1)))
+        faces.append(tuple(range(start+21,start+28)))
+    mesh=bpy.data.meshes.new("Packed clay")
+    mesh.from_pydata(verts,[],faces)
+    mesh.update()
+    obj=bpy.data.objects.new("Packed clay",mesh)
+    ctx.collection.objects.link(obj)
+    finish(obj,clay)
+
+
 def bumper(end, z, mat):
     cable([(x, end*y, z+d) for x,y,d in [
         (-.308,.507,.017), (-.303,.614,.013),(-.251,.718,0),
@@ -67,6 +118,7 @@ def body():
     shell([(.752,.345,.642,.092),(.873,.335,.634,.122),(.946,.27,.558,.084)], yellow, .016)
     shell([(.944,.247,.538,.108),(.976,.245,.538,.108)], dark, .007)
     panel((0,-.643,.816),-Y,"F I E L D    S E R V I C E",.035,coal)
+    service_mark()
     for s in (-1,1):
         bumper(s,.637,steel)
         block((0,s*.643,.705),(.38,.033,.074),coal,.012)
@@ -152,6 +204,12 @@ def scanner(root):
         disc(a+Y*.027,Y,r*.54,.009,optic,.004)
         disc(a+Y*.031,Y,r*.34,.005,coal,0)
         disc(a+Y*.035+X*.007+Z*.007,Y,r*.082,.005,bone,.001,12)
+        for k in range(6):
+            angle=k*tau/6
+            bolt=a+Y*.017+(X*cos(angle)+Z*sin(angle))*r*.915
+            screw(bolt,Y,r*.048,dark)
+        screw(p+Z*.186+X*(s*.162)+Y*.131,Y,.006,steel)
+        screw(p+Z*.079+X*(s*.166)+Y*.131,Y,.006,steel)
         disc(p+Z*.135+X*(s*.202),X,.052,.024,dark,.005,20)
         disc(p+Z*.135+X*(s*.217),X,.041,.014,steel,.003,16)
         screw(p+Z*.135+X*(s*.225),X,.019,dark)
@@ -235,9 +293,12 @@ def leg(root,s,j):
         normal=X*cos(a)+Y*sin(a)
         box(foot+normal*.083-Z*.09,(.079,.061,.026),tread,.006,(0,0,a))
         screw(foot+normal*.089-Z*.043,Z,.009)
-        for k in range(2):
-            p=foot+normal*(.087+rng.random()*.023)-Z*(.075+rng.random()*.019)
-            disc(p,normal,.008+.01*rng.random(),.012,clay,.003,7)
+        tangent=Z.cross(normal)
+        for k in range(rng.randint(2,5)):
+            u=rng.uniform(-.034,.034)
+            he=rng.uniform(.004,.014)
+            p=foot+normal*rng.uniform(.111,.116)+tangent*u-Z*rng.uniform(.073,.099-he)
+            clump(p,a,rng.uniform(.006,.012),rng.uniform(.004,.018),he)
     disc(foot-Z*.089,Z,.066,.024,tread,.005,12)
     attach("Pad."+tag,foot,shin)
 

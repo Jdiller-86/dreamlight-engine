@@ -152,7 +152,8 @@ choices!(ViewMode {
     PlantMotion,
     Transmission,
     Exposure,
-    Decals
+    Decals,
+    Coating
 });
 record!(Air {
     enabled: bool = false,
@@ -814,7 +815,22 @@ impl ThinLayer {
             && self.filter.max_element() <= 1.
     }
 }
+choices!(Substrate { Steel, Alloy, Primer, Rubber });
+record!(Coating {
+    substrate: Substrate = Substrate::Steel,
+    chips: f32 = 0.48,
+    scratches: f32 = 0.57,
+    grime: f32 = 0.31,
+    dust: f32 = 0.24,
+});
+impl Coating {
+    pub fn valid(&self) -> bool {
+        [self.chips, self.scratches, self.grime, self.dust].iter().all(|x| (0.0..=1.).contains(x))
+    }
+}
 record!(Surface {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    coating: Option<Coating> = None,
     #[serde(skip_serializing_if = "Coverage::inherited")]
     coverage: Coverage = Coverage::Auto,
     #[serde(skip_serializing_if = "source_opacity")]
@@ -1712,10 +1728,12 @@ impl Scene {
                 ensure!(
                     (0.0..=1.5).contains(&m.surface.ground_blend)
                         && (0.0..=1.).contains(&m.surface.flexibility)
+                        && m.surface.coating.as_ref().is_none_or(Coating::valid)
                         && m.surface.thin.as_ref().is_none_or(ThinLayer::valid)
                         && m.slots.iter().all(|(key, slot)| !key.is_empty()
                             && (0.0..=1.5).contains(&slot.surface.ground_blend)
                             && (0.0..=1.).contains(&slot.surface.flexibility)
+                            && slot.surface.coating.as_ref().is_none_or(Coating::valid)
                             && slot.surface.thin.as_ref().is_none_or(ThinLayer::valid))
                         && (0.0..=10000.).contains(&m.full_detail),
                     "Invalid material blend or detail range on {}",

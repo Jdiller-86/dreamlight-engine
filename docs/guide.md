@@ -254,6 +254,20 @@ Shift-click a surface and follow **Edit material** in the sample window to find 
 
 Set **Coverage** to **Glass** for panes, then adjust opacity, roughness and weathering. For an ordinary translucent surface use **Blend**. **Cutout** keeps crisp edges on leaf cards. **Auto** follows imported alpha settings and treats a separate `alpha.png` silhouette as a cutout. Blended surfaces sort by instance, so split intersecting panes into separate pieces. Glass retains its own depth and motion for camera focus and selection.
 
+### Wear through paint
+
+Open Sedge and select **Pilot Sedge**. In **Motion**, scrub to 5.38 seconds for a clear view of the front panels. In **Material** choose the whole mesh or override an individual slot. Enable **Layered paint wear**.
+
+- **Under paint** sets the surface exposed by chips and scratches. Choose Steel or Alloy for a reflective base. Choose Primer or Rubber for a matte surface.
+- **Edge loss** favors convex bevels. **Scratches** adds short, tapered cuts. **Grime** lets soil gather in cavities. **Dust** settles on exposed upward surfaces. Ordinary **Weathering** remains available for broad stains.
+- **Inspect wear** shows exposed material in amber, built-up grime in cyan and the dust film in violet. Switch back to **Lit** to check the roughness, highlights and shallow relief.
+
+The finish applies to opaque, lit materials without transmission or emission. A hard split in the mesh normals has no measurable curvature within either triangle. For edge wear, bevel the corners and smooth the normals across the bevel. Scratches and grime also work on a flat panel. Keep the source mesh in metres to preserve the size of individual marks.
+
+```powershell
+.\dreamlight-cli.exe render projects/Stillwater/Sedge.dream --time 5.38 --view Coating -o wear.png
+```
+
 ### Let light through a leaf
 
 Select **Periwinkle** in Canopy and open **Material**. **Check transmission** highlights the light coming through thin surfaces. Shift-click in the viewport to read the fraction and the linear filter color. Move around a sunlit plant in **Lit** view to see the difference between its two faces.
