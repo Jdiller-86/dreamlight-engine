@@ -41,15 +41,6 @@ impl Renderer {
     }
 
     fn thumbnail_stage(&mut self, entities: Vec<Entity>, single: bool) -> Result<image::RgbaImage> {
-        if self.mini.is_none() {
-            let sky = Sky::load(&self.gpu, &self.resources.root, "")?;
-            self.mini = Some(Stage {
-                targets: Targets::new(&self.gpu, &self.pipes, &sky, SIZE, Quality::Low),
-                frame: FrameBuffers::new(&self.gpu, &self.pipes.frame, 65536),
-                sky,
-            });
-        }
-        let stage = self.mini.as_mut().unwrap();
         let mut scene = Scene { terrain: None, entities, ..Default::default() };
         scene.validate()?;
         let poses = scene.poses();
@@ -138,6 +129,72 @@ impl Renderer {
             ..Default::default()
         };
         scene.post = Post { ao: 0.48, bloom: 0.01, exposure: 0.1, ..Default::default() };
+        self.preview_stage(scene, camera, true)
+    }
+
+    /// A matte grey card, diffuse ball and polished ball in the saved
+    /// environment. Local lamps, probe bricks and effects need the real map.
+    pub fn lighting_thumbnail(&mut self, key: &str) -> Result<image::RgbaImage> {
+        let setup = crate::lighting::Setup::load(&self.resources.root, key)?;
+        let mut scene = Scene {
+            terrain: None,
+            environment: setup.environment,
+            post: setup.post.unwrap_or_default(),
+            ..Default::default()
+        };
+        scene.environment.shadow_distance = 13.;
+        scene.environment.wind = 0.;
+        scene.environment.water = false;
+        scene.post.aperture = 0.;
+        scene.post.temporal = false;
+        scene.post.local_exposure.enabled = false;
+        let mut stage = Entity::new(1, "Grey card", Vec3::new(0., -0.05, -0.5)).with_mesh("cube");
+        stage.transform.scale = Vec3::new(25., 0.1, 9.);
+        stage.mesh.as_mut().unwrap().surface.tint = Vec3::splat(0.22);
+        scene.entities.push(stage);
+        for (i, x) in [-0.55, 0.55].into_iter().enumerate() {
+            let mut ball = Entity::new(2 + i as Id, "Reference", Vec3::new(x, 0.5, 0.)).with_mesh("sphere");
+            let finish = &mut ball.mesh.as_mut().unwrap().surface;
+            if i == 0 {
+                finish.roughness = 0.77;
+                finish.tint = Vec3::splat(0.46);
+            } else {
+                finish.roughness = 0.12;
+                finish.metallic = 1.;
+            }
+            scene.entities.push(ball);
+        }
+        // The camera stays fixed so the sun direction is visible between setups.
+        let mut camera = Camera {
+            fov: 36.,
+            near: 0.02,
+            far: 250.,
+            position: Vec3::new(0., 0.94, 2.74),
+            ..Default::default()
+        };
+        camera.aim(Vec3::new(0., 0.61, 0.));
+        scene.validate()?;
+        self.resources.sync_objects(&self.gpu, &scene, &scene.poses())?;
+        self.preview_stage(scene, camera, false)
+    }
+
+    fn preview_stage(&mut self, scene: Scene, camera: Camera, cutout: bool) -> Result<image::RgbaImage> {
+        let key = &scene.environment.sky;
+        if self.mini.as_ref().is_none_or(|s| s.sky.key != *key) {
+            let sky = if self.sky.key == *key {
+                self.sky.clone()
+            } else {
+                Sky::load(&self.gpu, &self.resources.root, key)?
+            };
+            self.mini = Some(Stage {
+                targets: Targets::new(&self.gpu, &self.pipes, &sky, SIZE, Quality::Low),
+                frame: FrameBuffers::new(&self.gpu, &self.pipes.frame, 65536),
+                sky,
+            });
+        }
+        let stage = self.mini.as_mut().unwrap();
+        stage.targets.grade.update(&self.gpu, &self.resources.root, &scene.post.grade, false)?;
+        let poses = scene.poses();
         let opt = Options { quality: Quality::Low, ..Default::default() };
         let mut shadows = frame::ShadowCache::default();
         shadows.begin(&scene, &camera, &poses, &opt, Default::default(), Default::default());
@@ -153,10 +210,12 @@ impl Renderer {
         t.post(&mut encoder, &self.pipes, &stage.frame.group, None, false);
         self.gpu.queue.submit([encoder.finish()]);
         let mut pixels = self.gpu.read_rgba(&t.output.tex, [0, 0], SIZE)?;
-        let ids = self.gpu.read_rgba(&t.colors[3].tex, [0, 0], SIZE)?;
-        for (px, id) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(ids.as_chunks::<4>().0) {
-            if id[..3] == [0, 0, 0] {
-                px.copy_from_slice(&[0; 4]);
+        if cutout {
+            let ids = self.gpu.read_rgba(&t.colors[3].tex, [0, 0], SIZE)?;
+            for (px, id) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(ids.as_chunks::<4>().0) {
+                if id[..3] == [0, 0, 0] {
+                    px.copy_from_slice(&[0; 4]);
+                }
             }
         }
         Ok(image::RgbaImage::from_raw(SIZE[0], SIZE[1], pixels).unwrap())

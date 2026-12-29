@@ -18,6 +18,7 @@ mod profiler;
 mod record;
 mod sampler;
 mod shaders;
+mod skies;
 pub mod studio;
 mod study;
 mod surface;
@@ -91,6 +92,7 @@ pub enum Kind {
     Models,
     Materials,
     Profiles,
+    Lighting,
     Images,
     Audio,
     Code,
@@ -251,6 +253,7 @@ pub struct Editor {
     bench: fracture::Bench,
     motion: motion::Desk,
     lamps: lamps::Desk,
+    skies: skies::Library,
     gallery: gallery::Gallery,
     brush: Stroke,
     tracks: tracks::TrackTools,
@@ -358,6 +361,7 @@ impl Editor {
             bench: Default::default(),
             motion: Default::default(),
             lamps: Default::default(),
+            skies: Default::default(),
             gallery: Default::default(),
             brush: Default::default(),
             tracks: Default::default(),
@@ -774,6 +778,8 @@ impl Editor {
         } else if project::is_audio(key) || crate::audio::SYNTH.contains(&key) {
             let id = self.create("sound", r)?;
             self.scene.get_mut(id).unwrap().sound.as_mut().unwrap().clip = key.to_owned();
+        } else if project::ext(key) == "dlenv" {
+            self.relight(key)?;
         } else if project::ext(key) == "ies" {
             self.assign_profile(key, r)?;
         } else if project::ext(key) == "cube" {
@@ -925,7 +931,7 @@ impl Editor {
                         "Assets",
                         &[
                             "gltf", "glb", "tree", "png", "jpg", "jpeg", "webp", "tga", "hdr", "wav", "ogg",
-                            "mp3", "flac", "rhai", "prefab", "material", "cube", "ies",
+                            "mp3", "flac", "rhai", "prefab", "material", "cube", "ies", "dlenv",
                         ],
                     )
                     .pick_files()
@@ -943,7 +949,7 @@ impl Editor {
                     self.log(format!("Imported {key}"));
                     if project::is_model(&key)
                         || project::is_audio(&key)
-                        || matches!(project::ext(&key).as_str(), "cube" | "ies")
+                        || matches!(project::ext(&key).as_str(), "cube" | "ies" | "dlenv")
                     {
                         self.use_asset(&key, r)?;
                     }

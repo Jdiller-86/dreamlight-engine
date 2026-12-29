@@ -480,6 +480,7 @@ fn mip_chain(img: RgbaImage, srgb: bool, coverage: bool, aux: Option<Vec<u8>>) -
     bytes
 }
 
+#[derive(Clone)]
 pub struct Sky {
     pub view: w::TextureView,
     pub sh: [[f32; 4]; 9],

@@ -953,6 +953,15 @@ fn main() -> Result<()> {
                     file: "Sedge.dream".into(),
                     pose: 5.22,
                     yaw: -16.,
+                    ..Default::default()
+                },
+                MenuEntry {
+                    title: "Night shift".into(),
+                    description: "Follow the lamps on Sedge’s dusk survey.".into(),
+                    file: "Sedge.dream".into(),
+                    lighting: "assets/lighting/BlueHour.dlenv".into(),
+                    pose: 4.89,
+                    yaw: -17.,
                 },
             ],
         }),

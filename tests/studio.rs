@@ -753,13 +753,14 @@ fn title_canopy_hands_off_both_scenes_without_advancing_the_survey() -> Result<(
     let mut app = Offscreen::new(e, [1360, 820])?;
     let snap = |app: &Offscreen, label: &str| -> Result<()> {
         if let Some(root) = std::env::var_os("DREAMLIGHT_MENU_CAPTURES") {
+            std::fs::create_dir_all(&root)?;
             app.save(&std::path::PathBuf::from(root).join(format!("{label}.png")))?;
         }
         Ok(())
     };
     app.run(12)?;
     snap(&app, "RidgeTitle")?;
-    click(&mut app, Pos2::new(131., 623.))?;
+    click(&mut app, Pos2::new(131., 678.))?;
     app.run(10)?;
     snap(&app, "Controls")?;
     key(&mut app, Key::Escape, false)?;
@@ -773,6 +774,7 @@ fn title_canopy_hands_off_both_scenes_without_advancing_the_survey() -> Result<(
     let g = app.studio.editor.game.as_ref().unwrap();
     assert_eq!((g.scene.name.as_str(), g.ticks, g.score), ("Sedge", 13, 0));
     assert!(g.pilot().is_none());
+    assert!(!g.scene.get(961).unwrap().active);
     snap(&app, "SedgeArrival")?;
     key(&mut app, Key::Escape, false)?;
     app.run(4)?;
@@ -780,10 +782,28 @@ fn title_canopy_hands_off_both_scenes_without_advancing_the_survey() -> Result<(
     click(&mut app, Pos2::new(217., 520.))?;
     app.run(3)?;
     assert!(app.studio.editor.game.is_none());
+    key(&mut app, Key::ArrowDown, false)?;
+    app.run(23)?;
+    assert_eq!(app.studio.editor.menu_index(), Some(2));
+    snap(&app, "DuskTitle")?;
+    key(&mut app, Key::Enter, false)?;
+    app.run(11)?;
+    let g = app.studio.editor.game.as_ref().unwrap();
+    assert_eq!((g.scene.name.as_str(), g.ticks, g.score), ("Sedge", 12, 0));
+    assert!(g.scene.get(961).unwrap().active);
+    assert_eq!(g.scene.environment.sky_light, 0.281);
+    assert_ne!(g.scene.illumination.file, world.illumination.file);
+    snap(&app, "DuskArrival")?;
+    key(&mut app, Key::Escape, false)?;
+    app.run(5)?;
+    click(&mut app, Pos2::new(217., 520.))?;
+    app.run(3)?;
+    assert!(app.studio.editor.game.is_none());
+    key(&mut app, Key::ArrowUp, false)?;
     key(&mut app, Key::ArrowUp, false)?;
     app.run(24)?;
     assert_eq!(app.studio.editor.menu_index(), Some(0));
-    click(&mut app, Pos2::new(220., 441.))?;
+    click(&mut app, Pos2::new(220., 419.))?;
     app.run(22)?;
     let g = app.studio.editor.game.as_ref().unwrap();
     assert_eq!(g.scene.name, "Canopy");
@@ -1106,5 +1126,72 @@ fn trace_lamps_from_a_sampled_wall() -> Result<()> {
     app.run(4)?;
     save(&app, "Revealed")?;
     assert!(app.studio.editor.selection == Selection::Object(47));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn save_apply_and_undo_a_lighting_setup() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Studio.dream");
+    let mut s = Scene { terrain: None, ..Default::default() };
+    s.camera.position = Vec3::new(0., 1.9, 3.3);
+    s.camera.aim(Vec3::new(0., 0.6, 0.));
+    let mut lantern = Entity::new(1, "Table light", Vec3::new(0.35, 1.4, 1.15));
+    lantern.light =
+        Some(Light { color: Vec3::new(1., 0.63, 0.32), intensity: 3., range: 3.4, ..Default::default() });
+    s.entities.push(lantern);
+    s.entities.push(Entity::new(2, "Ball", Vec3::new(0., 0.5, 0.)).with_mesh("sphere"));
+    let mut base = Entity::new(3, "Table", Vec3::new(0., -0.1, 0.)).with_mesh("cube");
+    base.transform.scale = Vec3::new(8., 0.2, 8.);
+    s.entities.push(base);
+    s.environment.sky_brightness = 0.14;
+    s.environment.sun_strength = 0.3;
+    s.environment.sky_light = 0.27;
+    s.environment.sun_color = Vec3::new(0.35, 0.65, 1.);
+    s.save(&path)?;
+    let mut e = Editor::new(path, s, false);
+    e.options.quality = Quality::Balanced;
+    e.selection = Selection::World;
+    let mut app = Offscreen::new(e, [1600, 975])?;
+    let save = |app: &Offscreen, name: &str| -> Result<()> {
+        if let Some(root) = std::env::var_os("DREAMLIGHT_SETUP_CAPTURES") {
+            let root = std::path::PathBuf::from(root);
+            std::fs::create_dir_all(&root)?;
+            app.save(&root.join(format!("{name}.png")))?;
+        }
+        Ok(())
+    };
+    app.run(5)?;
+    click(&mut app, egui::pos2(1353., 153.))?;
+    app.run(12)?;
+    save(&app, "World")?;
+    click(&mut app, egui::pos2(1470., 259.))?;
+    app.tick(vec![Event::Text("Ember".into())], DT)?;
+    click(&mut app, egui::pos2(1310., 321.))?;
+    app.run(3)?;
+    save(&app, "Options")?;
+    click(&mut app, egui::pos2(1360., 418.))?;
+    app.run(5)?;
+    save(&app, "Library")?;
+    let assets = dreamlight::project::scan(dir.path())?;
+    let key_of = assets.iter().find(|s| s.ends_with(".dlenv")).expect("setup on disk");
+    let preset = dreamlight::lighting::Setup::load(dir.path(), key_of)?;
+    assert_eq!(preset.fixtures.len(), 1);
+    assert!(preset.post.is_some() && preset.probes.is_none());
+    let target = &mut app.studio.editor.scene;
+    target.get_mut(1).unwrap().active = false;
+    target.environment.sun_strength = 13.;
+    app.run(3)?;
+    save(&app, "Changed")?;
+    click(&mut app, egui::pos2(1349., 216.))?;
+    app.run(6)?;
+    save(&app, "Applied")?;
+    assert!(app.studio.editor.scene.get(1).unwrap().active);
+    assert_eq!(app.studio.editor.scene.environment.sun_strength, 0.3);
+    key(&mut app, Key::Z, true)?;
+    app.run(2)?;
+    assert!(!app.studio.editor.scene.get(1).unwrap().active);
+    assert_eq!(app.studio.editor.scene.environment.sun_strength, 13.);
     Ok(())
 }

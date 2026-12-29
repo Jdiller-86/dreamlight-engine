@@ -8,7 +8,7 @@ Dreamlight is an open 3D engine for building and playing detailed outdoor scenes
 
 ## Play Canopy
 
-Choose **Walk the ridge** to reconnect a cable car station or **Pilot Sedge** to drive a six-legged survey rig. Use the mouse or the arrow keys and **Enter**. **Esc** pauses the game. Switch routes from **Start screen** or choose **Settings** to change graphics, volume and mouse controls.
+Choose **Walk the ridge** to reconnect a cable car station or **Pilot Sedge** to drive a six-legged survey rig. **[Night shift](docs/guide.md#relight-a-scene)** takes the same survey into dusk. Use the mouse or the arrow keys and **Enter**. **Esc** pauses the game. Switch routes from **Start screen** or choose **Settings** to change graphics, volume and mouse controls.
 
 - For the standalone Windows build, extract the whole Canopy archive and start `Canopy.exe`. Keep the adjacent `Canopy.dlpak` with it.
 - For editing, extract the Studio archive to a writable folder, start `Dreamlight.exe` and press **F5**. **Esc** returns to the editor. Select **Player & camera → Start screen → Preview** to [edit and test the menu](docs/guide.md#build-a-start-screen).
@@ -40,6 +40,7 @@ Select **Pilot Sedge** or open [Sedge.dream](projects/Stillwater/Sedge.dream) in
 - **Weather a prop.** Expose metal under worn paint, catch soil in recesses and set the amount of scuffing on each material. Inspect the result in motion with [the coating view](docs/guide.md#wear-through-paint).
 - **Inspect a surface.** Shift-click the viewport to read the actual material and terrain layers. Tune the physical scale and relief of scans, adjust how soil coats stones, and set the depth and sound of a footfall by material.
 - **Backlight a material.** Use separate color, silhouette and transmitted-light maps to shade a leaf, a paper screen or thin cloth. Check the filter and the fraction of light crossing a surface with the pixel inspector.
+- **[Save alternate lighting](docs/guide.md#relight-a-scene).** Change the sky, exposure, local lights and reflections from a single file. Offer more than one time of day on the same playable map.
 - **Light a scene.** Bake a directional light field and local HDR reflections. Use the mirror view to see which parts of the forest a moving vehicle reflects.
 - **Aim a lamp.** Import or [design a beam](docs/guide.md#aim-and-shape-a-lamp), meter it on the ground and check its shadows in the fog.
 - **Shape mist.** Place moving banks of fog and clearings. Light the air with the sun, points and spots. Inspect the scattered light and its GPU cost separately.
@@ -76,7 +77,7 @@ cargo test --release --locked --tests -- --ignored --test-threads=1
 .\target\release\dreamlight.exe replay projects/Stillwater/Canopy.dlplay -o report.json
 ```
 
-To build and verify the Windows distribution archives, run `python tools/release.py` from a clean checkout with Python 3.11 or later. The packager checks the content inventory, launches both apps after extraction, compares both start screen views and a gameplay frame, then completes both routes from the packed game. On a BC7-capable GPU, add `--include-bc7` for a second player archive with a lower graphics memory footprint. This edition has a larger download because it retains the original images for compatibility.
+To build and verify the Windows distribution archives, run `python tools/release.py` from a clean checkout with Python 3.11 or later. The packager checks the content inventory, launches both apps after extraction, compares all three start screen views and a gameplay frame, then completes both routes and the dusk survey from the packed game. On a BC7-capable GPU, add `--include-bc7` for a second player archive with a lower graphics memory footprint. This edition has a larger download because it retains the original images for compatibility.
 
 ## How the ground works
 

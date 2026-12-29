@@ -126,6 +126,9 @@ Meet the six-legged rig. Wait for it to stop, look at the chassis and press E.
 Use WASD to drive through each amber loop. The mouse orbits the rig.
 Hold Shift to accelerate. Press R to return to the original link point.
 
+03   Night shift
+Follow the trail lights on the same Sedge survey at dusk.
+
 WASD   Move        Mouse   Look        Shift   Sprint      Space   Jump
 E      Connect     F       Fly/walk on the ridge           R       Reset
 
@@ -186,7 +189,8 @@ def exercise(folder):
         verify(studio)
         command(cli, "check", cwd=unpack)
         command(studio / "Dreamlight.exe", "--smoke-frames", "32", cwd=unpack)
-        views = {"gameplay": ["--play"], "ridge": ["--menu", "0"], "rig": ["--menu", "1"]}
+        views = {"gameplay": ["--play"], "ridge": ["--menu", "0"], "rig": ["--menu", "1"],
+                 "night": ["--menu", "2"]}
 
         def snapshot(scene, stem, view):
             path = unpack / f"{stem}-{view}.png"
@@ -206,7 +210,7 @@ def exercise(folder):
                 for view in views:
                     if snapshot(game, "packed", view) != frames[view]:
                         raise ValueError(f"Packed {view} frame differs from the editable project")
-                print("Editable and packed gameplay and both title frames match")
+                print("Editable and packed gameplay and all title frames match")
             else:
                 for name, extra in (("original", ["--originals"]), ("optimized", [])):
                     command(cli, "render", game, "--width", "1280", "--height", "720", *extra,
@@ -217,16 +221,22 @@ def exercise(folder):
                         sum(t["bytes"] for t in cooked) >= sum(t["bytes"] for t in source)):
                     raise ValueError("Compressed material test requires a BC7-capable GPU and a cooked package")
                 print(f'Loaded {sum(t["compressed"] for t in cooked)} BC7 arrays from the packaged game')
-            for scene, ticks, checks in (("Canopy", 1384, 12), ("Sedge", 1282, 9)):
-                report = unpack / f"{edition}-{scene}.json"
+            for scene, ticks, checks, lighting in (
+                ("Canopy", 1384, 12, ""),
+                ("Sedge", 1282, 9, ""),
+                ("Sedge", 1282, 9, "assets/lighting/BlueHour.dlenv"),
+            ):
+                label = "Night" if lighting else scene
+                report = unpack / f"{edition}-{label}.json"
+                flags = ["--lighting", lighting] if lighting else []
                 command(cli, "replay", studio / PROJECT / f"{scene}.dlplay", game,
-                        "-o", report, cwd=unpack, timeout=900)
+                        *flags, "-o", report, cwd=unpack, timeout=900)
                 route = json.loads(report.read_bytes())
                 if not (route["packed"] and route["scene"] == scene and route["won"] and
                         route["score"] == 3 and route["grounded"] and route["ticks"] == ticks and
-                        route["checks_passed"] == checks):
-                    raise ValueError(f"Packed game failed the recorded {scene} route")
-                print(f"Completed {ticks} {scene} frames and all {checks} checks for {edition}")
+                        route["checks_passed"] == checks and route["lighting_setup"] == lighting):
+                    raise ValueError(f"Packed game failed the recorded {label} route")
+                print(f"Completed {ticks} {label} frames and all {checks} checks for {edition}")
 
 
 def main():

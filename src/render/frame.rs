@@ -33,6 +33,8 @@ pub struct Options {
     pub solo_light: Option<Id>,
     /// Cull lists of many local lights by screen position and view depth.
     pub clustered_lights: bool,
+    /// Retain unchanged tiles in the local shadow atlas between frames.
+    pub cache_lamps: bool,
     pub baking: bool,
     pub capture: bool,
     pub grid: bool,
@@ -55,6 +57,7 @@ impl Default for Options {
             occlusion: false,
             spatial_cutouts: true,
             clustered_lights: true,
+            cache_lamps: true,
             terrain_prepass: true,
             time: 0.,
             passage: None,
@@ -221,6 +224,7 @@ impl Uniform {
         let mut list = DrawList::new(camera.position, panes, options.quality, size, cache.update);
         list.shadow_windows(options.quality.shadow_size(), cascades, cache.patches);
         list.plants = cache.plants;
+        list.atlas = std::mem::take(&mut cache.atlas);
         list.preview_lods = options.preview_lods;
         list.shade_transparency =
             matches!(options.view, ViewMode::Lit | ViewMode::Exposure) || options.baking || options.capture;
@@ -320,6 +324,7 @@ impl Uniform {
 /// Stable snapped cascades. Far foliage motion is amortized, scene edits invalidate immediately.
 #[derive(Default)]
 pub struct ShadowCache {
+    pub(super) atlas: Atlas,
     update: [bool; 3],
     matrices: [Mat4; 3],
     centers: [Vec3; 3],
@@ -360,6 +365,12 @@ impl ShadowCache {
         } else {
             0.
         };
+        self.atlas.begin(time, env.wind);
+        if parted {
+            for b in [plants.bounds(), self.plants.bounds()].into_iter().flatten() {
+                self.atlas.invalidate(b, 0.72);
+            }
+        }
         self.plants = plants;
         let mut dirty =
             !self.valid || light != self.sun || env.shadow_distance != self.distance || self.wind != env.wind;
@@ -372,7 +383,10 @@ impl ShadowCache {
         match pressure {
             super::impressions::Change::None => {}
             super::impressions::Change::Global => dirty = true,
-            super::impressions::Change::Local(b) => region = b,
+            super::impressions::Change::Local(b) => {
+                region = b;
+                self.atlas.invalidate(b, 0.02)
+            }
         }
         let mut count = 0;
         for e in &scene.entities {
@@ -395,6 +409,8 @@ impl ShadowCache {
             if let Some((&next, &old)) = bounded {
                 if changed || (state.2 && (time != self.previous || next.min != old.min || next.max != old.max))
                 {
+                    self.atlas.invalidate(old, 0.65);
+                    self.atlas.invalidate(next, 0.65);
                     shadow_window::include(&mut region, old, 0.65);
                     shadow_window::include(&mut region, next, 0.65);
                 }
@@ -407,6 +423,13 @@ impl ShadowCache {
         dirty |= count != self.casters.len() || (time - self.previous).abs() > 0.25;
         self.casters.truncate(count);
         dirty |= self.actors.len() != actors.len();
+        if dirty
+            || !options.cache_lamps
+            || options.preview_lods.is_some()
+            || (animated && time != self.previous)
+        {
+            self.atlas.discard();
+        }
         self.actors = actors;
         self.patches = [None; 3];
         self.sun = light;
@@ -1134,22 +1157,29 @@ impl Targets {
             pass.set_bind_group(0, frame, &[]);
             res.draw(&mut pass, &sub.batches[i + 1], &pipes.shadows[i]);
         }
-        if !sub.tiles.is_empty()
+        if sub.tiles.iter().any(Option::is_some)
             && let Some(atlas) = &self.lamp
         {
+            let clear_all = sub.tiles.iter().all(Option::is_some);
             let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
                 label: Some("Local shadows"),
                 color_attachments: &[],
-                depth_stencil_attachment: Some(depth(atlas, true)),
+                depth_stencil_attachment: Some(depth(atlas, clear_all)),
                 ..Default::default()
             });
             pass.set_bind_group(0, frame, &[]);
-            for (i, &[x, y, side]) in sub.tiles.iter().enumerate() {
+            for (i, tile) in sub.tiles.iter().enumerate() {
+                let Some([x, y, side]) = *tile else { continue };
+                pass.set_viewport(x as f32, y as f32, side as f32, side as f32, 0., 1.);
+                pass.set_scissor_rect(x, y, side, side);
+                if !clear_all {
+                    // Even a now-empty tile must erase the last caster.
+                    pass.set_pipeline(&pipes.clear_patch);
+                    pass.draw(0..3, 0..1);
+                }
                 if sub.batches[i + 4].is_empty() {
                     continue;
                 }
-                pass.set_viewport(x as f32, y as f32, side as f32, side as f32, 0., 1.);
-                pass.set_scissor_rect(x, y, side, side);
                 pass.set_bind_group(3, &pipes.face[i], &[]);
                 res.draw(&mut pass, &sub.batches[i + 4], &pipes.local);
             }

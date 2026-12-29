@@ -96,7 +96,8 @@ fn lamp_list(
     ui.horizontal(|ui| {
         heading(ui, "Lamps");
         quiet(ui, format!("{}/12 views", stats.local_faces)).on_hover_text(format!(
-            "{} triangles in local shadows\n{} over budget\n{} lights in view · {} KiB index",
+            "{} shadow views reused\n{} triangles in local shadows\n{} over budget\n{} lights in view · {} KiB index",
+            stats.reused_faces,
             stats.local_triangles,
             stats.unshadowed_lamps,
             stats.lights,

@@ -28,13 +28,24 @@ pub fn measure(
     size: [u32; 2],
     frames: usize,
     sequence: Option<usize>,
+    opts: Options,
+    shaders: Option<&Path>,
+) -> Result<Value> {
+    measure_lit(scene, size, frames, sequence, opts, shaders, "")
+}
+pub fn measure_lit(
+    scene: &Path,
+    size: [u32; 2],
+    frames: usize,
+    sequence: Option<usize>,
     mut opts: Options,
     shaders: Option<&Path>,
+    lighting: &str,
 ) -> Result<Value> {
     let quality = opts.quality;
     ensure!((1..=100000).contains(&frames), "Choose 1 to 100000 frames");
     ensure!(size.iter().all(|&v| (1..=8192).contains(&v)), "Invalid render size");
-    let mut world = Scene::load(scene)?;
+    let mut world = Scene::load_lit(scene, lighting)?;
     let seq =
         sequence.map(|i| world.sequences.get(i).cloned().context("No such camera sequence")).transpose()?;
     let authored = world.impressions.len();
@@ -105,13 +116,13 @@ pub fn measure(
     };
     Ok(json!({
         "version":env!("CARGO_PKG_VERSION"),"scene":world.name,"quality":quality,"sequence":sequence,"resolution":size,
-        "device":renderer.gpu.info.name,"backend":format!("{:?}",renderer.gpu.info.backend),
+        "lighting_setup":lighting,"device":renderer.gpu.info.name,"backend":format!("{:?}",renderer.gpu.info.backend),
         "warmup":warmup,"frames":frames,"mode":"offscreen, synchronized per frame, rendering only",
         "wall_ms":{"mean":mean,"p50":percentile(&times,0.5),"p95":percentile(&times,0.95),"p99":percentile(&times,0.99)},
         "equivalent_fps":1000./mean, "cpu_encode_mean_ms":cpu.iter().sum::<f32>()/n, "gpu_ms":gpu,
         "decals":{"mean_visible":stamps[0] as f64 / frames as f64,"mean_passes":stamps[1] as f64 / frames as f64,"mean_copied_pixels":stamps[2]/frames as u64},
         "lights":renderer.stats.lights,"light_grid":renderer.stats.light_grid,
-        "light_index_bytes":renderer.stats.light_index_bytes,"clustered_lights_requested":opts.clustered_lights,
+        "light_index_bytes":renderer.stats.light_index_bytes,"clustered_lights_requested":opts.clustered_lights,"cache_lamps":opts.cache_lamps,
         "terrain_prepass_requested":opts.terrain_prepass, "mean_prepass_triangles":coverage/frames as u64,
         "occlusion_requested":opts.occlusion,"mean_hidden_instances":hidden/frames as u64,"mean_hidden_triangles":hidden_tris/frames as u64,
         "mean_geometry_triangles":(visible/frames as f64) as u64,"mean_shadow_triangles":(shadows/frames as f64) as u64,
@@ -141,7 +152,7 @@ pub fn replay<'a>(
     movie: Option<crate::capture::Settings>,
     profile: impl Into<ReplayProfile<'a>>,
 ) -> Result<Value> {
-    let ReplayProfile { trace, objects, occlusion, whole_cutouts } = profile.into();
+    let ReplayProfile { trace, objects, occlusion, whole_cutouts, fresh_lamps, lighting } = profile.into();
     ensure!(!objects || trace.is_some(), "Object reporting requires a trace");
     use crate::{
         capture::ReplayMovie,
@@ -155,12 +166,13 @@ pub fn replay<'a>(
         Some(m) => m.recording_path(&tape.scene)?,
         None => scene,
     };
-    let world = Scene::load(path)?;
+    let world = Scene::load_lit(path, lighting)?;
     let name = world.name.clone();
     let mut editor = Editor::new(path.into(), world, true);
     editor.options.quality = quality;
     editor.options.occlusion = occlusion;
     editor.options.spatial_cutouts = !whole_cutouts;
+    editor.options.cache_lamps = !fresh_lamps;
     let mut app = Offscreen::new(editor, size)?;
     let frames = tape.ticks();
     let mut trace_bytes = Vec::new();
@@ -268,8 +280,8 @@ pub fn replay<'a>(
         "version":env!("CARGO_PKG_VERSION"),"scene":name,"packed":mounted.is_some(),"quality":quality,
         "mode":"fixed simulation, renderer and HUD, offscreen synchronized, no presentation or audio device",
         "resolution":r.stats.size,"device":r.gpu.info.name,"driver":r.gpu.info.driver_info,
-        "backend":format!("{:?}",r.gpu.info.backend),"ticks":g.ticks,"warmup":WARMUP,
-        "occlusion":occlusion,"spatial_cutouts":!whole_cutouts,"object_reports":objects,"clock_hz":60,"walk_frames":walk.len(),"sequence_frames":sequence.len(),"slowest_tick":slowest+1,
+        "lighting_setup":lighting,"backend":format!("{:?}",r.gpu.info.backend),"ticks":g.ticks,"warmup":WARMUP,
+        "occlusion":occlusion,"spatial_cutouts":!whole_cutouts,"cache_lamps":!fresh_lamps,"object_reports":objects,"clock_hz":60,"walk_frames":walk.len(),"sequence_frames":sequence.len(),"slowest_tick":slowest+1,
         "wall_ms":timings(&timings_ms),"walk_ms":timings(&walk),"sequence_ms":timings(&sequence),
         "score":g.score,"won":g.won,"grounded":g.grounded,"impressions":g.scene.impressions.len(),
         "peak_geometry_triangles":peak_triangles,"peak_soil_pages":peak_pages,"page_uploads":uploads,
@@ -281,10 +293,12 @@ pub fn replay<'a>(
 
 #[derive(Default)]
 pub struct ReplayProfile<'a> {
+    pub lighting: &'a str,
     pub trace: Option<&'a Path>,
     pub objects: bool,
     pub occlusion: bool,
     pub whole_cutouts: bool,
+    pub fresh_lamps: bool,
 }
 impl<'a> From<Option<&'a Path>> for ReplayProfile<'a> {
     fn from(trace: Option<&'a Path>) -> Self {

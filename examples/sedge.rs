@@ -80,6 +80,88 @@ fn pickup(scene: &mut Scene, field: &Field, id: Id, point: Vec2, number: u32) {
         scene.entities.push(rail);
     }
 }
+fn stand(scene: &mut Scene, field: &Field, number: usize, x: f32, z: f32, yaw: f32) {
+    let id = 960 + number as Id * 2;
+    let pos = Vec3::new(x, field.height(Vec2::new(x, z)) - 0.016, z);
+    let mut post = Entity::new(id, format!("Lamp post {:02}", number + 1), pos)
+        .with_mesh("assets/instruments/trail_lamp.glb");
+    post.parent = 5;
+    post.transform.rotation.y = yaw;
+    post.body = Some(Body {
+        shape: Collider::Capsule,
+        extents: Vec3::new(0.08, 0.917, 0.08),
+        offset: Vec3::Y * 0.86,
+        ..Default::default()
+    });
+    let finish = &mut post.mesh.as_mut().unwrap().surface;
+    finish.coating = Some(Coating::default());
+    finish.weathering = 0.62;
+    finish.ground_blend = 0.064;
+    scene.entities.push(post);
+    let mut source = Entity::new(id + 1, format!("Trail lamp {:02}", number + 1), Vec3::new(0.356, 1.434, 0.))
+        .with_mesh("sphere");
+    source.parent = id;
+    source.active = false;
+    source.transform.rotation.x = -90.;
+    source.transform.scale = Vec3::new(0.206, 0.206, 0.129);
+    let glow = source.mesh.as_mut().unwrap();
+    glow.cast_shadows = false;
+    glow.surface.tint = Vec3::new(1., 0.73, 0.39);
+    glow.surface.roughness = 0.39;
+    glow.surface.emission = Vec3::new(4.1, 2.34, 0.86);
+    source.light = Some(Light {
+        kind: LightKind::Spot,
+        color: Vec3::new(1., 0.51, 0.189),
+        intensity: 12.3,
+        range: 3.02,
+        angle: 125.,
+        profile: "assets/lighting/station_hood.ies".into(),
+        cast_shadows: true,
+        ..Default::default()
+    });
+    scene.entities.push(source);
+}
+
+/// Only switch the trail lamps. The script still owns the link, scanner and
+/// indicator states. Day and night use the same scene and input recording.
+fn blue_hour(root: &Path, day: &Scene) -> Result<()> {
+    let mut scene = day.clone();
+    let sky = &mut scene.environment;
+    sky.sun_azimuth = 46.;
+    sky.sun_altitude = 28.75;
+    sky.sun_strength = 4.8;
+    sky.sun_color = Vec3::new(0.45, 0.75, 0.972);
+    sky.ground_color = Vec3::new(0.165, 0.183, 0.224);
+    sky.sky_brightness = 0.115;
+    sky.sky_light = 0.281;
+    sky.reflection = 0.72;
+    sky.fog_density = 0.023;
+    sky.fog_start = 2.14;
+    sky.fog_color = Vec3::new(0.035, 0.103, 0.196);
+    sky.shafts = 0.74;
+    sky.wind = 0.09;
+    sky.air.lights = 1.23;
+    scene.post.temperature = -0.18;
+    scene.post.bloom = 0.11;
+    scene.post.saturation = 0.932;
+    scene.post.exposure = 0.374;
+    for id in [961, 963, 965, 967] {
+        scene.get_mut(id).unwrap().active = true;
+    }
+    let bake = !std::env::args().any(|a| a == "--unbaked");
+    if bake {
+        use dreamlight::render::volume;
+        println!("Baking the blue hour at Stillwater");
+        let data = volume::bake(&scene, root, &volume::Progress::default())?;
+        scene.illumination.file = data.save(root)?;
+        scene.illumination.enabled = true;
+    }
+    let mut setup = dreamlight::lighting::Setup::capture(&scene, true, bake, true);
+    setup.fixtures.retain(|f| [961, 963, 965, 967].contains(&f.id));
+    setup.dependencies(root)?;
+    atomic_write(&root.join("assets/lighting/BlueHour.dlenv"), &serde_json::to_vec_pretty(&setup)?)
+}
+
 fn main() -> Result<()> {
     let root = Path::new("projects/Stillwater");
     let mut scene = Scene::load(&root.join("Canopy.dream"))?;
@@ -211,6 +293,12 @@ fn main() -> Result<()> {
         });
         scene.entities.push(light);
     }
+    for (i, (x, z, yaw)) in [(1.77, -4.64, 185.), (-2.29, -8.5, -17.), (2.1, -11.3, 149.), (-0.98, -15.4, 9.)]
+        .into_iter()
+        .enumerate()
+    {
+        stand(&mut scene, &field, i, x, z, yaw);
+    }
     pickup(&mut scene, &field, 910, Vec2::new(-0.395, -5.91), 1);
     pickup(&mut scene, &field, 920, Vec2::new(-0.948, -10.04), 2);
     pickup(&mut scene, &field, 930, Vec2::new(1.66, -15.49), 3);
@@ -264,6 +352,7 @@ fn main() -> Result<()> {
         check.min_support >= 3 && check.max_miss < 0.001 && check.max_slip < 0.001,
         "Recheck the survey route"
     );
+    blue_hour(root, &scene)?;
     scene.save(&root.join("Sedge.dream"))?;
     Ok(())
 }

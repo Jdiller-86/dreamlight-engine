@@ -68,6 +68,7 @@ impl Resources {
         }
         list.stats.lights = list.lights.len() as u32;
         if requests.is_empty() {
+            list.atlas.discard();
             return;
         }
         requests.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -82,10 +83,12 @@ impl Resources {
             count += n;
             true
         });
+        requests.sort_unstable_by_key(|item| item.1);
+        list.atlas.truncate(count);
         let columns = (count as f32).sqrt().ceil().max(2.) as u32;
         let size = list.lamp_pixels / columns;
         let guard = size as f32 / (size as f32 - 2. * BORDER);
-        for (_, _, index, kind, angle) in requests {
+        for (_, id, index, kind, angle) in requests {
             let lamp = &mut list.lights[index];
             let origin = Vec3::from_slice(&lamp.position);
             let range = lamp.position[3];
@@ -108,12 +111,13 @@ impl Resources {
                 let i = list.local.len();
                 let tile = [i as u32 % columns * size, i as u32 / columns * size, size];
                 let mut frustum = Frustum::new(vp);
+                let mut slopes = [0.; 8];
                 if !point {
                     // Keep room for the receiver's normal offset, the 4-tap
                     // shadow kernel and the full footprint of bilinear PCF.
                     let padding = pitch * 7. * (1. + tangent * tangent);
                     let right = forward.cross(up);
-                    let slopes = self.webs.bounds(lamp.right[3], tangent);
+                    slopes = self.webs.bounds(lamp.right[3], tangent);
                     for (axis, slope) in photometry::AXES.into_iter().zip(slopes) {
                         let bound = slope + padding;
                         if bound < tangent * guard * (axis.x.abs() + axis.y.abs()) {
@@ -123,9 +127,15 @@ impl Resources {
                     }
                 }
                 list.frusta[i + 4] = frustum;
-                list.active_passes |= 1 << (i + 4);
+                let projection = atlas::Projection { id, matrix: vp, tile, slopes, range };
+                if list.atlas.refresh(i, projection, origin, &frustum, list.eye, list.zoom) {
+                    list.active_passes |= 1 << (i + 4);
+                    list.stats.shadow_pixels += u64::from(size).pow(2);
+                } else {
+                    list.stats.light_usage[index].reused += 1;
+                    list.stats.reused_faces += 1;
+                }
                 list.local.push(Face { vp, tile, origin, pitch, range });
-                list.stats.shadow_pixels += u64::from(size).pow(2);
                 list.stats.local_faces += 1;
             }
         }

@@ -36,6 +36,8 @@ pub struct Frame {
     #[serde(default)]
     pub local_faces: u32,
     #[serde(default)]
+    pub reused_faces: u32,
+    #[serde(default)]
     pub local_triangles: u64,
     #[serde(default)]
     pub unshadowed_lamps: u32,
@@ -81,6 +83,7 @@ impl Frame {
             tris: stats.triangles,
             shadows: stats.shadow_triangles,
             local_faces: stats.local_faces,
+            reused_faces: stats.reused_faces,
             local_triangles: stats.local_triangles,
             unshadowed_lamps: stats.unshadowed_lamps,
             sector_triangles: stats.sector_triangles,

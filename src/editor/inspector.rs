@@ -766,6 +766,7 @@ impl Editor {
             ui.label(Rich::new(ic::CLOUD_SUN).color(WARM).size(23.));
             ui.label(Rich::new("Environment").size(16.).strong());
         });
+        self.setups(ui);
         let w = &mut self.scene.environment;
         section(ui, ic::SUN, "Sun & sky", true, |ui| {
             if ui.button("Compare settings…").clicked() {

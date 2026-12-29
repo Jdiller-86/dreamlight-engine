@@ -49,11 +49,7 @@ impl Editor {
         let menu = self.scene.player.menu.as_ref().context("This scene has no start screen")?;
         menu.validate()?;
         let entry = menu.entries.get(index).context("Select an available start screen entry")?;
-        if entry.file.is_empty() {
-            Ok(self.scene.clone())
-        } else {
-            Scene::load(&resolve(self.root(), &entry.file)?).with_context(|| format!("Opening {}", entry.file))
-        }
+        entry.destination(self.root(), &self.scene).with_context(|| format!("Opening {}", entry.title))
     }
     fn cover(&self, index: usize) -> Result<Cover> {
         let mut world = self.destination(index)?;
@@ -236,6 +232,8 @@ impl Editor {
             .filter(|k| !k.contains('/') && project::ext(k) == "dream" && k.as_str() != root_name)
             .map(String::as_str)
             .collect();
+        let setups: Vec<_> =
+            self.assets.iter().filter(|k| project::ext(k) == "dlenv").map(String::as_str).collect();
         section(ui, ic::MONITOR_PLAY, "Start screen", true, |ui| {
             let cfg = &mut self.scene.player.menu;
             let mut enabled = cfg.is_some();
@@ -270,6 +268,7 @@ impl Editor {
                         });
                     });
                     file(ui, "Scene", &mut e.file, choices.iter().copied(), "This scene");
+                    file(ui, "Lighting", &mut e.lighting, setups.iter().copied(), "As authored");
                     text(ui, "Title", &mut e.title);
                     text(ui, "Description", &mut e.description);
                     value(ui, "Rig time (s)", &mut e.pose, 0.0..=86400., 0.025);

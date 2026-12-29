@@ -1218,6 +1218,8 @@ record!(MenuEntry {
     description: String = String::new(),
     // Empty starts the open document, including in-memory Studio edits.
     file: String = String::new(),
+    #[serde(skip_serializing_if = "String::is_empty")]
+    lighting: String = String::new(),
     // Stage a walking rig for the cover while the rest of the scene stays live.
     pose: f32 = 0.,
     yaw: f32 = 0.,
@@ -1233,6 +1235,14 @@ impl MainMenu {
         for e in &self.entries {
             ensure!(!e.title.trim().is_empty(), "A start screen entry needs a title");
             ensure!(e.pose.is_finite() && e.pose >= 0. && e.yaw.is_finite(), "Invalid start screen pose");
+            if !e.lighting.is_empty() {
+                crate::project::portable(&e.lighting)?;
+                ensure!(
+                    crate::project::ext(&e.lighting) == "dlenv",
+                    "Choose a .dlenv lighting setup for {}",
+                    e.title
+                );
+            }
             if !e.file.is_empty() {
                 crate::project::portable(&e.file)?;
                 ensure!(

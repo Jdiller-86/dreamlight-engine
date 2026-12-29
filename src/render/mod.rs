@@ -101,6 +101,7 @@ impl Renderer {
         self.volume.as_ref().filter(|(key, _)| key == file).map(|(_, v)| v.as_ref())
     }
     pub fn reload(&mut self, root: &Path) {
+        self.mini = None;
         self.soil = Default::default();
         self.batches = Default::default();
         let blocks = self.resources.use_blocks;
@@ -385,6 +386,7 @@ impl Renderer {
         }
         queue.stats.light_grid = self.frame.clusters.size;
         queue.stats.light_index_bytes = self.frame.clusters.masks.len() as u64 * 4;
+        self.shadows.atlas = queue.atlas;
         self.stats = queue.stats;
         self.stats.cpu_ms = start.elapsed().as_secs_f32() * 1000.;
         Ok(())

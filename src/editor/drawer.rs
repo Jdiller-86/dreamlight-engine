@@ -69,6 +69,7 @@ fn kind(key: &str) -> Kind {
     } else {
         match project::ext(key).as_str() {
             "ies" => Kind::Profiles,
+            "dlenv" => Kind::Lighting,
             "prefab" => Kind::Prefabs,
             "dream" => Kind::Scenes,
             "rhai" => Kind::Code,
@@ -83,6 +84,7 @@ fn symbol(k: Kind) -> (&'static str, Color) {
         Kind::Models => (ic::CUBE, SKY),
         Kind::Materials => (ic::SPHERE, WARM),
         Kind::Profiles => (ic::LIGHTBULB, WARM),
+        Kind::Lighting => (ic::CLOUD_SUN, SKY),
         Kind::Prefabs => (ic::PACKAGE, WARM),
         Kind::Scenes => (ic::MOUNTAINS, MINT),
         Kind::Code => (ic::CODE, Color::from_rgb(199, 165, 255)),
@@ -95,6 +97,7 @@ fn thumb(r: &mut Renderer, key: &str) -> Result<eg::ColorImage> {
             lamps::thumbnail(&crate::photometry::Profile::load(&resolve(&r.resources.root, key)?)?)
         }
         Kind::Prefabs => r.prefab_thumbnail(key)?,
+        Kind::Lighting => r.lighting_thumbnail(key)?,
         Kind::Models => r.thumbnail(Mesh { source: key.into(), ..Default::default() })?,
         Kind::Materials if project::ext(key) == "cube" => {
             let lut = crate::grade::Cube::load(&r.resources.root, key)?;
@@ -198,6 +201,7 @@ impl Editor {
             Kind::Models,
             Kind::Materials,
             Kind::Profiles,
+            Kind::Lighting,
             Kind::Prefabs,
             Kind::Scenes,
             Kind::Code,
@@ -245,6 +249,7 @@ impl Editor {
                     Kind::Models,
                     Kind::Materials,
                     Kind::Profiles,
+                    Kind::Lighting,
                     Kind::Audio,
                     Kind::Prefabs,
                     Kind::Code,
@@ -331,7 +336,12 @@ impl Editor {
                         if next.is_none()
                             && matches!(
                                 k,
-                                Kind::Models | Kind::Materials | Kind::Images | Kind::Profiles | Kind::Prefabs
+                                Kind::Models
+                                    | Kind::Materials
+                                    | Kind::Images
+                                    | Kind::Profiles
+                                    | Kind::Prefabs
+                                    | Kind::Lighting
                             )
                             && !self.preview_failures.contains(key)
                         {

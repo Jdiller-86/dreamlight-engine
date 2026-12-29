@@ -25,6 +25,9 @@ pub(super) struct Field {
 }
 
 impl Field {
+    pub(super) fn bounds(&self) -> Option<crate::geometry::Bounds> {
+        self.active().then_some(crate::geometry::Bounds { min: self.lo, max: self.hi })
+    }
     pub fn active(&self) -> bool {
         self.count != 0
     }

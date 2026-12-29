@@ -69,7 +69,7 @@ pub fn scan(root: &Path) -> Result<Vec<String>> {
                     || is_audio(&name)
                     || matches!(
                         ext(&name).as_str(),
-                        "dream" | "prefab" | "material" | "dlgraph" | "rhai" | "hdr" | "ies" | "cube"
+                        "dream" | "prefab" | "material" | "dlgraph" | "rhai" | "hdr" | "ies" | "dlenv" | "cube"
                     ))
             {
                 out.push(relative(root, &e.path())?);
@@ -146,9 +146,12 @@ pub fn import(root: &Path, source: &Path) -> Result<String> {
         is_model(name)
             || is_audio(name)
             || is_image(name)
-            || matches!(ext(name).as_str(), "hdr" | "ies" | "cube" | "rhai" | "material" | "prefab"),
+            || matches!(ext(name).as_str(), "hdr" | "ies" | "dlenv" | "cube" | "rhai" | "material" | "prefab"),
         "Unsupported import format"
     );
+    if ext(name) == "dlenv" {
+        crate::lighting::Setup::read(&base, &file)?;
+    }
     if ext(name) == "ies" {
         crate::photometry::Profile::load(&file)?;
     }
@@ -372,6 +375,20 @@ impl Dependencies {
             for entry in &menu.entries {
                 if !entry.file.is_empty() {
                     self.scene(&entry.file).with_context(|| format!("Start screen entry {}", entry.title))?;
+                }
+                if !entry.lighting.is_empty() {
+                    self.file(&entry.lighting)?;
+                    let (setup, files) =
+                        crate::lighting::Setup::read(&self.root, &resolve(&self.root, &entry.lighting)?)?;
+                    let mut target = if entry.file.is_empty() {
+                        scene.clone()
+                    } else {
+                        Scene::load(&resolve(&self.root, &entry.file)?)?
+                    };
+                    setup.apply(&mut target).with_context(|| format!("Lighting for {}", entry.title))?;
+                    for file in files {
+                        self.file(&file)?;
+                    }
                 }
             }
         }

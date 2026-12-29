@@ -9,7 +9,9 @@ use crate::{
     scene::*,
     terrain::{self, Field, Placement},
 };
+mod atlas;
 pub(super) mod clusters;
+pub(super) use atlas::Atlas;
 mod frustum;
 mod lamps;
 mod landscape;
@@ -59,6 +61,7 @@ pub struct LightUse {
     pub position: Vec3,
     pub range: f32,
     pub faces: u32,
+    pub reused: u32,
     pub side: u32,
     pub over_budget: bool,
 }
@@ -72,6 +75,7 @@ pub struct RenderStats {
     pub triangles: u64,
     pub shadow_draws: u32,
     pub local_faces: u32,
+    pub reused_faces: u32,
     pub light_usage: Vec<LightUse>,
     pub light_grid: [u32; 3],
     pub light_index_bytes: u64,
@@ -1414,7 +1418,7 @@ pub struct Submission {
     pub(super) patches: [Option<super::shadow_window::Window>; 3],
     pub indices: Vec<u32>,
     pub batches: [Vec<Batch>; VIEWS],
-    pub(super) tiles: Vec<[u32; 3]>,
+    pub(super) tiles: Vec<Option<[u32; 3]>>,
     pub prepass: usize,
     pub transparent: Vec<Batch>,
 }
@@ -1459,6 +1463,7 @@ pub struct DrawList {
     update: [bool; 3],
     pub(super) patches: [Option<super::shadow_window::Window>; 3],
     active_passes: u16,
+    pub(super) atlas: Atlas,
     pub(super) lamp_pixels: u32,
     pub(super) solo_light: Option<Id>,
     pub(super) local: Vec<Face>,
@@ -1496,6 +1501,7 @@ impl DrawList {
             plants: Default::default(),
             previous_plants: Default::default(),
             shadow_texel: [0.; 3],
+            atlas: Default::default(),
             lamp_pixels: 0,
             solo_light: None,
             local: vec![],
@@ -1704,7 +1710,12 @@ impl DrawList {
         let mut sub = Submission {
             update: self.update,
             patches: self.patches,
-            tiles: self.local.iter().map(|face| face.tile).collect(),
+            tiles: self
+                .local
+                .iter()
+                .enumerate()
+                .map(|(i, face)| (self.active_passes & (1 << (4 + i)) != 0).then_some(face.tile))
+                .collect(),
             indices: Vec::with_capacity(count),
             ..Default::default()
         };

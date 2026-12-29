@@ -15221,6 +15221,626 @@
       }
     },
     {
+      "body": {
+        "bounce": 0.15000000596046448,
+        "ccd": false,
+        "density": 1.0,
+        "extents": [
+          0.07999999821186066,
+          0.9169999957084656,
+          0.07999999821186066
+        ],
+        "friction": 0.6499999761581421,
+        "motion": "Static",
+        "offset": [
+          0.0,
+          0.8600000143051147,
+          0.0
+        ],
+        "sensor": false,
+        "shape": "Capsule",
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "id": 960,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/trail_lamp.glb",
+        "surface": {
+          "coating": {
+            "chips": 0.47999998927116394,
+            "dust": 0.23999999463558197,
+            "grime": 0.3100000023841858,
+            "scratches": 0.5699999928474426,
+            "substrate": "Steel"
+          },
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ground_blend": 0.06400000303983688,
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.6200000047683716,
+          "wind": 0.0
+        }
+      },
+      "name": "Lamp post 01",
+      "parent": 5,
+      "transform": {
+        "position": [
+          1.7699999809265137,
+          0.8091354966163635,
+          -4.639999866485596
+        ],
+        "rotation": [
+          0.0,
+          185.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": false,
+      "id": 961,
+      "light": {
+        "angle": 125.0,
+        "cast_shadows": true,
+        "color": [
+          1.0,
+          0.5099999904632568,
+          0.1889999955892563
+        ],
+        "flicker": 0.0,
+        "intensity": 12.300000190734863,
+        "kind": "Spot",
+        "profile": "assets/lighting/station_hood.ies",
+        "range": 3.0199999809265137
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "sphere",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            4.099999904632568,
+            2.3399999141693115,
+            0.8600000143051147
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": 0.38999998569488525,
+          "tint": [
+            1.0,
+            0.7300000190734863,
+            0.38999998569488525
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Trail lamp 01",
+      "parent": 960,
+      "transform": {
+        "position": [
+          0.35600000619888306,
+          1.434000015258789,
+          0.0
+        ],
+        "rotation": [
+          -90.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.20600000023841858,
+          0.20600000023841858,
+          0.1289999932050705
+        ]
+      }
+    },
+    {
+      "body": {
+        "bounce": 0.15000000596046448,
+        "ccd": false,
+        "density": 1.0,
+        "extents": [
+          0.07999999821186066,
+          0.9169999957084656,
+          0.07999999821186066
+        ],
+        "friction": 0.6499999761581421,
+        "motion": "Static",
+        "offset": [
+          0.0,
+          0.8600000143051147,
+          0.0
+        ],
+        "sensor": false,
+        "shape": "Capsule",
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "id": 962,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/trail_lamp.glb",
+        "surface": {
+          "coating": {
+            "chips": 0.47999998927116394,
+            "dust": 0.23999999463558197,
+            "grime": 0.3100000023841858,
+            "scratches": 0.5699999928474426,
+            "substrate": "Steel"
+          },
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ground_blend": 0.06400000303983688,
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.6200000047683716,
+          "wind": 0.0
+        }
+      },
+      "name": "Lamp post 02",
+      "parent": 5,
+      "transform": {
+        "position": [
+          -2.2899999618530273,
+          2.02944016456604,
+          -8.5
+        ],
+        "rotation": [
+          0.0,
+          -17.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": false,
+      "id": 963,
+      "light": {
+        "angle": 125.0,
+        "cast_shadows": true,
+        "color": [
+          1.0,
+          0.5099999904632568,
+          0.1889999955892563
+        ],
+        "flicker": 0.0,
+        "intensity": 12.300000190734863,
+        "kind": "Spot",
+        "profile": "assets/lighting/station_hood.ies",
+        "range": 3.0199999809265137
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "sphere",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            4.099999904632568,
+            2.3399999141693115,
+            0.8600000143051147
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": 0.38999998569488525,
+          "tint": [
+            1.0,
+            0.7300000190734863,
+            0.38999998569488525
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Trail lamp 02",
+      "parent": 962,
+      "transform": {
+        "position": [
+          0.35600000619888306,
+          1.434000015258789,
+          0.0
+        ],
+        "rotation": [
+          -90.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.20600000023841858,
+          0.20600000023841858,
+          0.1289999932050705
+        ]
+      }
+    },
+    {
+      "body": {
+        "bounce": 0.15000000596046448,
+        "ccd": false,
+        "density": 1.0,
+        "extents": [
+          0.07999999821186066,
+          0.9169999957084656,
+          0.07999999821186066
+        ],
+        "friction": 0.6499999761581421,
+        "motion": "Static",
+        "offset": [
+          0.0,
+          0.8600000143051147,
+          0.0
+        ],
+        "sensor": false,
+        "shape": "Capsule",
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "id": 964,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/trail_lamp.glb",
+        "surface": {
+          "coating": {
+            "chips": 0.47999998927116394,
+            "dust": 0.23999999463558197,
+            "grime": 0.3100000023841858,
+            "scratches": 0.5699999928474426,
+            "substrate": "Steel"
+          },
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ground_blend": 0.06400000303983688,
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.6200000047683716,
+          "wind": 0.0
+        }
+      },
+      "name": "Lamp post 03",
+      "parent": 5,
+      "transform": {
+        "position": [
+          2.0999999046325684,
+          1.7042434215545654,
+          -11.300000190734863
+        ],
+        "rotation": [
+          0.0,
+          149.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": false,
+      "id": 965,
+      "light": {
+        "angle": 125.0,
+        "cast_shadows": true,
+        "color": [
+          1.0,
+          0.5099999904632568,
+          0.1889999955892563
+        ],
+        "flicker": 0.0,
+        "intensity": 12.300000190734863,
+        "kind": "Spot",
+        "profile": "assets/lighting/station_hood.ies",
+        "range": 3.0199999809265137
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "sphere",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            4.099999904632568,
+            2.3399999141693115,
+            0.8600000143051147
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": 0.38999998569488525,
+          "tint": [
+            1.0,
+            0.7300000190734863,
+            0.38999998569488525
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Trail lamp 03",
+      "parent": 964,
+      "transform": {
+        "position": [
+          0.35600000619888306,
+          1.434000015258789,
+          0.0
+        ],
+        "rotation": [
+          -90.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.20600000023841858,
+          0.20600000023841858,
+          0.1289999932050705
+        ]
+      }
+    },
+    {
+      "body": {
+        "bounce": 0.15000000596046448,
+        "ccd": false,
+        "density": 1.0,
+        "extents": [
+          0.07999999821186066,
+          0.9169999957084656,
+          0.07999999821186066
+        ],
+        "friction": 0.6499999761581421,
+        "motion": "Static",
+        "offset": [
+          0.0,
+          0.8600000143051147,
+          0.0
+        ],
+        "sensor": false,
+        "shape": "Capsule",
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "id": 966,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/trail_lamp.glb",
+        "surface": {
+          "coating": {
+            "chips": 0.47999998927116394,
+            "dust": 0.23999999463558197,
+            "grime": 0.3100000023841858,
+            "scratches": 0.5699999928474426,
+            "substrate": "Steel"
+          },
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ground_blend": 0.06400000303983688,
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.6200000047683716,
+          "wind": 0.0
+        }
+      },
+      "name": "Lamp post 04",
+      "parent": 5,
+      "transform": {
+        "position": [
+          -0.9800000190734863,
+          3.0956761837005615,
+          -15.399999618530273
+        ],
+        "rotation": [
+          0.0,
+          9.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": false,
+      "id": 967,
+      "light": {
+        "angle": 125.0,
+        "cast_shadows": true,
+        "color": [
+          1.0,
+          0.5099999904632568,
+          0.1889999955892563
+        ],
+        "flicker": 0.0,
+        "intensity": 12.300000190734863,
+        "kind": "Spot",
+        "profile": "assets/lighting/station_hood.ies",
+        "range": 3.0199999809265137
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "sphere",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            4.099999904632568,
+            2.3399999141693115,
+            0.8600000143051147
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": 0.38999998569488525,
+          "tint": [
+            1.0,
+            0.7300000190734863,
+            0.38999998569488525
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Trail lamp 04",
+      "parent": 966,
+      "transform": {
+        "position": [
+          0.35600000619888306,
+          1.434000015258789,
+          0.0
+        ],
+        "rotation": [
+          -90.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.20600000023841858,
+          0.20600000023841858,
+          0.1289999932050705
+        ]
+      }
+    },
+    {
       "emitter": {
         "color": [
           0.12999999523162842,

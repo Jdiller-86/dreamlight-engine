@@ -179,6 +179,30 @@ cargo run --release --example viaduct -- Viaduct.dream 512
 .\target\release\dreamlight.exe bench Viaduct.dream --sequence 0 --frames 120 --all-lights -o Direct.json
 ```
 
+## Relight a scene
+
+![Sedge approaching on a lit forest trail at dusk](night.png)
+
+Open `Sedge.dream`. In **Environment → Lighting setups**, choose **BlueHour** and click **Apply to scene**. Four lamps switch on. The sky, fog, film, exposure and indirect light change together. **Ctrl+Z** restores the daylight version. A double-click on a lighting file in Assets also applies it. Its two reference balls show the saved sky on diffuse and polished surfaces. Inspect local fixtures and baked reflections in the viewport.
+
+To make your own version, adjust the environment, enter a name and click **Save lighting setup**. The project gains a portable `.dlenv` file. Saving another version leaves existing menu references intact.
+
+- Choose **Film and exposure** to include post effects, lens and color grade.
+- Choose **Local light settings** to include lamp properties and active switches. Each saved lamp matches its original object by ID and name. Its transform and parent stay editable. A missing lamp cancels the whole application. Leave this off to share sky and weather between unrelated levels.
+- Choose **Baked light and reflections** after baking for this scene. A setup saved without this option clears the old bake when applied and keeps the probe layout for a fresh capture.
+
+In **Player & camera → Start screen**, point two entries at the same scene. Leave one on **As authored** and assign your setup to the other's **Lighting** field. Both choices use the original layout, physics and gameplay rules. Start the exported game to test both choices.
+
+On the command line, use a project-relative key. The following commands relight a saved map, run the same controls at dusk, and bake a new version that keeps the original files intact.
+
+```powershell
+$map = "projects/Stillwater/Sedge.dream"
+$sky = "assets/lighting/BlueHour.dlenv"
+.\dreamlight-cli.exe render $map --lighting $sky --time 5.2 -o dusk.png
+.\dreamlight-cli.exe replay projects/Stillwater/Sedge.dlplay $map --lighting $sky -o night.json
+.\dreamlight-cli.exe bake $map --lighting $sky --save-setup "New dusk"
+```
+
 ## Shape light in the air
 
 In **Environment → Volumetric light**, enable **Light fog in 3D**. Set **Range** to cover the region you can see. In **Atmosphere**, adjust the overall density, clear distance and falloff. Try a low sun angle and increase **Light shafts** to make openings between the trees visible. In Canopy the large valley bank sits behind the tram, keeping the cabin clear. **Isolate scattering** shows the contribution from the air at each visible surface.
@@ -562,11 +586,12 @@ Press **F2** and select **Textures**. The largest material arrays appear first. 
 
 In the standalone player, **Esc** pauses. Use **Restart** to reset the route, **Settings** to change quality, resolution scale, volume, camera drift and mouse controls, or **Start screen** to switch routes. Use left and right arrows in settings and **Esc** to go back. Settings apply for the current session. **F11** switches fullscreen.
 
-Capture both live views and replay the second route from the same build. Entry numbers start at zero on the command line.
+Capture the live views and replay the second route from the same build. Entry numbers start at zero on the command line.
 
 ```powershell
 .\dreamlight-cli.exe snapshot MyBuild/Game.dlpak --menu 0 -o ridge.png
 .\dreamlight-cli.exe snapshot MyBuild/Game.dlpak --menu 1 -o sedge.png
+.\dreamlight-cli.exe snapshot MyBuild/Game.dlpak --menu 2 -o night-shift.png
 .\dreamlight-cli.exe replay projects/Stillwater/Sedge.dlplay MyBuild/Game.dlpak -o survey.json
 ```
 

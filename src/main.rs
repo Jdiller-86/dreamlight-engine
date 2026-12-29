@@ -210,6 +210,9 @@ enum Command {
     },
     /// Capture the native editor or gameplay HUD in a reproducible headless session.
     Snapshot {
+        /// Apply a project-relative .dlenv lighting setup before the first frame.
+        #[arg(long, default_value = "")]
+        lighting: String,
         #[arg(default_value=SAMPLE)]
         scene: PathBuf,
         #[arg(short, long, default_value = "artifacts/studio.png")]
@@ -331,6 +334,9 @@ enum Command {
     },
     /// Render a scene through the same GPU path as the editor.
     Render {
+        /// Apply a project-relative .dlenv lighting setup before the first frame.
+        #[arg(long, default_value = "")]
+        lighting: String,
         #[arg(default_value=SAMPLE)]
         scene: PathBuf,
         #[arg(short, long, default_value = "artifacts/frame.png")]
@@ -356,6 +362,9 @@ enum Command {
         /// Draw whole cutout meshes instead of culling out-of-view clusters.
         #[arg(long)]
         whole_cutouts: bool,
+        /// Redraw the entire local shadow atlas every frame for comparison.
+        #[arg(long)]
+        fresh_lamps: bool,
         /// Shade terrain immediately to compare the cost of depth-first terrain.
         #[arg(long)]
         direct_terrain: bool,
@@ -385,6 +394,9 @@ enum Command {
     },
     /// Export a sequence to MP4 via FFmpeg, or to a new folder as PNG + WAV.
     Record {
+        /// Apply a project-relative .dlenv lighting setup before the first frame.
+        #[arg(long, default_value = "")]
+        lighting: String,
         #[arg(default_value=SAMPLE)]
         scene: PathBuf,
         #[arg(short, long, default_value = "artifacts/movie.mp4")]
@@ -412,6 +424,9 @@ enum Command {
     },
     /// Measure a warmed-up, GPU-synchronized render loop and output JSON.
     Bench {
+        /// Apply a project-relative .dlenv lighting setup before the first frame.
+        #[arg(long, default_value = "")]
+        lighting: String,
         #[arg(default_value=SAMPLE)]
         scene: PathBuf,
         #[arg(long, default_value_t = 1920)]
@@ -426,6 +441,9 @@ enum Command {
         /// Draw whole cutout meshes instead of culling out-of-view clusters.
         #[arg(long)]
         whole_cutouts: bool,
+        /// Redraw the entire local shadow atlas every frame for comparison.
+        #[arg(long)]
+        fresh_lamps: bool,
         /// Shade terrain immediately to compare the cost of depth-first terrain.
         #[arg(long)]
         direct_terrain: bool,
@@ -444,6 +462,9 @@ enum Command {
     },
     /// Replay a .dlplay recording on a scene or packed game and verify its checkpoints.
     Replay {
+        /// Apply a project-relative .dlenv lighting setup before the first frame.
+        #[arg(long, default_value = "")]
+        lighting: String,
         tape: PathBuf,
         #[arg(default_value=SAMPLE)]
         scene: PathBuf,
@@ -468,6 +489,9 @@ enum Command {
         /// Draw whole cutout meshes instead of culling out-of-view clusters.
         #[arg(long)]
         whole_cutouts: bool,
+        /// Redraw the entire local shadow atlas every frame for comparison.
+        #[arg(long)]
+        fresh_lamps: bool,
         /// Optionally stream every gameplay frame into an MP4 with sound.
         #[arg(long)]
         movie: Option<PathBuf>,
@@ -481,8 +505,14 @@ enum Command {
         #[arg(default_value=SAMPLE)]
         scene: PathBuf,
         /// Write the resulting lighting reference to the scene.
-        #[arg(long)]
+        #[arg(long,conflicts_with_all=["lighting","save_setup"])]
         apply: bool,
+        /// Bake under an alternate lighting setup without modifying the map.
+        #[arg(long)]
+        lighting: Option<String>,
+        /// Store the baked light and reflections in a new named lighting setup.
+        #[arg(long)]
+        save_setup: Option<String>,
     },
     /// Test sampled track bounds against authored and generated geometry.
     Clearance {
@@ -988,6 +1018,7 @@ fn main() -> Result<()> {
             println!("Built {}", path.display());
         }
         Some(Command::Snapshot {
+            lighting,
             scene,
             output,
             width,
@@ -1025,7 +1056,7 @@ fn main() -> Result<()> {
                 None
             };
             let scene = package.as_ref().map_or(path, |m| m.path.clone());
-            let world = Scene::load(&scene)?;
+            let world = Scene::load_lit(&scene, &lighting)?;
             let mut e = Editor::new(scene, world, play || menu.is_some());
             if let Some(index) = menu {
                 e.show_menu(index)?;
@@ -1208,6 +1239,7 @@ fn main() -> Result<()> {
             println!("Exported {}", output.display());
         }
         Some(Command::Render {
+            lighting,
             scene,
             output,
             width,
@@ -1220,6 +1252,7 @@ fn main() -> Result<()> {
             originals,
             occlusion,
             whole_cutouts,
+            fresh_lamps,
             direct_terrain,
             all_lights,
             shaders,
@@ -1234,7 +1267,7 @@ fn main() -> Result<()> {
                 .then(|| project::unpack(&path))
                 .transpose()?;
             let scene = package.as_ref().map_or(path, |m| m.path.clone());
-            let mut world = Scene::load(&scene)?;
+            let mut world = Scene::load_lit(&scene, &lighting)?;
             let root = root_of(&scene);
             let quality: Quality = serde_json::from_value(quality.into())?;
             let view: ViewMode = serde_json::from_value(view.into())?;
@@ -1275,6 +1308,7 @@ fn main() -> Result<()> {
                         grade_split,
                         occlusion,
                         spatial_cutouts: !whole_cutouts,
+                        cache_lamps: !fresh_lamps,
                         terrain_prepass: !direct_terrain,
                         clustered_lights: !all_lights,
                         passage: sequence.and_then(|i| world.sequences[i].passage(time)),
@@ -1319,6 +1353,7 @@ fn main() -> Result<()> {
             );
         }
         Some(Command::Record {
+            lighting,
             scene,
             output,
             sequence,
@@ -1340,7 +1375,7 @@ fn main() -> Result<()> {
                 None
             };
             let path = package.as_ref().map_or(path, |m| m.path.clone());
-            let world = Scene::load(&path)?;
+            let world = Scene::load_lit(&path, &lighting)?;
             let settings = Settings {
                 output,
                 sequence,
@@ -1363,6 +1398,7 @@ fn main() -> Result<()> {
             println!("Saved {} in {:.2}s", settings.output.display(), clock.elapsed().as_secs_f32());
         }
         Some(Command::Bench {
+            lighting,
             scene,
             width,
             height,
@@ -1372,12 +1408,13 @@ fn main() -> Result<()> {
             output,
             occlusion,
             whole_cutouts,
+            fresh_lamps,
             direct_terrain,
             all_lights,
             shaders,
         }) => {
             let quality = serde_json::from_value(quality.into())?;
-            let value = dreamlight::benchmark::measure(
+            let value = dreamlight::benchmark::measure_lit(
                 &bundled(&scene),
                 [width, height],
                 frames,
@@ -1386,11 +1423,13 @@ fn main() -> Result<()> {
                     quality,
                     occlusion,
                     spatial_cutouts: !whole_cutouts,
+                    cache_lamps: !fresh_lamps,
                     terrain_prepass: !direct_terrain,
                     clustered_lights: !all_lights,
                     ..Default::default()
                 },
                 shaders.as_deref(),
+                &lighting,
             )?;
             let text = serde_json::to_string_pretty(&value)?;
             println!("{text}");
@@ -1399,6 +1438,7 @@ fn main() -> Result<()> {
             }
         }
         Some(Command::Replay {
+            lighting,
             tape,
             scene,
             width,
@@ -1409,6 +1449,7 @@ fn main() -> Result<()> {
             costs,
             occlusion,
             whole_cutouts,
+            fresh_lamps,
             movie,
             mute,
             output,
@@ -1432,9 +1473,11 @@ fn main() -> Result<()> {
                 movie,
                 dreamlight::benchmark::ReplayProfile {
                     trace: trace.as_deref(),
+                    lighting: &lighting,
                     objects: costs,
                     occlusion,
                     whole_cutouts,
+                    fresh_lamps,
                 },
             )?;
             let text = serde_json::to_string_pretty(&value)?;
@@ -1443,11 +1486,16 @@ fn main() -> Result<()> {
                 atomic_write(&path, text.as_bytes())?;
             }
         }
-        Some(Command::Bake { scene, apply }) => {
+        Some(Command::Bake { scene, apply, lighting, save_setup }) => {
             use dreamlight::render::volume;
             let path = bundled(&scene);
             let root = root_of(&path);
             let mut world = Scene::load(&path)?;
+            let mut setup =
+                lighting.as_ref().map(|key| dreamlight::lighting::Setup::load(root, key)).transpose()?;
+            if let Some(s) = &setup {
+                s.apply(&mut world)?;
+            }
             let start = Instant::now();
             let count = world.illumination.grid.count();
             let glossy = world.illumination.reflections.len();
@@ -1458,10 +1506,16 @@ fn main() -> Result<()> {
             let data = volume::bake(&world, root, &volume::Progress::default())?;
             let file = data.save(root)?;
             println!("{}   {:.2}s", file, start.elapsed().as_secs_f32());
+            world.illumination.file = file;
+            world.illumination.enabled = true;
             if apply {
-                world.illumination.file = file;
-                world.illumination.enabled = true;
                 world.save(&path)?;
+            } else if let Some(name) = save_setup {
+                let mut baked = setup
+                    .take()
+                    .unwrap_or_else(|| dreamlight::lighting::Setup::capture(&world, true, false, true));
+                baked.probes = Some(world.illumination);
+                println!("Saved {}", baked.save(root, &name)?);
             }
         }
         Some(Command::Clearance { scene, sequence, track, samples, padding, fail_on_contact, trim_to }) => {

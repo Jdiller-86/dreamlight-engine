@@ -247,3 +247,71 @@ fn clustered_and_direct_lights_match_on_surfaces_and_through_the_fog() -> Result
     assert_eq!(r.stats.light_grid, [0; 3]);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn atlas_keeps_still_beams_and_erases_vacated_tiles() -> Result<()> {
+    let mut r = Renderer::new(Gpu::headless()?, Path::new("."), [488, 292], Quality::High, "")?;
+    let mut s = studio();
+    s.environment.wind = 0.;
+    s.camera.position = Vec3::new(0., 0., 2.8);
+    s.camera.aim(Vec3::new(0., 0., -2.1));
+    let mut wall = Entity::new(1, "Wall", Vec3::new(0., 0., -2.6)).with_mesh("cube");
+    wall.transform.scale = Vec3::new(7., 4., 0.15);
+    wall.mesh.as_mut().unwrap().cast_shadows = false;
+    let mut block = Entity::new(2, "Block", Vec3::new(-0.61, 0., -1.5)).with_mesh("cube");
+    block.transform.scale = Vec3::splat(0.32);
+    let mut a = lamp(LightKind::Spot, 3, Vec3::new(-1.02, 0., 0.));
+    a.light.as_mut().unwrap().angle = 54.;
+    let mut b = lamp(LightKind::Spot, 4, Vec3::new(1.02, 0., 0.));
+    b.light.as_mut().unwrap().angle = 54.;
+    s.entities = vec![wall, block, a, b];
+    let mut opt = Options::default();
+    r.render(&s, &s.camera, &opt)?;
+    assert_eq!(r.stats.reused_faces, 0);
+    let first = r.capture()?;
+    r.render(&s, &s.camera, &opt)?;
+    assert_eq!(r.stats.reused_faces, 2);
+    assert_eq!(r.stats.local_triangles, 0);
+    assert_eq!(r.capture()?.as_raw(), first.as_raw());
+    // Keep one tile while the other beam swivels off the only caster.
+    s.get_mut(3).unwrap().transform.rotation.y = 35.;
+    r.render(&s, &s.camera, &opt)?;
+    assert_eq!(r.stats.reused_faces, 1);
+    assert_eq!(r.stats.local_triangles, 0);
+    let partial = r.capture()?;
+    assert!(partial != first);
+    opt.cache_lamps = false;
+    r.render(&s, &s.camera, &opt)?;
+    assert_eq!(r.stats.reused_faces, 0);
+    assert!(partial == r.capture()?);
+    opt.cache_lamps = true;
+    // Restore, then move a non-walker and check the ordinary caster list.
+    s.get_mut(3).unwrap().transform.rotation.y = 0.;
+    r.render(&s, &s.camera, &opt)?;
+    assert!(first == r.capture()?);
+    s.get_mut(2).unwrap().transform.position.y = 2.;
+    r.render(&s, &s.camera, &opt)?;
+    assert_eq!(r.stats.reused_faces, 0);
+    let changed = r.capture()?;
+    opt.cache_lamps = false;
+    r.render(&s, &s.camera, &opt)?;
+    assert!(changed == r.capture()?);
+    // Wind can reuse depth for advancing time, then settles on pause.
+    opt.cache_lamps = true;
+    s.environment.wind = 0.2;
+    r.render(&s, &s.camera, &opt)?;
+    opt.time = 0.016;
+    r.render(&s, &s.camera, &opt)?;
+    assert_eq!(r.stats.reused_faces, 2);
+    r.render(&s, &s.camera, &opt)?;
+    assert_eq!(r.stats.reused_faces, 0);
+    // Removing all requests must also release the old slots.
+    opt.solo_light = Some(5);
+    r.render(&s, &s.camera, &opt)?;
+    assert_eq!(r.stats.local_faces, 0);
+    opt.solo_light = None;
+    r.render(&s, &s.camera, &opt)?;
+    assert_eq!(r.stats.reused_faces, 0);
+    Ok(())
+}
