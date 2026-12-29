@@ -352,6 +352,10 @@ impl Dependencies {
             if let Some(mesh) = &e.mesh {
                 self.file(&mesh.material)?;
                 self.material(&assets::read_surface(&self.root, mesh)?.maps)?;
+                for slot in mesh.slots.values() {
+                    self.file(&slot.material)?;
+                    self.material(&assets::read_binding(&self.root, &slot.material, &slot.surface)?.maps)?;
+                }
                 let model = &mesh.source;
                 if !BUILTINS.contains(&model.as_str()) {
                     ensure!(is_model(model), "Unknown mesh {model}");

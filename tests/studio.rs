@@ -242,6 +242,10 @@ fn probe_extract_undo_and_erase_in_a_population() -> Result<()> {
     stale[0].origin.x += 100.;
     assert!(clearance::exclude_generated(&mut preview, resources, &stale).is_err());
     assert_eq!(preview, app.studio.editor.scene);
+    preview.get_mut(12).unwrap().locked = true;
+    assert_eq!(clearance::exclude_generated(&mut preview, resources, &hits)?, 0);
+    preview.get_mut(12).unwrap().locked = false;
+    assert_eq!(preview, app.studio.editor.scene);
     assert_eq!(clearance::exclude_generated(&mut preview, resources, &hits)?, 1);
     assert_eq!(preview.get(12).unwrap().scatter.as_ref().unwrap().excluded, vec![source.site]);
     app.studio.editor.requested = Some(Command::Extract { keep: true });

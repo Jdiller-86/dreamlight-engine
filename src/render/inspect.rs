@@ -8,6 +8,8 @@ use wgpu::{self as w, BindingResource::TextureView as T};
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Pixel {
     pub id: Id,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
     pub instance: Option<usize>,
     pub site: Option<crate::scene::Site>,
     pub world: Option<Vec3>,
@@ -42,13 +44,27 @@ pub struct Soil {
 pub(super) struct Hits {
     resident: std::sync::Arc<Vec<super::world::Instance>>,
     dynamic: Vec<(Id, u32)>,
+    dynamic_slots: Vec<super::world::SlotRun>,
+    resident_slots: std::sync::Arc<Vec<super::world::SlotRun>>,
     pub material_view: bool,
 }
 impl Hits {
     pub fn refresh(&mut self, list: &super::world::DrawList) {
         self.resident = list.resident.clone();
+        self.resident_slots.clone_from(&list.resident_slots);
+        self.dynamic_slots.clone_from(&list.dynamic_slots);
         self.dynamic.clear();
         self.dynamic.extend(list.dynamic.iter().map(|v| (v.flags[0], v.flags[1])));
+    }
+    fn slot(&self, one_based: u32) -> Option<String> {
+        let i = one_based.checked_sub(1)? as usize;
+        let (runs, k) = if i < self.resident.len() {
+            (self.resident_slots.as_ref(), i)
+        } else {
+            (&self.dynamic_slots, i - self.resident.len())
+        };
+        let (range, name) = runs.get(runs.partition_point(|(range, _)| range.end <= k))?;
+        range.contains(&k).then(|| name.to_string())
     }
     pub fn decode(&self, one_based: u32) -> (Id, Option<usize>) {
         let Some(i) = one_based.checked_sub(1).map(|k| k as usize) else {
@@ -156,6 +172,7 @@ impl Renderer {
         let site = instance.and_then(|i| self.resources.placements(id)?.get(i).map(|p| p.site));
         Ok(Pixel {
             id,
+            slot: self.hits.slot(info.x as u32),
             instance,
             site,
             world,

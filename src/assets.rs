@@ -58,6 +58,7 @@ impl Maps {
 }
 #[derive(Clone, Debug)]
 pub struct Material {
+    pub slot: Arc<str>,
     pub bark: Option<f32>,
     pub debris: Option<Debris>,
     pub maps: Maps,
@@ -74,6 +75,7 @@ pub struct Material {
 impl Default for Material {
     fn default() -> Self {
         Self {
+            slot: Arc::from(""),
             bark: None,
             debris: None,
             maps: Maps::default(),
@@ -293,6 +295,24 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
         images.push(name);
     }
     let sidecar = Path::new(source).with_file_name("alpha.png").to_string_lossy().replace('\\', "/");
+    // Named glTF slots survive reordering on export. Disambiguate duplicate
+    // names and give unnamed materials an addressable fallback.
+    let mut used = std::collections::HashSet::new();
+    let mut slots = vec![];
+    for m in doc.materials() {
+        let n = slots.len() + 1;
+        let name = m.name().unwrap_or("").trim();
+        let mut key = if name.is_empty() { format!("Material {n}") } else { name.to_owned() };
+        while !used.insert(key.clone()) {
+            key.push_str(&format!(" ({n})"));
+        }
+        slots.push(Arc::<str>::from(key));
+    }
+    let mut fallback = "Default material".to_string();
+    while used.contains(&fallback) {
+        fallback.push_str(" (default)");
+    }
+    let fallback = Arc::<str>::from(fallback);
     let make_mat = |m: gltf::Material<'_>| {
         let p = m.pbr_metallic_roughness();
         let tex = |t: gltf::Texture<'_>| images[t.source().index()].clone();
@@ -316,6 +336,7 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
             maps.opacity = sidecar.clone();
         }
         Material {
+            slot: m.index().map_or_else(|| fallback.clone(), |i| slots[i].clone()),
             bark: None,
             debris: None,
             maps,
@@ -513,10 +534,13 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
 }
 
 pub fn read_surface(root: &Path, mesh: &Mesh) -> Result<Surface> {
-    if mesh.material.is_empty() {
-        return Ok(mesh.surface.clone());
+    read_binding(root, &mesh.material, &mesh.surface)
+}
+pub fn read_binding(root: &Path, material: &str, local: &Surface) -> Result<Surface> {
+    if material.is_empty() {
+        return Ok(local.clone());
     }
-    let path = resolve(root, &mesh.material)?;
+    let path = resolve(root, material)?;
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 #[cfg(test)]

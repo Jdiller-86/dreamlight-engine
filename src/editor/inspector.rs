@@ -173,6 +173,54 @@ fn camera(ui: &mut Ui, c: &mut Camera) {
     value(ui, "Near clip", &mut c.near, 0.005..=5., 0.005);
     value(ui, "Far clip", &mut c.far, 10.0..=65000., 1.);
 }
+fn choose_material_slot(ui: &mut Ui, m: &mut Mesh, selected: &mut String, r: &Renderer) -> bool {
+    if let Some(model) = r.resources.model(&m.source) {
+        let slots: std::collections::BTreeSet<&str> =
+            model.parts.iter().map(|p| p.material.slot.as_ref()).filter(|s| !s.is_empty()).collect();
+        if !slots.contains(selected.as_str()) && !m.slots.contains_key(selected) {
+            selected.clear();
+        }
+        if !slots.is_empty() || !m.slots.is_empty() {
+            row(ui, "Slot", |ui| {
+                eg::ComboBox::from_id_salt("material_slots")
+                    .selected_text(if selected.is_empty() { "Whole mesh" } else { selected.as_str() })
+                    .width(ui.available_width())
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(selected, String::new(), "Whole mesh");
+                        for &name in &slots {
+                            let label = if m.slots.contains_key(name) {
+                                format!("{name}   •")
+                            } else {
+                                name.to_owned()
+                            };
+                            ui.selectable_value(selected, name.to_owned(), label);
+                        }
+                        for key in m.slots.keys().filter(|k| !slots.contains(k.as_str())) {
+                            ui.selectable_value(selected, key.clone(), format!("{key}   (missing)"));
+                        }
+                    });
+            });
+        }
+    }
+    if !selected.is_empty() {
+        let mut independent = m.slots.contains_key(selected);
+        if ui
+            .checkbox(&mut independent, "Override this slot")
+            .on_hover_text("Copy current settings into this slot. Clear to inherit the whole mesh again.")
+            .changed()
+            && !independent
+        {
+            m.slots.remove(selected);
+        }
+        if !independent {
+            quiet(ui, "Inherits the whole mesh. Enable an override to edit just this surface.");
+            return false;
+        }
+    }
+    true
+}
+
 fn present(ui: &mut Ui, label: &str, value: &mut f32) {
     let mut enabled = *value >= 0.;
     row(ui, label, |ui| {
@@ -822,6 +870,7 @@ impl Editor {
                 }
             }
             component(ui, ic::CUBE, "Mesh", true, &mut e.mesh, |ui, m| {
+                let original=m.source.clone();
                 file(
                     ui,
                     "Source",
@@ -832,6 +881,11 @@ impl Editor {
                         .chain(assets.iter().filter(|k| project::is_model(k)).map(String::as_str)),
                     "",
                 );
+                if original != m.source {
+                    m.part = -1;
+                    m.slots.clear();
+                    self.material_slot.clear();
+                }
                 if let Some(model) = r.resources.model(&m.source) {
                     let max = model.parts.iter().map(|p| p.mesh as i32).max().unwrap_or(0);
                     if max > 0 {
@@ -866,26 +920,30 @@ impl Editor {
             });
             if let Some(m) = e.mesh.as_mut() {
                 section(ui, ic::SPHERE, "Material", true, |ui| {
+                    let selected = &mut self.material_slot;
+                    if !choose_material_slot(ui, m, selected, r) {
+                        return;
+                    }
+                    let (link, s) = m.edit_binding(selected);
                     file(
                         ui,
                         "Linked file",
-                        &mut m.material,
+                        link,
                         assets.iter().filter(|k| project::ext(k) == "material").map(String::as_str),
                         "Local",
                     );
-                    if !m.material.is_empty() {
+                    if !link.is_empty() {
                         if ui.button("Make local copy").clicked() {
-                            match crate::assets::read_surface(root, m) {
-                                Ok(s) => {
-                                    m.material.clear();
-                                    m.surface = s;
+                            match crate::assets::read_binding(root, link, s) {
+                                Ok(loaded) => {
+                                    link.clear();
+                                    *s = loaded;
                                 }
                                 Err(e) => error = Some(e),
                             }
                         }
                     } else {
                         let folders = material_folders(assets);
-                        let s = &mut m.surface;
                         file(
                             ui,
                             "Maps",

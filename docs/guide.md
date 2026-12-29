@@ -43,6 +43,12 @@ Each PNG has a matching JSON file with the camera, time and values for every til
 
 Open the **Crown survey** hierarchy or search for **Connect lower relay**. Inspect the relay's body and open **Logic**. Follow its interaction rules, target objects and goal action. **F5** enters the simulation. **P** pauses, **F10** advances one tick and **Esc** returns to editing. A launch begins from the player spawn. Move the player start under **Player & camera** to try another location.
 
+### Material slots
+
+Select an imported model and open **Material → Slot**. The whole mesh provides defaults. Pick a named glTF material and enable **Override this slot** to give just those faces a texture set, tint, surface properties or a linked `.material` file. A dot marks edited slots. Clear the checkbox to inherit changes from the whole mesh again. Ctrl+Z undoes either action. The asset browser assigns materials to the selected slot. Saving a material exports that slot’s settings.
+
+Shift-click a surface and follow **Edit material** in the sample window to find its slot, including on a generated plant. On the west anchorage, try the **Timber** slot. The board scan runs along each plank and leaves metal bolts and painted braces independent. Use unique names when exporting a model. Fallback names for duplicate or unnamed materials depend on export order.
+
 For your own project, **Ctrl+N** creates a scene with a cube. Import assets with **Ctrl+I**. Use glTF or GLB for models and keep external buffers and textures beside the source file. A script runs once per fixed tick on each object that owns it. In the **Script** drawer, try a rotating object with a message on interaction.
 
 ```rhai
@@ -89,7 +95,7 @@ The following commands run in the extracted Studio folder. In a source checkout 
 
 ### Clear a path through generated foliage
 
-Select the camera or moving object in **Sequencer** and choose **Clearance**. The contacts menu jumps to the first sampled intersection with each mesh. **Exclude generated instances** records exceptions for the colliding sites. Neighboring plants keep their locations. Hand-placed objects stay editable and appear on the next check if they still block the track. Use Ctrl+Z to restore the whole group.
+Select the camera or moving object in **Sequencer** and choose **Clearance**. The contacts menu jumps to the first sampled intersection with each mesh. **Exclude generated instances** records exceptions for the colliding sites. Neighboring plants keep their locations. Hand-placed objects and locked populations remain in place and appear on the next check if they still block the track. Use Ctrl+Z to restore the whole group.
 
 For a denser check, run the CLI from the Studio folder. This example saves a new scene beside the original and checks it again. Choose an unused destination name.
 

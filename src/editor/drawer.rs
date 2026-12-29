@@ -295,6 +295,10 @@ impl Editor {
                         if k == Kind::Models && ui.button("Replace selected mesh").clicked() {
                             if let Some(e) = self.scene.get_mut(self.selection.id()) {
                                 let m = e.mesh.get_or_insert_default();
+                                if m.source != *key {
+                                    m.slots.clear();
+                                    self.material_slot.clear();
+                                }
                                 m.source = key.clone();
                                 m.part = -1;
                             }
@@ -557,10 +561,10 @@ impl Editor {
                     ui.colored_label(MINT, "Clear");
                 } else {
                     ui.menu_button(format!("{} contacts", hits.len()), |ui| {
-                        let generated=hits.iter().filter(|h|h.site.is_some()).count();
+                        let generated=hits.iter().filter(|h|h.site.is_some() && !h.locked).count();
                         if generated>0 {
                             if ui.button(format!("Exclude {generated} generated instances"))
-                                .on_hover_text("Remove only these sites from scatter. Undo restores them together. Authored objects stay in place.")
+                                .on_hover_text("Remove only these sites from scatter. Undo restores them together. Authored and locked objects stay in place.")
                                 .clicked() {
                                 trim=true;
                                 ui.close();

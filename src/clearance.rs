@@ -27,6 +27,7 @@ pub struct Obstruction {
     pub instance: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub site: Option<Site>,
+    pub locked: bool,
     pub origin: Vec3,
 }
 
@@ -158,6 +159,7 @@ pub fn check(
                         id: obj.id,
                         name: obj.name.clone(),
                         instance: index,
+                        locked: obj.locked,
                         site: index.and_then(|i| resources.placements(obj.id)?.get(i).map(|p| p.site)),
                         origin: world.w_axis.truncate(),
                     });
@@ -190,8 +192,11 @@ pub fn exclude_generated(scene: &mut Scene, resources: &Resources, hits: &[Obstr
         let (Some(i), Some(site)) = (hit.instance, hit.site) else {
             continue;
         };
-        let config =
-            scene.get(hit.id).and_then(|e| e.scatter.as_ref()).context("The source population was removed")?;
+        let source = scene.get(hit.id).context("The source population was removed")?;
+        if hit.locked || source.locked {
+            continue;
+        }
+        let config = source.scatter.as_ref().context("The source population was removed")?;
         let placement = resources
             .placements(hit.id)
             .and_then(|p| p.get(i))

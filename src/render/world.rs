@@ -105,10 +105,14 @@ struct Patches {
 // references the same records through a compact visible-index stream.
 #[derive(Default)]
 struct Residents {
+    slots: Arc<Vec<SlotRun>>,
     data: Arc<Vec<Instance>>,
     sets: HashMap<Id, Population>,
     dirty: bool,
 }
+// Sparse CPU-side runs map a rendered instance to its original glTF material
+// without reserving any bits in the G-buffer or the GPU instance stream.
+pub(super) type SlotRun = (Range<usize>, Arc<str>);
 struct Population {
     mesh: Mesh,
     parts: Vec<Stand>,
@@ -394,6 +398,7 @@ impl Resources {
         }
         let mut sets = HashMap::new();
         let mut data = Vec::new();
+        let mut slots = Vec::new();
         for e in &scene.entities {
             let (Some(m), Some(s)) = (&e.mesh, &e.scatter) else { continue };
             let Some(placed) = self.placements.get(&e.id) else { continue };
@@ -401,7 +406,6 @@ impl Resources {
             if e.animation.is_some() {
                 continue;
             }
-            let surf = self.surfaces.get(&m.material).unwrap_or(&m.surface);
             let mut population = Population { mesh: m.clone(), parts: vec![] };
             let max = data.len()
                 + placed.points.len().saturating_mul(loaded.parts.len() / s.variants.max(1) as usize + 1);
@@ -418,6 +422,8 @@ impl Resources {
             };
             all.sort_by_cached_key(|(_, p)| key(p));
             for (part, &(geo, mat)) in loaded.model.parts.iter().zip(&loaded.parts) {
+                let (link, local) = m.binding(&part.material.slot);
+                let surf = self.surfaces.get(link).unwrap_or(local);
                 let mat = self.overrides.get(&surf.maps).copied().unwrap_or(mat);
                 let mut instance = Instance::new(e.id, &part.material, surf, 0);
                 instance.contact(s, placed.transform.w_axis.y);
@@ -465,12 +471,15 @@ impl Resources {
                     data.push(instance);
                 }
                 if !stand.bounds.is_empty() {
+                    if !part.material.slot.is_empty() {
+                        slots.push((stand.first as usize..data.len(), part.material.slot.clone()));
+                    }
                     population.parts.push(stand);
                 }
             }
             sets.insert(e.id, population);
         }
-        self.residents = Residents { data: Arc::new(data), sets, dirty: false };
+        self.residents = Residents { data: Arc::new(data), slots: Arc::new(slots), sets, dirty: false };
         self.shadows_dirty = true;
     }
     pub fn sync(&mut self, gpu: &Gpu, scene: &Scene, poses: &HashMap<Id, Pose>, preview: Id) -> Result<()> {
@@ -496,11 +505,16 @@ impl Resources {
             if !self.models.contains_key(&m.source) && !new.contains(&m.source) {
                 new.push(m.source.clone());
             }
-            if !m.material.is_empty() && !self.surfaces.contains_key(&m.material) {
-                self.surfaces.insert(m.material.clone(), assets::read_surface(&self.root, m)?);
-            }
-            let surf = self.surfaces.get(&m.material).unwrap_or(&m.surface);
-            if !surf.maps.is_empty() && !self.overrides.contains_key(&surf.maps) {
+            for (link, local) in std::iter::once((&m.material, &m.surface))
+                .chain(m.slots.values().map(|slot| (&slot.material, &slot.surface)))
+            {
+                if !link.is_empty() && !self.surfaces.contains_key(link) {
+                    self.surfaces.insert(link.clone(), assets::read_binding(&self.root, link, local)?);
+                }
+                let surf = self.surfaces.get(link).unwrap_or(local);
+                if surf.maps.is_empty() || self.overrides.contains_key(&surf.maps) {
+                    continue;
+                }
                 let key = surf.maps.clone();
                 let maps = Maps::from_path(&self.root, &key)?;
                 let id = self.material(gpu, vec![maps], &HashMap::new())?;
@@ -546,6 +560,7 @@ impl Resources {
         list.stats.textures = self.memory;
         if scene.entities.iter().any(|e| e.scatter.is_some()) {
             list.resident = self.residents.data.clone();
+            list.resident_slots = self.residents.slots.clone();
             list.stats.resident = list.resident.len() as u32;
         }
         list.stats.meshes = self.meshes.iter().map(GpuMesh::bytes).sum();
@@ -601,7 +616,6 @@ impl Resources {
             }
             let Some(loaded) = self.models.get(&m.source) else { continue };
             let model = &loaded.model;
-            let surf = self.surfaces.get(&m.material).unwrap_or(&m.surface);
             let globals = e
                 .animation
                 .as_ref()
@@ -617,6 +631,9 @@ impl Resources {
             let globals = globals.as_ref().unwrap_or(&model.rest);
             let old_globals = old.as_ref().unwrap_or(globals);
             for (part, &(geo, mat)) in model.parts.iter().zip(&loaded.parts) {
+                let start = list.dynamic.len();
+                let (link, local) = m.binding(&part.material.slot);
+                let surf = self.surfaces.get(link).unwrap_or(local);
                 let material = self.overrides.get(&surf.maps).copied().unwrap_or(mat);
                 let skin = if let Some(s) = part.skin {
                     let index = list.joints.len() as u32;
@@ -709,6 +726,9 @@ impl Resources {
                         b.max += extent;
                     }
                     list.add(geo, material, b, instance, (m.lod_bias, m.full_detail), m.cast_shadows);
+                }
+                if !part.material.slot.is_empty() && list.dynamic.len() > start {
+                    list.dynamic_slots.push((start..list.dynamic.len(), part.material.slot.clone()));
                 }
             }
         }
@@ -861,6 +881,8 @@ pub struct DrawList {
     pub shadow_texel: [f32; 3],
     pub lights: Vec<Lamp>,
     pub dynamic: Vec<Instance>,
+    pub(super) dynamic_slots: Vec<SlotRun>,
+    pub(super) resident_slots: Arc<Vec<SlotRun>>,
     pub resident: Arc<Vec<Instance>>,
     pub volume: Option<Arc<super::volume::Volume>>,
     pub impressions: Option<(w::TextureView, glam::IVec2, [[u32; 4]; 16])>,
@@ -893,6 +915,8 @@ impl DrawList {
             ground: None,
             ground_index: 0,
             dynamic: Vec::new(),
+            dynamic_slots: vec![],
+            resident_slots: Default::default(),
             joints: vec![Mat4::IDENTITY.to_cols_array_2d()],
             stats: RenderStats { size, ..Default::default() },
         }

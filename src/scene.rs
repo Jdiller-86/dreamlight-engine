@@ -615,7 +615,11 @@ impl Contact {
         *self == Self::Rigid
     }
 }
+record!(MaterialSlot { material: String = String::new(), surface: Surface = Surface::default() });
 record!(Mesh {
+    // Unlisted slots inherit the whole-object material.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    slots: std::collections::BTreeMap<String,MaterialSlot> = Default::default(),
     #[serde(skip_serializing_if = "Contact::rigid")]
     contact: Contact = Contact::Rigid,
     source: String = "cube".into(),
@@ -629,6 +633,23 @@ record!(Mesh {
     #[serde(skip_serializing_if = "unchanged")]
     full_detail: f32 = 0.,
 });
+impl Mesh {
+    pub fn binding(&self, name: &str) -> (&str, &Surface) {
+        self.slots.get(name).map_or((&self.material, &self.surface), |s| (&s.material, &s.surface))
+    }
+    /// Material editing starts at the inherited values. Removing the entry
+    /// restores live inheritance instead of copying the parent again.
+    pub fn edit_binding(&mut self, name: &str) -> (&mut String, &mut Surface) {
+        if name.is_empty() {
+            return (&mut self.material, &mut self.surface);
+        }
+        let slot = self
+            .slots
+            .entry(name.to_owned())
+            .or_insert_with(|| MaterialSlot { material: self.material.clone(), surface: self.surface.clone() });
+        (&mut slot.material, &mut slot.surface)
+    }
+}
 choices!(LightKind { Point, Spot });
 record!(Light {
     kind: LightKind = LightKind::Point,
@@ -1090,7 +1111,12 @@ impl Scene {
             );
             if let Some(m) = &e.mesh {
                 ensure!(
-                    (0.0..=1.5).contains(&m.surface.ground_blend) && (0.0..=10000.).contains(&m.full_detail),
+                    (0.0..=1.5).contains(&m.surface.ground_blend)
+                        && m.slots
+                            .iter()
+                            .all(|(key, slot)| !key.is_empty()
+                                && (0.0..=1.5).contains(&slot.surface.ground_blend))
+                        && (0.0..=10000.).contains(&m.full_detail),
                     "Invalid material blend or detail range on {}",
                     e.name
                 );

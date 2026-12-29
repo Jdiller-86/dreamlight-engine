@@ -39,6 +39,11 @@ impl Editor {
             mesh.surface = crate::assets::read_surface(self.root(), &mesh)?;
             mesh.surface.tint *= point.tint;
             mesh.material.clear();
+            for slot in mesh.slots.values_mut() {
+                slot.surface = crate::assets::read_binding(self.root(), &slot.material, &slot.surface)?;
+                slot.surface.tint *= point.tint;
+                slot.material.clear();
+            }
             mesh.contact = scatter.contact;
             if scatter.variants > 1 {
                 mesh.part = point.variant as i32;
@@ -83,6 +88,7 @@ impl Editor {
         let Some(hit) = &self.pixel else { return };
         let mut open = true;
         let mut select = None;
+        let mut slot = None;
         let mut extract = None;
         let mut biome = None;
         let mut focus = None;
@@ -113,6 +119,12 @@ impl Editor {
                 let active = self.sequence_preview.as_ref().map_or(&self.camera, |(_, c)| c);
                 let distance = (pos - active.position).dot(active.forward());
                 quiet(ui, format!("X {:.2}   Y {:.2}   Z {:.2} m", pos.x, pos.y, pos.z));
+                if let Some(name) = &hit.slot
+                    && ui.link(format!("Edit material  ·  {name}")).clicked()
+                {
+                    select = Some(Selection::Object(hit.id));
+                    slot = Some(name.clone());
+                }
                 if let Some(i) = hit.instance {
                     quiet(ui, format!("Generated instance {}    ·    Object {}", i + 1, hit.id));
                 }
@@ -232,6 +244,7 @@ impl Editor {
         }
         if let Some(selection) = select {
             self.select(selection);
+            self.material_slot = slot.unwrap_or_default();
             self.inspector_open = true;
         }
         if let Some(id) = biome {

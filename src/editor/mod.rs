@@ -200,6 +200,7 @@ pub struct Editor {
     sequencer: Sequencer,
     sequence_preview: Option<(Scene, Camera)>,
     logic_index: usize,
+    material_slot: String,
     script: ScriptPad,
     brush: Stroke,
     tracks: tracks::TrackTools,
@@ -289,6 +290,7 @@ impl Editor {
             sequencer: Default::default(),
             sequence_preview: None,
             logic_index: 0,
+            material_slot: String::new(),
             script: Default::default(),
             brush: Default::default(),
             tracks: Default::default(),
@@ -352,6 +354,7 @@ impl Editor {
     fn select(&mut self, s: Selection) {
         if self.selection != s {
             self.logic_index = 0;
+            self.material_slot.clear();
             self.drag = None;
         }
         if self.selection == Selection::Lighting && s != Selection::Lighting {
@@ -670,11 +673,14 @@ impl Editor {
             let is_dir = self.root().join(key).is_dir();
             let e = self.scene.get_mut(self.selection.id()).context("Select a mesh to assign the material")?;
             let m = e.mesh.as_mut().context("Select an object with a mesh")?;
-            if project::ext(key) == "material" {
-                m.material = key.into();
-            } else if is_dir || project::is_image(key) {
-                m.material.clear();
-                m.surface.maps = key.into();
+            if project::ext(key) == "material" || is_dir || project::is_image(key) {
+                let (link, surface) = m.edit_binding(&self.material_slot);
+                if project::ext(key) == "material" {
+                    *link = key.into();
+                } else {
+                    link.clear();
+                    surface.maps = key.into();
+                }
             }
         }
         Ok(())
@@ -929,10 +935,9 @@ impl Editor {
                     if extension == "prefab" {
                         project::save_prefab(&self.scene, id, &p)?;
                     } else {
-                        let surface = crate::assets::read_surface(
-                            self.root(),
-                            e.mesh.as_ref().context("Select a mesh")?,
-                        )?;
+                        let (link, local) =
+                            e.mesh.as_ref().context("Select a mesh")?.binding(&self.material_slot);
+                        let surface = crate::assets::read_binding(self.root(), link, local)?;
                         atomic_write(&p, &serde_json::to_vec_pretty(&surface)?)?;
                     }
                     self.assets = project::scan(self.root())?;
