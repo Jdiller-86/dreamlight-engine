@@ -34,6 +34,8 @@ pub struct Volume {
     pub grid: ProbeGrid,
     pub probes: Vec<Probe>,
     pub signature: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflections: Option<super::reflections::Atlas>,
 }
 impl Volume {
     pub fn load(root: &Path, key: &str) -> Result<Self> {
@@ -46,6 +48,9 @@ impl Volume {
             bytemuck::cast_slice::<Probe, f32>(&v.probes).iter().all(|x| x.is_finite()),
             "Invalid probe coefficients"
         );
+        if let Some(atlas) = &v.reflections {
+            atlas.validate(root)?;
+        }
         Ok(v)
     }
     pub fn save(&self, root: &Path) -> Result<String> {
@@ -71,7 +76,15 @@ pub fn signature(s: &Scene) -> String {
     w.entities.retain(|e| !e.body.as_ref().is_some_and(|b| b.motion != MotionType::Static));
     let data = serde_json::to_vec(&(&w.illumination.grid, &w.entities, &w.terrain, &w.environment))
         .unwrap_or_default();
-    blake3::hash(&data).to_hex().to_string()
+    let mut hash = blake3::Hasher::new();
+    hash.update(&data);
+    if !s.illumination.reflections.is_empty() {
+        hash.update(&s.illumination.face_size.to_le_bytes());
+        for c in &s.illumination.reflections {
+            hash.update(bytemuck::bytes_of(&c.position.to_array()));
+        }
+    }
+    hash.finalize().to_hex().to_string()
 }
 #[derive(Clone, Default)]
 pub struct Progress {
@@ -199,7 +212,8 @@ pub fn bake(scene: &Scene, root: &Path, progress: &Progress) -> Result<Volume> {
         probes.push(integral.finish(position));
         progress.done.store(index + 1, Ordering::Relaxed);
     }
-    Ok(Volume { version: 1, grid, probes, signature: signature(scene) })
+    let reflections = super::reflections::bake(&world, root, progress, &mut renderer)?;
+    Ok(Volume { version: 1, grid, probes, signature: signature(scene), reflections })
 }
 #[cfg(test)]
 mod tests {

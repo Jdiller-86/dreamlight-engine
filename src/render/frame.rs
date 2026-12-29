@@ -23,6 +23,7 @@ pub struct Options {
     pub preview_mask: Id,
     pub hide_scatter: bool,
     pub baking: bool,
+    pub capture: bool,
     pub grid: bool,
     pub time: f32,
 }
@@ -37,6 +38,7 @@ impl Default for Options {
             preview_mask: 0,
             hide_scatter: false,
             baking: false,
+            capture: false,
         }
     }
 }
@@ -176,7 +178,12 @@ impl Uniform {
             ],
             modes: [options.view as u32, post.diffuse as u32, post.tonemap as u32, options.selected],
             splits: [splits[0], splits[1], splits[2], pixels.recip()],
-            counts: [0, options.quality.rank(), options.grid as u32, options.baking as u32],
+            counts: [
+                0,
+                options.quality.rank(),
+                options.grid as u32,
+                if options.capture { 2 } else { options.baking as u32 },
+            ],
             sh: sky.sh,
             gi_origin: [0.; 4],
             gi_step: [1.; 4],
@@ -424,6 +431,7 @@ pub struct Pipelines {
     pub frame: w::BindGroupLayout,
     pub material: w::BindGroupLayout,
     pub screen: w::BindGroupLayout,
+    pub reflections: w::BindGroupLayout,
     inputs: w::BindGroupLayout,
     pub shadows: [[w::RenderPipeline; 3]; 3],
     pub geometry: [w::RenderPipeline; 4],
@@ -448,6 +456,7 @@ impl Pipelines {
             "Geometry and sky",
             &[Float, Float, Float, Uint, Depth, Shadow, Float, Comparison, Sampler, Sampler, Float],
         );
+        let reflections = layout(gpu, "Reflection captures", &[Uniform, Cubes, Sampler, Float]);
         let inputs = layout(gpu, "Pass inputs", &[Float, Float, Float, Float, Float]);
         let mesh_src = concat!(
             include_str!("../../shaders/common.wgsl"),
@@ -507,7 +516,7 @@ impl Pipelines {
         let fullscreen = |fs: &str, format: F| {
             Pipeline {
                 module: &light,
-                layouts: &[&frame, &screen, &inputs],
+                layouts: &[&frame, &screen, &inputs, &reflections],
                 vertices: &[],
                 colors: &[format],
                 depth: None,
@@ -528,6 +537,7 @@ impl Pipelines {
             frame,
             material,
             screen,
+            reflections,
             inputs,
             shadows,
             geometry,
@@ -552,6 +562,7 @@ pub struct Targets {
     pub depth: Target,
     shadows: [w::TextureView; 3],
     pub screen: w::BindGroup,
+    pub(super) reflections: super::reflections::Bindings,
     ambient: Target,
     pub(super) lit: Target,
     pub composite: Target,
@@ -654,6 +665,7 @@ impl Targets {
             depth,
             shadows,
             screen,
+            reflections: super::reflections::Bindings::empty(gpu, &pipes.reflections, sky),
             ambient,
             lit,
             composite,
@@ -731,6 +743,7 @@ impl Targets {
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(1, &self.screen, &[]);
         pass.set_bind_group(2, &self.inputs[i], &[]);
+        pass.set_bind_group(3, &self.reflections.group, &[]);
         pass.draw(0..3, 0..1);
     }
     pub fn bake(&self, encoder: &mut w::CommandEncoder, p: &Pipelines, frame: &w::BindGroup) {

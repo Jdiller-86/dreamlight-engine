@@ -143,7 +143,8 @@ choices!(ViewMode {
     GroundBlend,
     Pressure,
     Banks,
-    TerrainLayers
+    TerrainLayers,
+    Reflections
 });
 record!(Environment {
     sun_azimuth: f32 = -36.,
@@ -910,7 +911,22 @@ impl ProbeGrid {
         p
     }
 }
+pub const MAX_REFLECTIONS: usize = 8;
+record!(ReflectionProbe {
+    name: String = "Capture".to_string(),
+    position: Vec3 = Vec3::new(0., 2., 0.),
+    half_size: Vec3 = Vec3::new(8., 5., 8.),
+    fade: f32 = 1.5,
+    gain: f32 = 1.,
+});
+fn default_face(size: &u32) -> bool {
+    *size == 256
+}
 record!(Illumination {
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    reflections: Vec<ReflectionProbe> = vec![],
+    #[serde(skip_serializing_if="default_face")]
+    face_size: u32 = 256,
     grid: ProbeGrid = ProbeGrid::default(),
     file: String = String::new(),
     bounce: f32 = 1.,
@@ -1050,6 +1066,17 @@ impl Scene {
     }
     pub fn validate(&self) -> Result<()> {
         self.illumination.grid.validate()?;
+        ensure!(
+            self.illumination.reflections.len() <= MAX_REFLECTIONS
+                && matches!(self.illumination.face_size, 32 | 64 | 128 | 256 | 512)
+                && self.illumination.reflections.iter().all(|c| c.position.is_finite()
+                    && c.half_size.is_finite()
+                    && c.half_size.min_element() >= 0.05
+                    && c.half_size.max_element() <= 5000.
+                    && (0.01..=5000.).contains(&c.fade)
+                    && (0.0..=8.).contains(&c.gain)),
+            "Invalid reflection volume. Use up to {MAX_REFLECTIONS} capture positions with positive dimensions"
+        );
         ensure!(
             (0.05..=0.8).contains(&self.soil.length)
                 && (0.05..=10.).contains(&self.soil.stride)

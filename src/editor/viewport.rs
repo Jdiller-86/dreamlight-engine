@@ -320,7 +320,8 @@ impl Editor {
                     e.transform.position = hit + Vec3::Y * 0.5;
                 }
             }
-            if self.show_nav || self.show_bounds || self.show_icons || self.show_probes {
+            if self.show_nav || self.show_bounds || self.show_icons || self.show_probes || self.show_reflections
+            {
                 self.debug_overlay(&p, r);
             }
             if accepts && !secondary && !middle && !alt {
@@ -636,6 +637,25 @@ impl Editor {
     fn debug_overlay(&mut self, p: &Painter, r: &Renderer) {
         let view = View { cam: &self.camera, rect: self.viewport };
         let poses = self.scene.poses();
+        if self.show_reflections {
+            for b in &self.scene.illumination.reflections {
+                let corner = |i: usize| {
+                    let sign = |mask| if i & mask != 0 { 1. } else { -1. };
+                    b.position + b.half_size * Vec3::new(sign(1), sign(2), sign(4))
+                };
+                for i in 0..8 {
+                    for bit in [1, 2, 4] {
+                        if i & bit == 0 {
+                            view.line(p, corner(i), corner(i ^ bit), WARM);
+                        }
+                    }
+                }
+                if let Some(pt) = view.project(b.position).filter(|p| view.rect.contains(*p)) {
+                    p.circle(pt, 6., WARM, Pen::new(1., VOID));
+                    badge(p, pt + vec2(10., 0.), Align2::LEFT_CENTER, &b.name, 11., WARM);
+                }
+            }
+        }
         if self.show_probes {
             let light = &self.scene.illumination;
             let g = &light.grid;

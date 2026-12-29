@@ -1690,6 +1690,22 @@ fn main() -> Result<()> {
         range: 37.,
         ..Default::default()
     };
+    // Reflection volumes overlap along the route. The car is kinematic,
+    // so the captures see the static forest through the moving vehicle.
+    for (name, pos, half_size, fade) in [
+        ("Trail", [-0.81, 2.81, -5.5], [6.4, 4.6, 8.7], 2.7),
+        ("Platform", [5.55, 5.76, -18.91], [6.9, 5.15, 7.4], 3.2),
+        ("Crossing", [14.29, 6.08, -20.34], [5.54, 7.8, 6.2], 3.4),
+        ("Ravine", [23.5, 6.93, -21.79], [7.24, 8.2, 6.8], 3.1),
+    ] {
+        scene.illumination.reflections.push(ReflectionProbe {
+            name: name.into(),
+            position: Vec3::from(pos),
+            half_size: Vec3::from(half_size),
+            fade,
+            gain: 1.,
+        });
+    }
     // Rebuilding the authored scene can reuse a matching static lighting cache.
     if let Ok(old) = Scene::load(&path)
         && let Ok(bake) =

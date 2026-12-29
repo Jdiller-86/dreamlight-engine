@@ -20,6 +20,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 
 - **Make a landscape.** Sculpt or import a height field, draw a path, paint density, and combine slope, material, drainage and proximity masks. One layer can alter relief, surface weights and several populations of plants or debris. Save tree and litter recipes or promote a single scattered instance to an editable object.
 - **Inspect a surface.** Shift-click the viewport to read the actual material and terrain layers. Tune the physical scale and relief of scans, adjust how soil coats stones, and set the depth and sound of a footfall by material.
+- **Light a scene.** Bake a directional light field and local HDR reflections. Use the mirror view to see which parts of the forest a moving vehicle reflects.
 - **Compare settings.** Render a fixed view across nine combinations of lighting, grading or material controls. Select one to apply both values in a single undoable edit.
 - **Give the scene behavior.** Add collision, lights, emitters, spatial audio, animated glTF models, navigation agents and event rules. Extend individual entities with Rhai scripts. Play operates on a separate simulation copy.
 - **Record a take.** Press **F8**, walk the scene and press **Esc**. Edit the camera path and timed foot contacts or replay the recorded controls through physics and game logic. Render PNG frames with WAV audio or encode MP4 using FFmpeg.

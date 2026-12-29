@@ -3,6 +3,7 @@ mod effects;
 mod gpu;
 mod impressions;
 pub mod inspect;
+pub mod reflections;
 mod temporal;
 mod thumbnail;
 mod timing;
@@ -168,6 +169,17 @@ impl Renderer {
             uniform.set_volume(light, &data.grid);
             queue.volume = Some(data.clone());
         }
+        let captures = queue.volume.as_ref().and_then(|v| v.reflections.as_ref());
+        if self.targets.reflections.update(
+            &self.gpu,
+            &self.pipes.reflections,
+            &self.sky,
+            &self.resources.root,
+            captures,
+            &light.reflections,
+        )? {
+            self.history.reset();
+        }
         let phase = self.history.sample(scene, camera, options, &mut uniform);
         self.inverse_view = glam::Mat4::from_cols_array_2d(&uniform.inv_vp);
         self.resources.queue(scene, &poses, &mut queue, options.time, phase.map(|_| &self.history));
@@ -194,6 +206,9 @@ impl Renderer {
             return Ok(());
         }
         self.targets.lighting(encoder, &self.pipes, group);
+        if options.capture {
+            return Ok(());
+        }
         queue.stats.particles = self.effects.simulate(scene, &poses, camera.position, options.time);
         if phase.is_some() {
             self.history.poses = poses;

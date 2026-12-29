@@ -101,3 +101,34 @@ struct Screen {
     let uv=vec2f(f32((i<<1u)&2u),f32(i&2u));
     return Screen(vec4f(uv*vec2f(2.,-2.)+vec2f(-1.,1.),0.,1.),uv);
 }
+
+// Local light captures. The surface-to-box ray end anchors reflections in
+// world space. Adjacent boxes crossfade, with the sky beyond the last box.
+struct ReflectionBox { center:vec4f, extent:vec4f }
+struct ReflectionData { dims:vec4u, boxes:array<ReflectionBox,8> }
+@group(3) @binding(0) var<uniform> captures:ReflectionData;
+@group(3) @binding(1) var local_env:texture_cube_array<f32>;
+@group(3) @binding(2) var local_filter:sampler;
+@group(3) @binding(3) var panorama:texture_2d<f32>;
+fn local_radiance(p:vec3f,ray:vec3f,rough:f32,fallback:vec3f)->vec3f {
+    if captures.dims.x==0u {return fallback;}
+    let inv=1./max(abs(ray),vec3f(1.e-6));
+    let side=select(vec3f(-1.),vec3f(1.),ray>=vec3f(0.));
+    var value=vec3f(0.);
+    var weight=0.;
+    for(var i=0u;i<captures.dims.x;i++){
+        let b=captures.boxes[i];
+        let local=p-b.center.xyz;
+        let left=b.extent.xyz-abs(local);
+        let edge=min(left.x,min(left.y,left.z));
+        if edge<=0. || b.center.w<=0. {continue;}
+        let crossfade=smoothstep(0.,b.extent.w,edge);
+        let distance=(b.extent.xyz-side*local)*inv;
+        let corrected=local+ray*min(distance.x,min(distance.y,distance.z));
+        let dir=mix(safe_unit(corrected),ray,rough*rough);
+        let result=textureSampleLevel(local_env,local_filter,dir,i32(i),f32(captures.dims.y)*rough);
+        value+=result.rgb*(crossfade*b.center.w);
+        weight+=crossfade;
+    }
+    return value/max(weight,1.)+fallback*max(1.-weight,0.);
+}

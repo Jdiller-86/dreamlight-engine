@@ -324,12 +324,13 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     let p=reconstruct(s.uv,depth_value);
     let dist=distance(p,frame.eye.xyz);
     let v=(frame.eye.xyz-p)/dist;
-    let baking=frame.counts.w!=0u;
+    let baking=frame.counts.w==1u;
     var ambient=vec2f(1.,0.);
     if !baking{ambient=occlusion_and_shafts(s.uv,dist);}
     let mode=frame.modes.x;
     if depth_value>=1. {
         if baking{return vec4f(0.,0.,0.,-1.);}
+        if frame.counts.w==2u{return vec4f(radiance(-v,0.)*frame.sun_color.w,1.);}
         if mode!=0u && mode!=8u { return vec4f(0.032,0.038,0.046,1.); }
         let end=frame.eye.xyz-v*min(110.,dist);
         return vec4f(fogged(sky_color(-v),end,-v,ambient.y),1.);
@@ -385,14 +386,25 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     let material=Shading(n,v,diffuse,f0,rough,nv,transmit,lambert);
     let sky=irradiance(n);
     let reflection=reflect(-v,n);
-    let spec_env=radiance(reflection,rough*(frame.sky.w-1.));
+    let reflected_sky=radiance(reflection,rough*(frame.sky.w-1.))*frame.sun_color.w;
+    // Rough diffuse surfaces have almost no directional response. Fade to the
+    // irradiance field's sky occlusion there and preserve the local detail on metal.
+    var spec_env=reflected_sky;
+    if mode==18u{
+        let hdr=local_radiance(p,reflection,0.04,radiance(reflection,0.5)*frame.sun_color.w);
+        return vec4f(pow(hdr/(hdr+vec3f(0.6)),vec3f(1./2.2)),1.);
+    }
+    let local_weight=1.-smoothstep(0.44,0.76,rough)*(1.-metal);
+    if local_weight>0.001 && captures.dims.x>0u {
+        spec_env=mix(spec_env,local_radiance(p,reflection,rough,reflected_sky),local_weight);
+    }
     let sky_spec=environment_brdf(f0,nv,rough)*spec_env*mix(1.,0.34,transmit);
     let spec_ao=clamp(pow(nv+ao,exp2(-16.*rough-1.))-1.+ao,0.,1.);
     let bounce=indirect_light(p,n);
     if mode==12u{return vec4f(bounce.rgb,1.);}
     if mode==13u{return vec4f(vec3f(bounce.w),1.);}
     let diffuse_env=sky*frame.sun_color.w*bounce.w+bounce.rgb;
-    var color=diffuse_env*diffuse*ao+sky_spec*spec_ao*frame.sun_color.w*mix(1.,bounce.w,rough);
+    var color=diffuse_env*diffuse*ao+sky_spec*spec_ao*mix(1.,bounce.w,rough);
     color+=brdf(material,frame.sun.xyz)*frame.sun_color.xyz*frame.sun.w*sun_vis;
     for(var i=0u;i<frame.counts.x;i++){
         let light=lights[i];

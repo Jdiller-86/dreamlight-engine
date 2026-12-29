@@ -1,6 +1,7 @@
 * text=auto eol=lf
 *.bin binary
 *.dlgi binary
+*.dlref binary
 *.dlpak binary
 *.glb binary
 *.hdr binary

@@ -26,6 +26,14 @@ For a cut bank with fine gravel, open **Material layers** and try these steps.
 
 Under **Tracks**, choose a sole or animal print. Click once, or drag with alternating feet enabled. Hold **Ctrl** to erase. In the viewport's **Lit** menu, **Pressure** shows the contact response and **GroundBlend** shows how nearby props meet the surface. Return to **Lit** to judge the result. After structural changes use **Lighting** to bake a new probe volume, then save the scene.
 
+## Capture reflections
+
+Open **Lighting → Local reflections**. Fly the camera to an open space near a reflective object and choose **Add at camera**. Enable **Show influence boxes** to see which surfaces use that capture. Adjust the half size to match the distance to nearby walls, trees or rock faces. Overlap neighboring boxes along a moving object’s path. **Fade** is the width of the transition inside each box, in metres.
+
+Choose **Bake light** or **Rebake**. The editor keeps working while it captures the static surroundings in six directions and filters them for different roughness values. Moving rigid bodies stay out of the bake. **Mirror view** shows the reflections on all surfaces. Use it to check the reflected horizon and transitions between captures. Switch back to **Lit** to judge actual surface materials. Set **Gain** to zero to disable one box.
+
+A scene can have up to eight captures. Begin at 128 or 256 pixels per face. A 256-pixel capture costs about 4 MiB with all mip levels. Size, fade and gain changes take effect immediately. Moving a capture temporarily disables it until rebaking. Rebuild after changing geometry, source textures or lighting. The game pack includes the local reflection atlas linked from the light field.
+
 ## Compare two settings
 
 Choose **Environment → Sun & sky → Compare settings**, or open the same control under **Terrain → Materials**. The columns vary one setting and the rows vary the other. A step is the difference between neighbors. **Render 9 views** freezes the current camera and time, including a sequence preview. It runs a separate renderer in the background. Choose a tile and press **Apply pair**. Ctrl+Z undoes both values in one edit. When you change the controls, press **Render again** to take another snapshot.

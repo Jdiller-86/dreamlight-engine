@@ -316,7 +316,10 @@ impl Dependencies {
         self.file(&scene.environment.sky)?;
         if !scene.illumination.file.is_empty() {
             self.file(&scene.illumination.file)?;
-            crate::render::volume::Volume::load(&self.root, &scene.illumination.file)?;
+            let volume = crate::render::volume::Volume::load(&self.root, &scene.illumination.file)?;
+            if let Some(atlas) = volume.reflections {
+                self.file(&atlas.file)?;
+            }
         }
         if let Some(t) = &scene.terrain {
             self.file(&t.heightmap)?;

@@ -215,6 +215,7 @@ pub struct Editor {
     show_icons: bool,
     show_bounds: bool,
     pub show_probes: bool,
+    pub show_reflections: bool,
     bake: Option<bake::BakeJob>,
     movie: record::MoviePanel,
     study: study::Panel,
@@ -305,6 +306,7 @@ impl Editor {
             show_icons: false,
             show_bounds: false,
             show_probes: false,
+            show_reflections: false,
             bake: None,
             movie: Default::default(),
             study: Default::default(),
@@ -359,7 +361,9 @@ impl Editor {
         }
         if self.selection == Selection::Lighting && s != Selection::Lighting {
             self.show_probes = false;
-            if matches!(self.options.view, ViewMode::Indirect | ViewMode::SkyVisibility) {
+            self.show_reflections = false;
+            if matches!(self.options.view, ViewMode::Indirect | ViewMode::SkyVisibility | ViewMode::Reflections)
+            {
                 self.options.view = ViewMode::Lit;
             }
         }

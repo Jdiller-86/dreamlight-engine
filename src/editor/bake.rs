@@ -24,7 +24,7 @@ impl Editor {
         ensure!(self.bake.is_none(), "Lighting is already baking");
         self.scene.validate()?;
         let world = self.scene.clone();
-        let total = world.illumination.grid.count();
+        let total = world.illumination.grid.count() + world.illumination.reflections.len();
         let root = self.root().to_owned();
         let (send, result) = mpsc::channel();
         let progress = Progress::default();
@@ -131,6 +131,53 @@ impl Editor {
                 }
             });
             ui.checkbox(&mut self.show_probes, "Show probes in viewport");
+        });
+        section(ui, ic::SPHERE, "Local reflections", true, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(light.reflections.len() < MAX_REFLECTIONS, eg::Button::new("Add at camera"))
+                    .clicked()
+                {
+                    light.reflections.push(ReflectionProbe {
+                        name: format!("Capture {}", light.reflections.len() + 1),
+                        position: self.camera.position,
+                        ..Default::default()
+                    });
+                    self.show_reflections = true;
+                }
+                if flat(ui, "Mirror view", self.options.view == ViewMode::Reflections).clicked() {
+                    self.options.view = if self.options.view == ViewMode::Reflections {
+                        ViewMode::Lit
+                    } else {
+                        ViewMode::Reflections
+                    };
+                }
+            });
+            ui.checkbox(&mut self.show_reflections, "Show influence boxes");
+            combo(ui, "Face size", &mut light.face_size, &[32, 64, 128, 256, 512]);
+            let mut remove = None;
+            for (i, c) in light.reflections.iter_mut().enumerate() {
+                eg::CollapsingHeader::new(&c.name).id_salt(("local reflection", i)).show(ui, |ui| {
+                    super::inspector::text(ui, "Name", &mut c.name);
+                    vector(ui, "Center", &mut c.position, 0.05);
+                    vector(ui, "Half size", &mut c.half_size, 0.05);
+                    c.half_size = c.half_size.clamp(Vec3::splat(0.05), Vec3::splat(5000.));
+                    value(ui, "Fade (m)", &mut c.fade, 0.01..=5000., 0.04);
+                    slider(ui, "Gain", &mut c.gain, 0.0..=8.);
+                    ui.horizontal(|ui| {
+                        if ui.button("Move to camera").clicked() {
+                            c.position = self.camera.position;
+                        }
+                        if ui.button("Remove").clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                });
+            }
+            if let Some(i) = remove {
+                light.reflections.remove(i);
+            }
+            quiet(ui, "Bake after adding or moving a capture. Edit the box, edge fade and gain live.");
         });
         let g = &mut light.grid;
         section(ui, ic::CUBE_TRANSPARENT, "Volume", true, |ui| {

@@ -223,7 +223,7 @@ enum Command {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Bake directional sky visibility and one diffuse light bounce.
+    /// Bake sky visibility, diffuse bounce and local reflection captures.
     Bake {
         #[arg(default_value=SAMPLE)]
         scene: PathBuf,
@@ -594,7 +594,11 @@ fn main() -> Result<()> {
             let mut world = Scene::load(&path)?;
             let start = Instant::now();
             let count = world.illumination.grid.count();
-            println!("Baking {} light probes ({} HDR faces)", count, count * 6);
+            let glossy = world.illumination.reflections.len();
+            println!(
+                "Baking {count} diffuse and {glossy} reflection probes ({} HDR faces)",
+                (count + glossy) * 6
+            );
             let data = volume::bake(&world, root, &volume::Progress::default())?;
             let file = data.save(root)?;
             println!("{}   {:.2}s", file, start.elapsed().as_secs_f32());
