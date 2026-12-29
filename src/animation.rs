@@ -94,6 +94,7 @@ pub struct Skin {
 }
 #[derive(Clone, Debug, Default)]
 pub struct Rig {
+    pub names: Vec<String>,
     pub base: Vec<Local>,
     pub parents: Vec<Option<usize>>,
     pub order: Vec<usize>,

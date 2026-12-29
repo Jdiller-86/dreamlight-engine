@@ -118,6 +118,14 @@ For background see [DICE's material course notes](https://media.contentapi.ea.co
 2. The [pressure rasterizer](../src/terrain/pressure.rs) only touches nearby texels. Pages cover one square metre at 256 samples per axis. Border samples agree in world space. A [sparse cache](../src/render/impressions.rs) updates changed pages and drops distant ones. The original marks remain available to reconstruct them.
 3. The shader displaces the soil, compresses the existing grain and changes the surface response. **Pressure** shows the pressure, depression and displaced rim. Scrubbing a take backward restores earlier ground states.
 
+## Fitting a walking rig
+
+[Course sampling](../src/walker/course.rs) maps time to distance on a centripetal spline. A distance table separates travel speed from the spacing of the waypoints. Each leg selects a fixed stance station, evaluates the ground under its pad and keeps this world-space target through the support interval. The [solver](../src/walker/ik.rs) computes a bend in the plane defined by the leg pole, preserves link lengths and propagates the resulting joint transforms to attached pieces. The renderer keeps the preceding pose for motion vectors. The [contact scheduler](../src/walker/contacts.rs) inverts the motion curve at the transition to stance so camera seeks and frame rate changes preserve landing times.
+
+The pad is a rigid support approximation. The ground check samples the center, six tread blocks and the gaps between them on the triangular height field. `max_hover` measures separation at the closest sampled point of a planted pad. `max_center_gap` includes hollows under a pad that touches at an edge. These checks exclude shader displacement, local pressure grooves and independent scene meshes. The body follows a wider patch of ground. This is kinematic animation with terrain contact and an optional chassis collider. It does not simulate joint torques.
+
+The glTF example can be rebuilt with [Blender](../tools/build_sedge.py). Run `cargo run --release --example sedge` to generate the scene from the editable Canopy project, then `cargo run --release --example field_test` to record its controller test. The scene generator checks support and reach before it writes.
+
 ## Contact with undergrowth
 
 The [player path](../src/passage.rs) retains 0.6 seconds at 60 simulation steps per second. Six samples define a series of swept capsules whose influence fades with age. A seek in either direction reconstructs all six from the eye track. Teleports reset the live path. Nearby objects with a plant volume can also exert pressure. Together these sources use at most twelve zones.

@@ -89,6 +89,17 @@ pub fn profile(kind: Print, p: Vec2) -> (f32, f32) {
             let groove = tread((p.x + p.y * p.y * 0.157) * 14.).abs();
             (dist, (0.78 - 0.37 * p.y - 0.84 * groove) * smooth(-0.02, 0.23, dist))
         }
+        Print::Pad => {
+            // Six radial treads around a recessed central plug.
+            let q = p.abs();
+            let a = Vec2::new(q.dot(Vec2::new(0.5, 0.8660254)), q.dot(Vec2::new(-0.8660254, 0.5)).abs());
+            let w = if q.x > a.x { q } else { a };
+            let block = (Vec2::new(0.145, 0.118) - (w - Vec2::new(0.333, 0.)).abs()).min_element();
+            let hub = 0.215 - p.length();
+            let lug = block.max(hub);
+            let cut = smooth(0.005, 0.028, (w.x - 0.346).abs());
+            (lug, if hub > block { 0.54 } else { 0.65 + 0.35 * cut })
+        }
         Print::Impact => {
             let d = 0.463 - p.length();
             (d, smooth(-0.03, 0.33, d))

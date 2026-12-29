@@ -7,6 +7,7 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(super) struct History {
     pub poses: HashMap<Id, Pose>,
+    pub walkers: HashMap<Id, Vec<Mat4>>,
     pub time: f32,
     camera: Option<Camera>,
     meter: LocalExposure,
@@ -31,6 +32,7 @@ impl History {
         self.ticks = 0;
         self.camera = None;
         self.poses.clear();
+        self.walkers.clear();
     }
     pub fn sample(
         &mut self,

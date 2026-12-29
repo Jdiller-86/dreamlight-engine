@@ -85,6 +85,7 @@ Extract the full archive into a writable folder. Open Dreamlight.exe.
 Press F1 for the control list, F5 to play and Esc to return to Studio.
 Use File > Save as in an empty folder to start from a copy.
 Press B to inspect procedural layers and F8 to record a walk.
+Open projects/Stillwater/Sedge.dream to inspect the walking rig in Motion.
 
 For a lighter quality preset, open PowerShell in this folder and run
     .\\Dreamlight.exe --quality Balanced
@@ -93,7 +94,8 @@ The command-line tools are in dreamlight-cli.exe. Run with --help for options.
 The editor and player work offline. FFmpeg is optional for MP4 encoding.
 Read the included Guide.md or visit {REPO}/tree/v{VERSION}/docs
 """)
-    shutil.copyfile(ROOT / "docs/surface.png", studio / "surface.png")
+    for figure in ("surface.png", "motion.png"):
+        shutil.copyfile(ROOT / "docs" / figure, studio / figure)
     guide = (ROOT / "docs/guide.md").read_text(encoding="utf8")
     text(studio / "Guide.md", guide.replace("](../", f"]({REPO}/blob/v{VERSION}/"))
     # Launch outside the bundle to catch accidental dependencies on the working directory.

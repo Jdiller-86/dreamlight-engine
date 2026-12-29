@@ -14,6 +14,12 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - For editing, extract the Studio archive to a writable folder, start `Dreamlight.exe` and press **F5**. **Esc** returns to the editor. The standalone player has a pause menu instead.
 - Move with **WASD**, look with the mouse, sprint with **Shift** and jump with **Space**. Press **R** to respawn, **F** to fly or walk, and **Enter** to skip the departure shot.
 
+## Meet Sedge
+
+Open [Sedge.dream](projects/Stillwater/Sedge.dream) in Studio. Press **F5** and watch a six-legged field sampler descend the same uneven trail. Look at its chassis when it arrives and press **E** to retrieve its survey. Select the machine and open **Motion** to [move its path or inspect its feet](docs/guide.md#animate-a-walking-rig).
+
+![Motion workspace showing the planted and airborne feet on Sedge and its contact timeline](docs/motion.png)
+
 ## Inside Studio
 
 ![Dreamlight Studio with the Canopy scene and biome authoring tools open](docs/studio.png)
@@ -45,7 +51,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 
 ## Build from source
 
-The reference build is Windows x64 with the MSVC toolchain. Install a current stable Rust toolchain and Visual Studio C++ Build Tools with a Windows SDK. Use a modern discrete GPU with current Vulkan or Direct3D 12 drivers. Both sample projects and their assets are in Git. Python, Blender and FFmpeg are optional.
+The reference build is Windows x64 with the MSVC toolchain. Install a current stable Rust toolchain and Visual Studio C++ Build Tools with a Windows SDK. Use a modern discrete GPU with current Vulkan or Direct3D 12 drivers. The sample scenes and their assets are in Git. Python, Blender and FFmpeg are optional.
 
 ```powershell
 git clone https://github.com/Jdiller-86/dreamlight-engine.git
@@ -55,7 +61,7 @@ cargo build --release --locked --bins
 .\target\release\dreamlight-studio.exe
 ```
 
-Use release builds for interactive work. To start at a lower rendering cost, pass `--quality Balanced` or `--quality Low` to the Studio executable. If a driver has trouble with Vulkan, start a fresh PowerShell session and set `$env:WGPU_BACKEND = "dx12"` before launching. Data files remain editable in [projects/Stillwater](projects/Stillwater). The second scene, `Stillwater.dream`, explores a wider river landscape.
+Use release builds for interactive work. To start at a lower rendering cost, pass `--quality Balanced` or `--quality Low` to the Studio executable. If a driver has trouble with Vulkan, start a fresh PowerShell session and set `$env:WGPU_BACKEND = "dx12"` before launching. Data files remain editable in [projects/Stillwater](projects/Stillwater). The scene `Stillwater.dream` explores a wider river landscape.
 
 ```powershell
 cargo test --release --locked
@@ -77,4 +83,4 @@ The trail uses material heights, a camera-adaptive mesh, drainage and physical s
 
 Dreamlight is an early independent engine. It targets small, authored desktop projects. It has no multiplayer replication, console backends, distributed asset farm or large-scale structural collapse simulation. Its visual target draws on public rendering and terrain research, including work by DICE. It has no affiliation with EA or DICE. No visual, feature or performance equivalence with Frostbite has been established.
 
-The code and original sample work are available under the [MIT license](LICENSE). Photogrammetry, materials, models and the HDR sky from [Poly Haven](https://polyhaven.com/license) are CC0. See the [asset inventory](projects/Stillwater/assets/sources.json) for the individual creators, source URLs and hashes. Canopy uses sound effects generated with OpenAI Sound. Fonts, icons and libraries retain their own licenses. [Third-party notices](tools/notices.py) are generated from the locked dependencies and included with binary distributions.
+The code and original sample work are available under the [MIT license](LICENSE). Photogrammetry, materials, models and the HDR sky from [Poly Haven](https://polyhaven.com/license) are CC0. See the [asset inventory](projects/Stillwater/assets/sources.json) for the individual creators, source URLs and hashes. Canopy and Sedge include sound effects generated with OpenAI Sound. Fonts, icons and libraries retain their own licenses. [Third-party notices](tools/notices.py) are generated from the locked dependencies and included with binary distributions.

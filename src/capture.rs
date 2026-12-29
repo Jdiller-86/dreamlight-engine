@@ -157,6 +157,13 @@ fn render_mix(
         .iter()
         .filter_map(|m| Some((m.time, Cue { id: 0, position: m.position, sound: m.sound.clone()? })));
     let mut events = entity_events.chain(spatial).collect::<Vec<_>>();
+    let span = (settings.start - 2.).max(0.)..settings.start + frames as f32 / settings.fps as f32;
+    crate::walker::preview_landings(s, &poses, field, span, None, 65536, |walk, hit| {
+        if events.len() <= 65536 {
+            events.extend(walk.sounds(&hit, s, field).into_iter().map(|sound| (hit.time, sound)));
+        }
+    });
+    ensure!(events.len() <= 65536, "Too many sound events for one movie");
     if field.is_some()
         && s.entities.iter().any(|e| {
             e.emitter.as_ref().is_some_and(|e| e.enabled && e.effect == Effect::Drops && e.impacts.is_some())

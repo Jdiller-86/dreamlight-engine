@@ -25,3 +25,4 @@ pub mod scene;
 pub mod script;
 pub mod study;
 pub mod terrain;
+pub mod walker;

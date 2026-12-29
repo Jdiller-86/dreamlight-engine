@@ -1066,6 +1066,8 @@ choices!(Trigger {
     Contact,
     Key,
     Collected,
+    Arrive,
+    Footfall,
     Goal
 });
 choices!(Action {
@@ -1082,6 +1084,9 @@ choices!(Action {
     Emit,
     PlaySound,
     Animate,
+    FollowPath,
+    PausePath,
+    RestartPath,
     Signal,
     Message,
     Collect,
@@ -1226,6 +1231,8 @@ record!(Entity {
     decal:Option<Decal>=None,
     sound: Option<Sound> = None,
     animation: Option<Animation> = None,
+    #[serde(skip_serializing_if="Option::is_none")]
+    walker: Option<crate::walker::Walker> = None,
     agent: Option<Agent> = None,
     #[serde(skip_serializing_if="Option::is_none")]
     plant_volume:Option<PlantVolume> = None,
@@ -1280,6 +1287,7 @@ impl Entity {
     pub fn can_host_scatter(&self) -> bool {
         self.mesh.is_some()
             && self.animation.is_none()
+            && self.walker.is_none()
             && self.scatter.as_ref().is_none_or(|s| s.on_mesh.is_none())
     }
     pub fn new(id: Id, name: impl Into<String>, position: Vec3) -> Self {
@@ -1359,7 +1367,7 @@ record!(Illumination {
 });
 // Impressions live separately from Terrain. A footfall never changes the
 // generation key for the landscape, physics surface, probes or populations.
-choices!(Print { Left, Right, Hoof, Paw, Scuff, Impact });
+choices!(Print { Left, Right, Hoof, Paw, Scuff, Impact, Pad });
 record!(Imprint {
     kind: Print = Print::Left,
     center: Vec2 = Vec2::ZERO,
@@ -1471,6 +1479,9 @@ impl Scene {
         ids
     }
     pub fn poses(&self) -> HashMap<Id, Pose> {
+        self.poses_with(|e, model| e.walker.as_ref().and_then(|w| w.live.as_ref()).map_or(model, |f| f.model))
+    }
+    pub(crate) fn poses_with(&self, mut place: impl FnMut(&Entity, Mat4) -> Mat4) -> HashMap<Id, Pose> {
         let mut poses = HashMap::with_capacity(self.entities.len() + 1);
         poses.insert(0, Pose { model: Mat4::IDENTITY, active: true, visible: true });
         for _ in 0..=64 {
@@ -1483,7 +1494,7 @@ impl Scene {
                     poses.insert(
                         e.id,
                         Pose {
-                            model: parent.model * e.transform.matrix(),
+                            model: place(e, parent.model * e.transform.matrix()),
                             active: e.active && parent.active,
                             visible: e.visible && parent.visible,
                         },
@@ -1642,6 +1653,9 @@ impl Scene {
                 "Invalid transform on {}",
                 e.name
             );
+            if let Some(w) = &e.walker {
+                w.validate(e)?;
+            }
             if let Some(v) = &e.plant_volume {
                 ensure!(
                     v.offset.is_finite()

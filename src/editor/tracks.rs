@@ -139,6 +139,7 @@ impl Editor {
                     Print::Paw => (0.095, 0.31),
                     Print::Scuff => (0.314, 0.165),
                     Print::Impact => (0.134, 0.211),
+                    Print::Pad => (0.245, 0.54),
                 };
                 tools.stamp.length = len;
                 tools.space = space;

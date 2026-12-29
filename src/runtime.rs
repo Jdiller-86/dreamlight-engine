@@ -2,6 +2,7 @@
 mod take;
 pub mod trace;
 mod tracks;
+mod walkers;
 use crate::{
     audio::Cue,
     fracture::{self, Assembly},
@@ -140,11 +141,13 @@ impl Game {
             };
             steering.surfaces.insert(layer.id, points);
         }
-        let physics = Physics::build_with(scene, field.as_deref(), resources, &steering.surfaces)?;
+        let mut start = scene.clone();
+        walkers::initial(&mut start, field.as_deref());
+        let physics = Physics::build_with(&start, field.as_deref(), resources, &steering.surfaces)?;
         let scripts = Scripts::load(root, scene)?;
         let health = scene.entities.iter().filter_map(|e| Some((e.id, e.breakable.as_ref()?.health))).collect();
         let mut s = Self {
-            scene: scene.clone(),
+            scene: start,
             camera: scene.spawn.clone(),
             physics,
             field,
@@ -179,7 +182,7 @@ impl Game {
             seed: Rng(8152),
         };
         s.prepare_breakables(root, resources)?;
-        let poses = scene.poses();
+        let poses = s.scene.poses();
         for e in &scene.entities {
             let p = poses[&e.id];
             if p.active {
@@ -590,6 +593,14 @@ impl Game {
                 _ => {
                     if let Some(e) = self.scene.get_mut(id) {
                         match r.action {
+                            Action::FollowPath | Action::PausePath | Action::RestartPath => {
+                                if let Some(w) = &mut e.walker {
+                                    w.playing = r.action != Action::PausePath;
+                                    if r.action == Action::RestartPath {
+                                        w.live = None;
+                                    }
+                                }
+                            }
                             Action::Animate => {
                                 let a = e.animation.get_or_insert_default();
                                 a.playing = true;
@@ -968,6 +979,7 @@ impl Game {
                 self.playing_sequence = None;
             }
         }
+        self.walk_machines();
         let pairs = self.physics.step(&mut self.scene);
         for (a, b) in pairs {
             let tag = self.scene.get(b).map_or(String::new(), |e| e.tag.clone());

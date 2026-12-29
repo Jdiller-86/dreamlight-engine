@@ -68,6 +68,14 @@ fn label(r: &Rule) -> String {
         Trigger::Enter | Trigger::Leave => format!("{:.2} m radius", r.radius),
         Trigger::Signal | Trigger::Key | Trigger::Contact => r.event.clone(),
         Trigger::Timer => format!("Every {:.2} s", r.interval),
+        Trigger::Arrive => "Path completed".into(),
+        Trigger::Footfall => {
+            if r.event.is_empty() {
+                "Any foot lands".into()
+            } else {
+                format!("{} lands", r.event)
+            }
+        }
         Trigger::Goal => "Player reaches goal".into(),
         Trigger::Start => "Scene begins".into(),
         Trigger::Interact => "Player uses object".into(),

@@ -449,6 +449,15 @@ impl Dependencies {
                     self.material(&assets::read_binding(&self.root, &slot.material, &slot.surface)?.maps)?;
                 }
                 let model = &mesh.source;
+                if let Some(walk) = &e.walker {
+                    walk.validate(e)?;
+                    for clip in &walk.clips {
+                        if !SYNTH.contains(&clip.as_str()) {
+                            self.file(clip)?;
+                        }
+                    }
+                    walk.bind(&assets::load(&self.root, model)?)?;
+                }
                 if !BUILTINS.contains(&model.as_str()) {
                     ensure!(is_model(model), "Unknown mesh {model}");
                     if !self.models.contains_key(model) {

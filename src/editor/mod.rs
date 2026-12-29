@@ -10,6 +10,7 @@ mod gallery;
 mod grading;
 mod inspector;
 mod logic;
+mod motion;
 mod prefabs;
 mod record;
 mod sampler;
@@ -72,6 +73,7 @@ pub enum Drawer {
     Script,
     Shaders,
     Fracture,
+    Motion,
     Model,
     Mixer,
     Profiler,
@@ -237,6 +239,7 @@ pub struct Editor {
     shader_pad: shaders::Panel,
     surfaces: Option<surface::Workspace>,
     bench: fracture::Bench,
+    motion: motion::Desk,
     gallery: gallery::Gallery,
     brush: Stroke,
     tracks: tracks::TrackTools,
@@ -339,6 +342,7 @@ impl Editor {
             shader_pad: Default::default(),
             surfaces: None,
             bench: Default::default(),
+            motion: Default::default(),
             gallery: Default::default(),
             brush: Default::default(),
             tracks: Default::default(),
@@ -1141,6 +1145,7 @@ impl Editor {
             self.poll_bake();
             self.poll_canopy();
         }
+        self.advance_motion(dt, r);
         self.shortcuts(ui);
         if !self.maximized {
             self.chrome(ui, r);
@@ -1304,6 +1309,13 @@ impl Editor {
                 self.scene.sequences.get(self.sequencer.index).and_then(|s| s.passage(options.time));
             (scene, camera)
         } else {
+            if self.in_motion() {
+                options.time = self.motion.time;
+                options.preview_actor = Some(self.selection.id());
+                options.selected = 0;
+            } else {
+                options.preview_actor = Some(0);
+            }
             (&self.scene, &self.camera)
         };
         r.resize(size, options.quality, &scene.environment.sky)?;

@@ -137,6 +137,7 @@ impl Model {
 }
 fn builtin(root: &Path, key: &str) -> Result<Model> {
     let mut model = Model { rest: vec![Mat4::IDENTITY], ..Default::default() };
+    model.rig.names.push(key.to_owned());
     model.rig.base.push(Local::default());
     model.rig.parents.push(None);
     model.rig.order.push(0);
@@ -534,6 +535,12 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
     let rig = &mut model.rig;
     rig.parents = vec![None; doc.nodes().len()];
     for node in doc.nodes() {
+        rig.names.push(
+            node.name()
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("Joint {}", node.index())),
+        );
         let (t, q, s) = node.transform().decomposed();
         rig.base.push(Local {
             translation: t.into(),

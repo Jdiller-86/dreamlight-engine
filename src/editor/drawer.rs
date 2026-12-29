@@ -44,11 +44,12 @@ fn subject_controls(ui: &mut Ui, s: &mut Sequence, entities: &[Entity], post: &P
         line(ui);
     }
 }
-const TABS: [(Drawer, &str, &str); 11] = [
+const TABS: [(Drawer, &str, &str); 12] = [
     (Drawer::Assets, ic::FOLDER_OPEN, "Assets"),
     (Drawer::Biomes, ic::LEAF, "Biomes"),
     (Drawer::Fracture, ic::LIGHTNING, "Fracture"),
     (Drawer::Timeline, ic::FILM_STRIP, "Sequencer"),
+    (Drawer::Motion, ic::FOOTPRINTS, "Motion"),
     (Drawer::Logic, ic::FLOW_ARROW, "Logic"),
     (Drawer::Script, ic::CODE, "Script"),
     (Drawer::Shaders, ic::GRAPHICS_CARD, "Shaders"),
@@ -117,7 +118,7 @@ impl Editor {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.;
             for (tab, icon_name, name) in TABS {
-                let label = if w >= 1080. || tab == self.drawer {
+                let label = if w >= 1210. || tab == self.drawer {
                     format!("{icon_name}  {name}")
                 } else {
                     icon_name.into()
@@ -171,6 +172,7 @@ impl Editor {
             Drawer::Assets => self.asset_browser(ui, r),
             Drawer::Biomes => self.biome_drawer(ui, r),
             Drawer::Fracture => self.fracture_drawer(ui),
+            Drawer::Motion => self.motion_drawer(ui, r),
             Drawer::Model => self.inspect_model(ui, r),
             Drawer::Timeline => self.sequence(ui, r),
             Drawer::Logic => self.connections(ui),
@@ -898,7 +900,10 @@ impl Editor {
                 };
                 node(ui, "When", SKY, &mut |ui| {
                     combo(ui, "Event", &mut link.when, Trigger::ALL);
-                    if matches!(link.when, Trigger::Signal | Trigger::Key | Trigger::Contact) {
+                    if matches!(
+                        link.when,
+                        Trigger::Signal | Trigger::Key | Trigger::Contact | Trigger::Footfall
+                    ) {
                         text(ui, "Name", &mut link.event);
                     }
                     match link.when {

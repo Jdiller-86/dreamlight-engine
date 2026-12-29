@@ -171,13 +171,34 @@ impl Renderer {
     ) -> Result<()> {
         let start = Instant::now();
         self.resize(self.size(), options.quality, &scene.environment.sky)?;
-        let poses = scene.poses();
+        let mut poses = scene.poses();
         self.resources.sync(&self.gpu, scene, &poses, options.preview_mask)?;
+        let walkers = self.resources.walkers(scene, options.time, options.preview_actor, &mut poses);
         if options.hide_scatter != self.resources.hide_scatter {
             self.resources.shadows_dirty = true;
         }
         self.resources.hide_scatter = options.hide_scatter;
-        if self.soil.update(&self.gpu, scene, camera.position, &self.resources, options.baking) {
+        let mut walker_marks = Vec::new();
+        let mut taps = vec![];
+        if scene.soil.footsteps && !options.baking && !options.capture {
+            crate::walker::preview_landings(
+                scene,
+                &poses,
+                self.resources.field.as_deref(),
+                0.0..options.time,
+                options.preview_actor,
+                512,
+                |walk, hit| {
+                    if walk.pressure > 0. && walker_marks.len() < 4096 {
+                        if options.time - hit.time < Touch::SECONDS {
+                            taps.push(Touch::new(&hit.mark, hit.time));
+                        }
+                        walker_marks.push(hit.mark);
+                    }
+                },
+            );
+        }
+        if self.soil.update(&self.gpu, scene, camera.position, &self.resources, options.baking, &walker_marks) {
             self.shadows.invalidate();
         }
         if self.resources.shadows_dirty {
@@ -190,7 +211,7 @@ impl Renderer {
         if !options.capture && !options.baking {
             let field = self.resources.field.as_deref();
             queue.stats.particles = self.effects.simulate(scene, &poses, camera.position, options.time, field);
-            uniform.water_contacts(scene, field, options.time, self.effects.impulses());
+            uniform.water_contacts(scene, field, options.time, &taps, self.effects.impulses());
         }
         let light = &scene.illumination;
         if light.enabled && !light.file.is_empty() && !options.baking {
@@ -249,7 +270,7 @@ impl Renderer {
         queue.previous_plants = if uniform.temporal[3] > 0. { self.history.plants } else { queue.plants };
         self.inverse_view = glam::Mat4::from_cols_array_2d(&uniform.inv_vp);
         queue.buckets = std::mem::take(&mut self.batches);
-        self.resources.queue(scene, &poses, &mut queue, options.time, phase.map(|_| &self.history));
+        self.resources.queue(scene, &poses, &walkers, &mut queue, options.time, phase.map(|_| &self.history));
         self.soil.submit(&mut queue);
         let mut sub = queue.flatten(&self.resources)?;
         if options.terrain_prepass && !options.baking && !options.capture && options.quality != Quality::Low {
@@ -334,6 +355,7 @@ impl Renderer {
         if phase.is_some() {
             self.history.plants = queue.plants;
             self.history.poses = poses;
+            self.history.walkers = walkers;
             self.history.time = options.time;
         }
         if matches!(options.view, ViewMode::Lit | ViewMode::Exposure) {

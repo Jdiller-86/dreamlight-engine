@@ -293,6 +293,28 @@ if interact {
 
 Read `time`, `dt`, `score`, `player_x`, `player_y`, `player_z`, `hit` or `interact`. Write local position `x y z`, rotation `rx ry rz` in degrees, `visible`, `impulse_x`, `impulse_y`, `impulse_z`, `message` or `signal`. Keep per-object data in `state`. A rule can react to a named signal. The [script host](../src/script.rs) applies an operation budget and reports script failures. Use trusted projects and assets.
 
+## Animate a walking rig
+
+Open `projects/Stillwater/Sedge.dream`, expand **Field service**, select **Read Sedge's survey** and open the **Motion** drawer. Drag across the timeline to preview a landing. Click a row label or an ankle to edit that foot. The green spans show support. Amber arcs show swing. **Follow** moves the view with the character. **F** frames the current pose. Turn off **Joints** for a clean view.
+
+![An articulated machine on the trail with its six contact tracks below the viewport](motion.png)
+
+1. **Gait** controls the rate of travel, distance between steps of the same foot, lift and fraction of each cycle on the ground. An open path eases in and out. Adjust the balance radius for the size of the body and the slope tilt to set how closely it follows the hill.
+2. **Feet** binds a glTF tip to its two parents. Select the tip of a chain such as hip, knee and ankle. **Fit to rest pose** reads the foot position and bend plane from the model. Set the pad radius to the physical support width divided by two. Stagger the phases so the body has support throughout a stride.
+3. **Route** uses the object as the first waypoint. Click **Place on terrain** to add points. Drag a numbered point to move it or edit X and Z in local metres. Undo and redo work for both. Two or more distinct waypoints beyond the start allow a closed route.
+4. **Contact** sets the print shape, pressure and sound. Pressure zero leaves the ground unchanged. The ground material supplies the step sound if footsteps are enabled. Each landing can also choose a clip from the rig, such as a mechanical latch.
+5. **Logic** can start, pause and restart a walk with **FollowPath**, **PausePath** and **RestartPath**. **Footfall** accepts a tip joint name or an empty name for all feet. Use **Arrive** to start the next action at the end of an open path.
+
+To author another walker, import a complete uniformly scaled glTF hierarchy, select it and use **Add component → Walking rig**. Give each tip a unique name. A collision body is optional and must be kinematic. Keep scatter and navigation agents on separate objects. A regular **Animation** can drive other parts of the model at the same time. The sample plays a four-second scan on a separate joint above the chassis.
+
+A red link means the two bones cannot reach the requested point. Shorten the stride, change the pole, lower the body or move the waypoint. The following commands measure the entire route, show the editor at a particular instant and replay the encounter. The tolerance applies to joint reach and drift in millimetres. Distances in the JSON are in metres.
+
+```powershell
+dreamlight-cli gait projects/Stillwater/Sedge.dream --object 900 --fps 120 --tolerance-mm 1
+dreamlight-cli snapshot projects/Stillwater/Sedge.dream --panel Motion --select 900 --time 5.48 -o footing.png
+dreamlight-cli replay projects/Stillwater/Sedge.dlplay projects/Stillwater/Sedge.dream -o encounter.json
+```
+
 ## Make plants react to a passing player
 
 1. In Canopy, select **Sword ferns** and look at the material's **Flexibility**. Start around 0.8 for a fern or 0.35 for a low shrub. Zero keeps the object rigid. Use a mesh with its origin at the base of the stem.

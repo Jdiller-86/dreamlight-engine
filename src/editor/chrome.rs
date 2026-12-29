@@ -372,6 +372,8 @@ impl Editor {
                 .resizable(true)
                 .default_size(if self.drawer == Drawer::Logic {
                     (h * 0.408).clamp(235., 410.)
+                } else if self.drawer == Drawer::Motion {
+                    (h * 0.28).clamp(230., 294.)
                 } else if self.drawer == Drawer::Model {
                     (h * 0.255).clamp(200., 260.)
                 } else if self.drawer == Drawer::Fracture {

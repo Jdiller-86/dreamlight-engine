@@ -31,6 +31,7 @@ impl Renderer {
             }
             e.light = None;
             e.animation = None;
+            e.walker = None;
             e.decal = None;
             e.scatter = None;
             e.emitter = None;
@@ -141,7 +142,7 @@ impl Renderer {
         let mut shadows = frame::ShadowCache::default();
         shadows.begin(&scene, &camera, &poses, &opt);
         let (uniform, mut draw) = Uniform::new(&scene, &camera, &opt, &stage.sky, SIZE, &mut shadows);
-        self.resources.queue(&scene, &poses, &mut draw, 0., None);
+        self.resources.queue(&scene, &poses, &Default::default(), &mut draw, 0., None);
         let sub = draw.flatten(&self.resources)?;
         stage.frame.write(&self.gpu, &self.pipes, uniform, &draw, &sub)?;
         let mut encoder = self.gpu.encoder();

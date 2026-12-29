@@ -894,10 +894,48 @@ impl Resources {
         Ok(())
     }
 
+    /// Apply root travel before queueing attached lights, decals, particles
+    /// and meshes. Game worlds supply an exact simulation frame, while
+    /// Studio and sequence captures can evaluate any instant independently.
+    pub(super) fn walkers(
+        &self,
+        scene: &Scene,
+        time: f32,
+        preview: Option<Id>,
+        poses: &mut HashMap<Id, Pose>,
+    ) -> HashMap<Id, Vec<Mat4>> {
+        let mut globals = HashMap::new();
+        if scene.entities.iter().any(|e| e.walker.is_some()) {
+            *poses = scene.poses_with(|e, base| {
+                let Some(walk) = &e.walker else { return base };
+                let sample;
+                let frame = if let Some(live) = &walk.live {
+                    live
+                } else {
+                    let t = match preview {
+                        Some(id) if id == e.id => time,
+                        Some(_) => walk.offset,
+                        None => walk.preview_time(time),
+                    };
+                    sample = walk.evaluate(base, self.field.as_deref(), t);
+                    &sample
+                };
+                if let Some(model) = e.mesh.as_ref().and_then(|m| self.model(&m.source))
+                    && let Ok(solution) = walk.solve(model, e.animation.as_ref(), time, frame)
+                {
+                    globals.insert(e.id, solution.globals);
+                }
+                frame.model
+            });
+        }
+        globals
+    }
+
     pub(super) fn queue(
         &self,
         scene: &Scene,
         poses: &HashMap<Id, Pose>,
+        walkers: &HashMap<Id, Vec<Mat4>>,
         list: &mut DrawList,
         time: f32,
         history: Option<&super::temporal::History>,
@@ -971,20 +1009,18 @@ impl Resources {
                 let Some(loaded) = self.models.get(&m.source) else { continue };
                 (&loaded.model, &loaded.parts)
             };
-            let globals = e
-                .animation
-                .as_ref()
-                .filter(|_| !model.rig.clips.is_empty())
-                .map(|a| model.rig.evaluate(a, time));
+            let walked = walkers.get(&e.id);
+            let motion = e.animation.as_ref().filter(|_| walked.is_none() && !model.rig.clips.is_empty());
+            let sampled = motion.map(|a| model.rig.evaluate(a, time));
             let previous = history.and_then(|h| h.poses.get(&e.id)).copied().unwrap_or(pose);
-            let old = history.filter(|h| h.time != time).and_then(|h| {
-                e.animation
-                    .as_ref()
-                    .filter(|_| !model.rig.clips.is_empty())
-                    .map(|a| model.rig.evaluate(a, h.time))
-            });
-            let globals = globals.as_ref().unwrap_or(&model.rest);
-            let old_globals = old.as_ref().unwrap_or(globals);
+            let prior =
+                history.filter(|h| h.time != time).and_then(|h| motion.map(|a| model.rig.evaluate(a, h.time)));
+            let globals = walked.or(sampled.as_ref()).unwrap_or(&model.rest);
+            let old = history
+                .and_then(|h| h.walkers.get(&e.id))
+                .filter(|v| walked.is_some() && v.len() == globals.len())
+                .or(prior.as_ref());
+            let old_globals = old.unwrap_or(globals);
             for (part, &(geo, mat)) in model.parts.iter().zip(bindings) {
                 let start = list.dynamic.len();
                 let (link, local) = m.binding(&part.material.slot);

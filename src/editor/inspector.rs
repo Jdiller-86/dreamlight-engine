@@ -690,7 +690,7 @@ impl Editor {
         line(ui);
         let sel = self.selection;
         ScrollArea::vertical()
-            .id_salt(("Inspector scroll", format!("{sel:?}")))
+            .id_salt(("Inspector scroll", format!("{sel:?}"), self.in_motion()))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_width((ui.available_width() - 5.).max(210.));
@@ -701,6 +701,7 @@ impl Editor {
                     Selection::Terrain => self.terrain_panel(ui, r),
                     Selection::Biomes => self.biome_panel(ui, r),
                     Selection::Player => self.player_panel(ui),
+                    Selection::Object(id) if self.in_motion() => self.motion_inspector(ui, r, id),
                     Selection::Object(id) => self.object_panel(ui, id, r),
                 }
                 ui.add_space(8.);
@@ -1476,6 +1477,11 @@ impl Editor {
                 vector(ui, "Spin", &mut a.spin, 0.25);
                 value(ui, "Bob", &mut a.bob, 0.0..=120., 0.01);
             });
+            component(ui,ic::FOOTPRINTS,"Walking rig",true,&mut e.walker,|ui,w|{
+                quiet(ui,format!("{} legs   ·   {} waypoints",w.legs.len(),w.route.len()));
+                ui.checkbox(&mut w.playing,"Walk on start");
+                if flat(ui,"Edit motion",false).clicked(){drawer=Some(Drawer::Motion);}
+            });
             component(ui,ic::LEAF,"Plant volume",true,&mut e.plant_volume,|ui,v|{
                 vector(ui,"Base offset",&mut v.offset,0.01);
                 value(ui,"Radius (m)",&mut v.radius,0.02..=12.,0.01);
@@ -1554,6 +1560,11 @@ impl Editor {
                     }
                 } else {add!(scatter, "Scatter");}
                 add!(animation, "Animation");
+                if e.walker.is_none()&&e.mesh.is_some()&&e.scatter.is_none()&&e.agent.is_none()&&ui.button("Walking rig").clicked(){
+                    e.walker=Some(Default::default());
+                    drawer=Some(Drawer::Motion);
+                    ui.close();
+                }
                 add!(agent, "Agent");
                 add!(plant_volume, "Plant volume");
                 add!(decal,"Decal");

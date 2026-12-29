@@ -18,6 +18,18 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Measure leg reach, planted foot drift and contact across an authored path.
+    Gait {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(long)]
+        object: Id,
+        #[arg(long, default_value_t = 60)]
+        fps: u32,
+        /// Fail when solved foot slip or target error exceeds this many millimetres.
+        #[arg(long)]
+        tolerance_mm: Option<f32>,
+    },
     /// Inspect a linked instance or write a new copy of the scene after updating its source group.
     Prefab {
         #[arg(default_value=SAMPLE)]
@@ -486,6 +498,32 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Gait { scene, object, fps, tolerance_mm }) => {
+            use anyhow::Context;
+            let path = bundled(&scene);
+            let root = root_of(&path);
+            let world = Scene::load(&path)?;
+            let e = world.get(object).context("Select an object with a walking rig")?;
+            let walk = e.walker.as_ref().context("This object has no walking rig")?;
+            let model = dreamlight::assets::load(root, &e.mesh.as_ref().context("Missing model")?.source)?;
+            let p = world.poses();
+            let course = dreamlight::walker::Course::build(p[&object].model, walk);
+            let field = world
+                .terrain
+                .as_ref()
+                .map(|t| {
+                    dreamlight::terrain::Field::build(t, root, dreamlight::ecology::anchors(t, &world, &p))
+                })
+                .transpose()?;
+            let report = walk.report(&model, e.animation.as_ref(), &course, field.as_ref(), fps)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if let Some(limit) = tolerance_mm {
+                ensure!(
+                    report.max_miss.max(report.max_slip) * 1000. <= limit,
+                    "Foot slip or reach error exceeds {limit} mm"
+                );
+            }
+        }
         Some(Command::Prefab { scene, object, update, revert, unlink, output }) => {
             use dreamlight::prefab;
             let path = bundled(&scene);
@@ -919,6 +957,7 @@ fn main() -> Result<()> {
                 "script" => Drawer::Script,
                 "shaders" | "wgsl" => Drawer::Shaders,
                 "fracture" => Drawer::Fracture,
+                "motion" => Drawer::Motion,
                 "model" => Drawer::Model,
                 _ => anyhow::bail!("Unknown tools panel {panel}"),
             };
@@ -959,6 +998,9 @@ fn main() -> Result<()> {
             }
             if let Some(index) = sequence {
                 e.seek(index, time)?;
+            }
+            if panel.eq_ignore_ascii_case("motion") {
+                e.show_motion(time)?;
             }
             if panel.eq_ignore_ascii_case("prefabs") {
                 e.show_prefabs();

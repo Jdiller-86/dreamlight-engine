@@ -83,11 +83,19 @@ fn visible_tile(p: IVec2) -> bool {
 impl SoilCache {
     /// Returns true only when the deformation has changed. A small camera
     /// translation updates page bindings without invalidating static shadows.
-    pub fn update(&mut self, gpu: &Gpu, scene: &Scene, eye: glam::Vec3, res: &Resources, baking: bool) -> bool {
+    pub fn update(
+        &mut self,
+        gpu: &Gpu,
+        scene: &Scene,
+        eye: glam::Vec3,
+        res: &Resources,
+        baking: bool,
+        extra: &[Imprint],
+    ) -> bool {
         self.uploads = 0;
-        let Some(field) =
-            res.field.as_ref().filter(|f| f.spec.detail.geometry && !baking && !scene.impressions.is_empty())
-        else {
+        let Some(field) = res.field.as_ref().filter(|f| {
+            f.spec.detail.geometry && !baking && (!scene.impressions.is_empty() || !extra.is_empty())
+        }) else {
             let changed = self.used > 0;
             self.used = 0;
             self.last.clear();
@@ -95,12 +103,14 @@ impl SoilCache {
         };
         let depths = std::array::from_fn(|i| scene.soil.layers[i].sink);
         let origin = eye.xz().floor().as_ivec2() - IVec2::splat(SIDE / 2);
-        let changed =
-            self.last != scene.impressions || self.revision != res.terrain_revision || self.depths != depths;
+        let changed = !self.last.iter().eq(scene.impressions.iter().chain(extra))
+            || self.revision != res.terrain_revision
+            || self.depths != depths;
         if !changed && self.origin == origin {
             return false;
         }
         self.last.clone_from(&scene.impressions);
+        self.last.extend_from_slice(extra);
         self.depths = depths;
         self.origin = origin;
         self.revision = res.terrain_revision;

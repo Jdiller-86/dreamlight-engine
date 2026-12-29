@@ -98,6 +98,12 @@ impl Editor {
                 let Some(e) = self.scene.get(id) else { return };
                 let poses = self.scene.poses();
                 let Some(p) = poses.get(&id) else { return };
+                let mut p = *p;
+                if self.in_motion()
+                    && let Some(w) = &e.walker
+                {
+                    p.model = w.evaluate(p.model, r.resources.field.as_deref(), self.motion.time).model;
+                }
                 if let Some(s) = &e.scatter {
                     (p.position(), s.radius.max(2.))
                 } else if let Some(b) = e.mesh.as_ref().and_then(|m| r.resources.bounds(m)) {
@@ -366,7 +372,9 @@ impl Editor {
             {
                 self.debug_overlay(&p, r);
             }
-            if accepts && !secondary && !middle && !alt {
+            if self.in_motion() {
+                self.motion_view(&p, r, &response, accepts && !secondary && !middle && !alt);
+            } else if accepts && !secondary && !middle && !alt {
                 let mut handled = false;
                 if self.probing || ui.input(|i| i.modifiers.shift) {
                     handled = true;
@@ -438,6 +446,8 @@ impl Editor {
             if rect.width() > 455. && self.drag.is_none() {
                 let hint = if self.maximized {
                     "F11   Restore studio"
+                } else if self.in_motion() {
+                    "Click ankle   Select foot     F   Frame rig     Alt + drag   Orbit"
                 } else if self.tool == Tool::Sculpt && self.selection == Selection::Biomes {
                     if self.layers.path {
                         "Click   Add knot     Ctrl + click   Remove nearest"

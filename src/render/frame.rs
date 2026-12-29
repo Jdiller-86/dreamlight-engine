@@ -23,6 +23,8 @@ pub struct Options {
     pub preview_mask: Id,
     /// Model viewer overrides. Each ID requests the corresponding mesh detail level.
     pub preview_lods: Option<[Id; 3]>,
+    /// Freeze path actors during ordinary editing or scrub one selected rig.
+    pub preview_actor: Option<Id>,
     pub hide_scatter: bool,
     pub baking: bool,
     pub capture: bool,
@@ -48,6 +50,7 @@ impl Default for Options {
             passage: None,
             preview_mask: 0,
             preview_lods: None,
+            preview_actor: None,
             hide_scatter: false,
             baking: false,
             capture: false,
@@ -127,6 +130,7 @@ impl Uniform {
         scene: &Scene,
         field: Option<&crate::terrain::Field>,
         time: f32,
+        feet: &[Touch],
         drops: &[Touch],
     ) {
         let Some(field) = field else {
@@ -137,7 +141,7 @@ impl Uniform {
         }
         let env = &scene.environment;
         let mut count = 0;
-        for tap in scene.touches.iter().rev().chain(drops) {
+        for tap in scene.touches.iter().rev().chain(feet.iter().rev()).chain(drops) {
             let age = time - tap.time;
             if !(0.0..Touch::SECONDS).contains(&age) || !field.contains(tap.center) {
                 continue;
@@ -356,7 +360,8 @@ impl ShadowCache {
                     self.casters[count] = state;
                 }
             }
-            animated |= e.animation.as_ref().is_some_and(|a| a.playing);
+            animated |=
+                e.animation.as_ref().is_some_and(|a| a.playing) || e.walker.as_ref().is_some_and(|w| w.playing);
             count += 1;
         }
         dirty |= count != self.casters.len() || (time - self.previous).abs() > 0.25;
