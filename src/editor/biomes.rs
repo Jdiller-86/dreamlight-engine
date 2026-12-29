@@ -14,6 +14,7 @@ pub(super) struct LayerTools {
     pub hide: bool,
     pub path: bool,
     pub tab: u8,
+    reveal: bool,
     map: Option<(eg::TextureHandle, Id, u64)>,
 }
 pub(super) fn choose(ui: &mut Ui, label: &str, id: &mut Id, items: &[(Id, String)], none: &str) {
@@ -60,6 +61,8 @@ fn add(t: &mut Terrain, domain: Domain) -> Id {
         seed: crate::terrain::hash(id),
         name: match domain {
             Domain::Runoff => format!("Runoff {id}"),
+            Domain::Scour => format!("Scour {id}"),
+            Domain::Deposits => format!("Deposits {id}"),
             Domain::Terrain => format!("Habitat {id}"),
             Domain::Painted => format!("Paint {id}"),
             Domain::Corridor => format!("Path {id}"),
@@ -91,10 +94,26 @@ impl Editor {
     pub fn show_biomes(&mut self, id: Id) {
         if id != 0 {
             self.layers.selected = id;
+            self.layers.reveal = true;
         }
         self.select(Selection::Biomes);
         self.inspector_open = true;
         self.open_drawer(Drawer::Biomes);
+    }
+    pub fn preview_erosion(&mut self, id: Id, solo: bool) -> Result<()> {
+        ensure!(
+            self.scene
+                .terrain
+                .as_ref()
+                .is_some_and(|t| t.biomes.iter().any(|b| b.id == id && b.relief == Relief::Erode)),
+            "Expected an erosion layer"
+        );
+        self.show_biomes(id);
+        self.layers.overlay = false;
+        self.layers.tab = 1;
+        self.layers.hide = solo;
+        self.options.view = ViewMode::Sediment;
+        Ok(())
     }
     pub fn preview_biome(&mut self, id: Id, solo: bool) {
         self.show_biomes(id);
@@ -210,6 +229,19 @@ impl Editor {
                             "Catchment is upstream area per metre of contour. Longer travel lets water collect farther downhill.",
                         );
                     }
+                    if matches!(b.domain, Domain::Scour | Domain::Deposits) {
+                        let mut mm = b.sediment * 1000.;
+                        let before = mm;
+                        span(ui, "Depth (mm)", &mut mm, 0., 10000.);
+                        if mm != before {
+                            b.sediment = mm * 0.001;
+                        }
+                        ui.checkbox(&mut b.outside, "Invert");
+                        quiet(
+                            ui,
+                            "The first depth starts the mask. The second gives full coverage. Reads all earlier erosion layers.",
+                        );
+                    }
                     if matches!(b.domain, Domain::Trail | Domain::Anchors | Domain::Corridor) {
                         span(ui, "Distance (m)", &mut b.band, 0., 65000.);
                         value(ui, "Feather", &mut b.feather, 0.0..=2000., 0.02);
@@ -255,7 +287,51 @@ impl Editor {
                 });
                 section(ui, ic::MOUNTAINS, "Sculpt", true, |ui| {
                     combo(ui, "Operation", &mut b.relief, Relief::ALL);
-                    if b.relief == Relief::Terrace {
+                    if b.relief == Relief::Erode {
+                        let e = &mut b.erosion;
+                        row(ui, "Cycles", |ui| {
+                            ui.add_sized(
+                                [ui.available_width(), 24.],
+                                eg::DragValue::new(&mut e.cycles).range(1..=64),
+                            );
+                        });
+                        value(ui, "Rain (mm)", &mut e.rain_mm, 0.0..=150., 0.1);
+                        value(ui, "Max cut (m)", &mut e.depth, 0.0..=10., 0.001);
+                        value(ui, "Max fill (m)", &mut e.fill, 0.0..=10., 0.001);
+                        slider(ui, "Soil load", &mut e.carry, 0.0..=4.);
+                        slider(ui, "Infiltration", &mut e.infiltration, 0.0..=1.);
+                        quiet(
+                            ui,
+                            "Rain falls each cycle. Water carries soil downhill and leaves it where the current slows.",
+                        );
+                        if let Some(stats) =
+                            r.resources.field.as_ref().and_then(|f| f.mask(b.id)).and_then(|m| m.transport)
+                        {
+                            quiet(
+                                ui,
+                                format!(
+                                    "{:.3} m³ removed   ·   {:.3} m³ settled",
+                                    stats.removed_m3, stats.deposited_m3
+                                ),
+                            );
+                            quiet(
+                                ui,
+                                format!(
+                                    "Deepest cut {:.1} mm   ·   Fill {:.1} mm",
+                                    stats.cut_m * 1000.,
+                                    stats.fill_m * 1000.
+                                ),
+                            );
+                        }
+                        let preview = self.options.view == ViewMode::Sediment;
+                        if flat(ui, "Preview sediment", preview).clicked() {
+                            self.options.view = if preview { ViewMode::Lit } else { ViewMode::Sediment };
+                            self.layers.overlay = false;
+                        }
+                        if self.options.view == ViewMode::Sediment {
+                            quiet(ui, "Amber shows exposed ground. Blue shows deposits.");
+                        }
+                    } else if b.relief == Relief::Terrace {
                         value(ui, "Origin (m)", &mut b.height, -5000.0..=5000., 0.005);
                         value(ui, "Step (m)", &mut b.terrace.interval, 0.005..=100., 0.005);
                         slider(ui, "Riser width", &mut b.terrace.riser, 0.01..=1.);
@@ -268,6 +344,15 @@ impl Editor {
                         value(ui, "Height (m)", &mut b.height, -5000.0..=5000., 0.005);
                     }
                 });
+                if b.relief == Relief::Erode {
+                    section(ui, ic::STACK, "Resistance by material", false, |ui| {
+                        for (i, v) in b.erosion.hardness.iter_mut().enumerate() {
+                            slider(ui, &format!("Layer {}", i + 1), v, 0.0..=1.);
+                            quiet(ui, &names[i]);
+                        }
+                        quiet(ui, "Zero is loose sediment. One protects the layer from being cut.");
+                    });
+                }
             }
             _ => {
                 section(ui, ic::PAINT_BRUSH, "Density brush", true, |ui| {
@@ -331,11 +416,24 @@ impl Editor {
                     quiet(ui, t.biomes.len().to_string());
                     right(ui, |ui| {
                         ui.menu_button(format!("{}  Add", ic::PLUS), |ui| {
+                            if ui.button("Paint rainfall").clicked() {
+                                let id = add(t, Domain::Painted);
+                                let b = t.biomes.last_mut().unwrap();
+                                b.name = format!("Erosion {id}");
+                                b.relief = Relief::Erode;
+                                self.layers.path = false;
+                                self.layers.overlay = true;
+                                self.layers.tab = 2;
+                                open = Some(id);
+                                ui.close();
+                            }
                             for (name, d) in [
                                 ("Generated habitat", Domain::Terrain),
                                 ("Painted mask", Domain::Painted),
                                 ("Spline path", Domain::Corridor),
                                 ("Runoff channels", Domain::Runoff),
+                                ("Exposed ground", Domain::Scour),
+                                ("Sediment deposits", Domain::Deposits),
                                 ("Trail margin", Domain::Trail),
                                 ("Object footprint", Domain::Anchors),
                             ] {
@@ -423,7 +521,12 @@ impl Editor {
                                     .frame_when_inactive(selected)
                                     .truncate()
                                     .right_text(Rich::new(pct).color(SUB).size(11.));
-                                if ui.add_sized([ui.available_width() - 3., 25.], button).clicked() {
+                                let reply = ui.add_sized([ui.available_width() - 3., 25.], button);
+                                if self.layers.reveal && selected {
+                                    reply.scroll_to_me(Some(eg::Align::Center));
+                                    self.layers.reveal = false;
+                                }
+                                if reply.clicked() {
                                     self.layers.path = false;
                                     open = Some(b.id);
                                 }

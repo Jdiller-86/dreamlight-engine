@@ -572,6 +572,13 @@ fn exposed_bank(v:Raster,o:Object,under:Surface,n:vec3f,slot:i32,blend:f32)->Sur
     result.glow.x*=1.-blend;
     return result;
 }
+// During ordinary shading the artist-mask interpolator carries a signed
+// change in the bed, normalized to +/- 5 cm. Ignore overlay data and the
+// sub-texel error of interpolation on unchanged ground.
+fn sediment(code:f32)->f32 {
+    let k=code+1.;
+    return select(0.,k,code<0. && abs(k)>0.001);
+}
 fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
     let p=v.world.xz;
     let src=ground_uvw(p);
@@ -670,6 +677,19 @@ fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
     let stain=noise(p*5.49+0.45*noise(p*24.))-0.5;
     let buildup=clamp(1.+form.x*7.+stain*settings.y*0.71,0.53,1.49);
     result.base*=vec4f(v.local*macro_tint*buildup,1.);
+    let change=sediment(v.uv.x);
+    if change!=0. {
+        // Silt settles preferentially between grains. Keep the high points
+        // of the scanned relief visible through a shallow coat.
+        let peaks=dot(heights,blend);
+        let fill=smoothstep(0.,0.68,change)*clamp(0.72-1.68*peaks-stain*0.43,0.,1.);
+        let scour=smoothstep(0.,0.55,-change);
+        result.normal=vec3f(result.normal.xy*(1.-0.55*fill+0.12*scour),result.normal.z);
+        let deposit=vec3f(1.14,1.025,0.82)*luma(result.base.rgb);
+        result.base=vec4f(mix(result.base.rgb,deposit,0.42*fill)*(1.+0.24*fill-0.065*scour),result.base.a);
+        result.arm.g=mix(result.arm.g,0.81,0.58*fill);
+        result.arm.r=mix(result.arm.r,1.,0.42*fill);
+    }
     return result;
 }
 // Organic fibers, stone mineral grain and leaf veins are evaluated only
@@ -969,6 +989,10 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     if frame.modes.x==17u {
         glow=ground.glow*coat;
         s.arm.r=coat;
+    }
+    if frame.modes.x==20u {
+        let change=sediment(point.uv.x)*coat;
+        glow=vec3f(max(-change,0.),max(change,0.),0.);
     }
     if frame.modes.x==15u {glow=vec3f(pressure.w,max(0.,-pressure.x)*32.,max(0.,pressure.x)*150.);}
     return GBuffer(vec4f(albedo,metal),vec4f(n,rough),vec4f(glow,s.arm.r),(v.index+1u)|bits,clamp(motion,vec2f(-2.),vec2f(2.)));

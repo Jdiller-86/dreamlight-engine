@@ -26,6 +26,14 @@ For a cut bank with fine gravel, open **Material layers** and try these steps.
 
 Under **Tracks**, choose a sole or animal print. Click once, or drag with alternating feet enabled. Hold **Ctrl** to erase. In the viewport's **Lit** menu, **Pressure** shows the contact response and **GroundBlend** shows how nearby props meet the surface. Return to **Lit** to judge the result. After structural changes use **Lighting** to bake a new probe volume, then save the scene.
 
+## Move soil with rainfall
+
+Press **B** and select **Trail wash** in Canopy. In **Surface**, toggle **Preview sediment**. Amber shows material that left a cell, blue shows deposits. Turn on **Bare ground** to remove scattered objects while inspecting the shape. Shift-click a patch in the viewport to read the change in millimetres.
+
+To start from scratch, choose **Add → Paint rainfall** and paint over a slope. In **Surface**, choose the amount of rain per cycle, soil load, infiltration, and maximum depths of cutting and filling. Increase a material's resistance to protect hard surfaces. Any existing region, such as a path, can also use **Erode** as its sculpt operation.
+
+Add **Exposed ground** or **Sediment deposits** below the erosion layer. Set the two depth values in **Rules**. The mask rises from zero to full strength between these values. Any subsequent layer can use the mask for painting, ground cover or object placement. Canopy uses **Uncovered gravel** and **Silt fans** this way.
+
 ## Grow detail on a mesh
 
 Select a boulder, tree, fallen log or a whole terrain scatter. In the Inspector, open **Add surface layer** and pick **Moss cushions**, **Shelf fungus** or **Leaf drift**. Studio creates an editable child. You can change its mesh to a different model or generate a new family in **Ground cover**.

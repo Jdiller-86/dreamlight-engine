@@ -287,7 +287,7 @@ pub fn terrain_patch(f: &Field, x0: usize, z0: usize, span: usize, preview: u32)
             let p = f.point(x, z);
             let n = f.normal_at(x, z);
             let c = f.cells[z * f.stride + x];
-            let overlay = mask.map_or(-1., |m| m.data[z * f.stride + x]);
+            let overlay = c.display_data(mask.map(|m| m.data[z * f.stride + x]));
             let mut v = Vertex::new(p, n, Vec2::new(overlay, c.wetness)).color(c.weights);
             // Terrain has no bone palette. Carry linear color here to keep the same vertex layout.
             v.joints = c.tint.extend(1.).to_array().map(|c| (c * 16384.).round() as u16);

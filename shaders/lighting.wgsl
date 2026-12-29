@@ -450,6 +450,12 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     if sun_vis>0.015 && dot(n,frame.sun.xyz)>-0.05 {
         sun_vis*=fine_shadow(p,dist,s.pixel.xy);
     }
+    if mode==20u {
+        let base_tone=vec3f(0.045,0.053,0.06)+min(0.32,luma(base.rgb))*ao*vec3f(0.74,0.8,0.87);
+        let swatch=select(vec3f(1.,0.39,0.058),vec3f(0.053,0.63,0.99),extra.g>extra.r);
+        let amount=sqrt(min(1.,(extra.r+extra.g)*1.55));
+        return vec4f(mix(base_tone,swatch*(0.58+0.42*n.y),amount),1.);
+    }
     if mode==17u {
         let floor=vec3f(0.026,0.03,0.04)+min(0.34,luma(base.rgb))*0.45;
         let amount=max(0.,extra.a-dot(extra.rgb,vec3f(1.)));

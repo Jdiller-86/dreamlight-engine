@@ -24,25 +24,25 @@ fn main() -> Result<()> {
         amplitude: 18.,
         relief: 0.05,
         layers: ["forest_leaves_04", "red_dirt_mud_01", "brown_mud_leaves_01", "rocky_trail_02"].map(layer),
-        tint: Vec3::new(0.925, 0.561, 0.351),
-        tile_size: [1.12, 1.48, 1.29, 1.57],
+        tint: Vec3::new(0.913, 0.539, 0.327),
+        tile_size: [1.19, 1.78, 1.22, 1.54],
         detail: GroundDetail {
             geometry: true,
             rounding: 0.976,
-            transition: 0.713,
+            transition: 0.777,
             banks: BankProjection { layer: 4, strength: 0.704, slope: 41., scale: 0.64 },
             micro: GrainScan {
                 material: layer("brown_mud_dry"),
-                size: 0.708,
+                size: 0.579,
                 coverage: [0.34, 0.93, 0.9, 0.55],
             },
-            grain: 0.898,
-            shade: 0.59,
-            clod_size: 0.103,
-            clods: [0.036, 0.034, 0.033, 0.045],
+            grain: 0.84,
+            shade: 0.72,
+            clod_size: 0.127,
+            clods: [0.029, 0.021, 0.031, 0.041],
             neutral: [0.49, 0.45, 0.276, 0.423],
             height: [1., 0.64, 0.58, 0.56],
-            normal: [0.77, 1.07, 0.9, 0.72],
+            normal: [0.86, 0.86, 0.86, 0.77],
             exposure: [0.61, 0.79, 0.79, 0.498],
             ..Default::default()
         },
@@ -1237,10 +1237,10 @@ fn main() -> Result<()> {
             feather: 0.51,
             relief: Relief::Terrace,
             height: 0.07,
-            terrace: Terrace { interval: 0.294, riser: 0.35, warp: 0.269 },
+            terrace: Terrace { interval: 0.258, riser: 0.278, warp: 0.175 },
             wavelength: 1.43,
             seed: 350,
-            opacity: 0.564,
+            opacity: 0.682,
             slope: Vec2::new(1., 32.),
             transition: 9.,
             ..Default::default()
@@ -1249,10 +1249,10 @@ fn main() -> Result<()> {
             id: 12,
             name: "Seepage".into(),
             domain: Domain::Runoff,
-            height: -0.039,
+            height: -0.028,
             drainage: Drainage { flow: Vec2::new(0.61, 1.87), travel: 3.8 },
-            wetness: 0.36,
-            tint: Vec3::new(0.616, 0.527, 0.51),
+            wetness: 0.182,
+            tint: Vec3::new(0.705, 0.661, 0.632),
             material: Some(2),
             coverage: 0.42,
             input: 11,
@@ -1320,6 +1320,48 @@ fn main() -> Result<()> {
             noise: 0.38,
             threshold: 0.41,
             seed: 192,
+            ..Default::default()
+        },
+        Biome {
+            id: 17,
+            name: "Trail wash".into(),
+            domain: Domain::Trail,
+            band: Vec2::new(0., 1.32),
+            feather: 0.71,
+            warp: 0.27,
+            wavelength: 1.35,
+            relief: Relief::Erode,
+            erosion: Erosion {
+                cycles: 13,
+                rain_mm: 7.6,
+                carry: 0.71,
+                depth: 0.046,
+                fill: 0.072,
+                infiltration: 0.34,
+                hardness: [0.26, 0.21, 0.24, 0.89],
+            },
+            ..Default::default()
+        },
+        Biome {
+            id: 18,
+            name: "Uncovered gravel".into(),
+            domain: Domain::Scour,
+            sediment: Vec2::new(0.0021, 0.023),
+            material: Some(3),
+            coverage: 0.3,
+            tint: Vec3::new(1.11, 1.12, 1.04),
+            wetness: -0.175,
+            ..Default::default()
+        },
+        Biome {
+            id: 19,
+            name: "Silt fans".into(),
+            domain: Domain::Deposits,
+            sediment: Vec2::new(0.00125, 0.022),
+            material: Some(1),
+            coverage: 0.52,
+            tint: Vec3::new(1.155, 1.102, 1.06),
+            wetness: -0.16,
             ..Default::default()
         },
     ];
@@ -1597,11 +1639,11 @@ fn main() -> Result<()> {
     // Fine debris is grouped into local deposits, with the longest parts
     // retained in lower LODs. Drape follows the displaced height per vertex.
     for (id, habitat, name, key, density, scale, offset, distance, tint, cast) in [
-        (630, 1, "Trail gravel", "gravel", 8.77, [0.41, 1.31], -0.0014, 12., [0.99, 0.95, 0.91], true),
-        (631, 8, "Shale flakes", "gravel", 17.57, [0.4, 1.14], -0.0006, 9., [0.878, 0.838, 0.793], true),
+        (630, 1, "Trail gravel", "gravel", 13.21, [0.48, 1.50], -0.0014, 12., [0.99, 0.95, 0.91], true),
+        (631, 8, "Shale flakes", "gravel", 23.02, [0.4, 1.14], -0.0006, 9., [0.878, 0.838, 0.793], true),
         (632, 2, "Fallen needles", "pine_needles", 22.6, [0.52, 1.34], 0.002, 11., [0.87, 0.88, 0.79], false),
         (633, 9, "Needle drifts", "pine_needles", 39.3, [0.51, 1.28], 0.0025, 10., [0.81, 0.79, 0.59], false),
-        (634, 1, "Broken tips", "twigs", 1.67, [0.47, 1.1], 0.001, 15., [1.; 3], true),
+        (634, 18, "Broken tips", "twigs", 1.93, [0.47, 1.1], 0.001, 15., [1.; 3], true),
         (635, 2, "Dry twigs", "twigs", 1.64, [0.5, 1.45], 0.001, 15., [1.; 3], true),
         (636, 9, "Dry alder leaves", "fallen_leaves", 2.19, [0.4, 1.19], 0.0014, 12., [0.76, 0.82, 0.69], true),
         (637, 2, "Leaf deposits", "fallen_leaves", 6.12, [0.48, 1.27], 0.003, 13., [0.72, 0.81, 0.77], true),
@@ -1637,9 +1679,9 @@ fn main() -> Result<()> {
         scene.entities.push(e);
     }
     for (id, prototype, mask, name, density, scale, offset, spread) in [
-        (642, 640, 13, "Trail buttresses", 1.461, [0.80, 1.28], -0.007, 9.6),
-        (643, 632, 12, "Washed litter", 15.5, [0.76, 1.41], 0.0017, 18.),
-        (644, 631, 12, "Runoff stones", 9.35, [0.71, 1.84], -0.0017, 16.),
+        (642, 640, 13, "Trail buttresses", 1.086, [0.80, 1.28], -0.012, 9.6),
+        (643, 632, 19, "Washed litter", 21., [0.76, 1.41], 0.0017, 18.),
+        (644, 631, 18, "Runoff stones", 11.47, [0.58, 1.64], -0.0017, 16.),
     ] {
         let mut e = scene.get(prototype).unwrap().clone();
         e.id = id;
@@ -1715,6 +1757,15 @@ fn main() -> Result<()> {
         }
     }
     dress_supports(&mut scene);
+    if let Some(q) = finished.mask(17).and_then(|m| m.transport) {
+        println!(
+            "Rainfall  {:.5} m³ removed  {:.5} m³ settled  {:.1} mm cut  {:.1} mm fill",
+            q.removed_m3,
+            q.deposited_m3,
+            q.cut_m * 1000.,
+            q.fill_m * 1000.
+        );
+    }
     let walk_take = footpath(&scene, path.parent().unwrap(), &finished)?;
     scene.sequences.push(walk_take);
     scene.illumination.sky_occlusion = 0.5;

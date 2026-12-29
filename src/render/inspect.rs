@@ -35,6 +35,7 @@ pub struct Soil {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rendered: Option<Vec4>,
     pub wetness: f32,
+    pub sediment: f32,
     pub biomes: Vec<(Id, String, f32)>,
 }
 
@@ -165,6 +166,7 @@ impl Renderer {
                 layers: sample.weights,
                 rendered,
                 wetness: sample.wetness,
+                sediment: sample.sediment,
                 biomes,
             })
         });

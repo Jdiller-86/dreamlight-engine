@@ -66,6 +66,9 @@ enum Command {
         probes: bool,
         #[arg(long)]
         mask: Option<u32>,
+        /// Open the erosion recipe and preview the resulting cuts and deposits.
+        #[arg(long, conflicts_with_all=["mask","play","tracks","terrain","probes","select","study","grade"])]
+        sediment: Option<u32>,
         #[arg(long)]
         bare: bool,
         #[arg(long)]
@@ -341,6 +344,7 @@ fn main() -> Result<()> {
             tracks,
             probes,
             mask,
+            sediment,
             bare,
             select,
             probe,
@@ -381,6 +385,9 @@ fn main() -> Result<()> {
             }
             if let Some(id) = mask {
                 e.preview_biome(id, bare);
+            }
+            if let Some(id) = sediment {
+                e.preview_erosion(id, bare)?;
             }
             if terrain {
                 e.selection = Selection::Terrain;

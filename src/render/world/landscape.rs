@@ -33,7 +33,7 @@ fn control(f: &Field, i: usize, overlay: Option<&crate::ecology::Mask>) -> Contr
         slope: snorm(n.x) | (snorm(n.z) << 16),
         weights: rgba(sample.weights),
         tint: rgba((sample.tint * 0.5).extend(sample.wetness)),
-        mask: overlay.map_or(-1., |m| m.data[i]),
+        mask: sample.display_data(overlay.map(|m| m.data[i])),
     }
 }
 

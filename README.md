@@ -19,6 +19,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 ![Dreamlight Studio with the Canopy scene and biome authoring tools open](docs/studio.png)
 
 - **Make a landscape.** Sculpt or import a height field, draw a path, paint density, and combine slope, material, drainage and proximity masks. One layer can alter relief, surface weights and several populations of plants or debris. Save tree and litter recipes or promote a single scattered instance to an editable object.
+- **Erode a trail.** Paint rainfall, tune the resistance of each material and preview cuts and deposits. Use either result to scatter exposed stone, fallen needles or plants.
 - **Dress a mesh.** Grow moss on a rock field or shelf fungi on tree trunks. Select a material, set the facing direction and let each patch tint the surface beneath it. Save the mesh and its layers together as a prefab.
 - **Inspect a surface.** Shift-click the viewport to read the actual material and terrain layers. Tune the physical scale and relief of scans, adjust how soil coats stones, and set the depth and sound of a footfall by material.
 - **Light a scene.** Bake a directional light field and local HDR reflections. Use the mirror view to see which parts of the forest a moving vehicle reflects.

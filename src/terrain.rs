@@ -1,6 +1,7 @@
 //! Deterministic terrain and ecological placement. All systems query the same triangle surface.
 pub mod calibration;
 mod drainage;
+pub mod erosion;
 pub mod pressure;
 pub mod surface;
 use crate::scene::*;
@@ -129,6 +130,15 @@ pub struct Sample {
     pub excluded: f32,
     pub tint: Vec3,
     pub wetness: f32,
+    /// Net sediment gain (positive) or scour (negative) in metres.
+    pub sediment: f32,
+}
+impl Sample {
+    // Negative values are reserved for lit mode. The same field carries
+    // a nonnegative artist mask during the density overlay.
+    pub(crate) fn display_data(self, preview: Option<f32>) -> f32 {
+        preview.unwrap_or_else(|| -1. + (self.sediment * 20.).clamp(-0.998, 0.998))
+    }
 }
 #[derive(Clone)]
 pub struct Field {
@@ -226,6 +236,7 @@ impl Field {
             excluded: a.excluded * w + b.excluded * fx + c.excluded * fz,
             tint: a.tint * w + b.tint * fx + c.tint * fz,
             wetness: a.wetness * w + b.wetness * fx + c.wetness * fz,
+            sediment: a.sediment * w + b.sediment * fx + c.sediment * fz,
         }
     }
     pub fn height(&self, p: Vec2) -> f32 {

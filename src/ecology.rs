@@ -34,6 +34,21 @@ pub fn validate(t: &Terrain) -> Result<()> {
             "Invalid runoff range on {}",
             b.name
         );
+        let e = &b.erosion;
+        ensure!(
+            (1..=64).contains(&e.cycles)
+                && (0.0..=150.).contains(&e.rain_mm)
+                && (0.0..=4.).contains(&e.carry)
+                && (0.0..=10.).contains(&e.depth)
+                && (0.0..=10.).contains(&e.fill)
+                && (0.0..=1.).contains(&e.infiltration)
+                && e.hardness.iter().all(|v| (0.0..=1.).contains(v))
+                && b.sediment.x >= 0.
+                && b.sediment.y >= b.sediment.x
+                && b.sediment.is_finite(),
+            "Invalid erosion profile on {}",
+            b.name
+        );
         ensure!(
             (0.005..=100.).contains(&b.terrace.interval)
                 && (0.01..=1.).contains(&b.terrace.riser)
@@ -97,6 +112,7 @@ pub struct Mask {
     pub id: Id,
     pub data: Vec<f32>,
     pub mean: f32,
+    pub transport: Option<crate::terrain::erosion::Transport>,
 }
 impl Mask {
     pub fn save(&self, path: &Path, stride: usize) -> Result<()> {
@@ -197,7 +213,7 @@ impl Field {
     fn rasterize(&self, b: &Biome) -> Mask {
         let mut data = vec![0.; self.cells.len()];
         if !b.enabled || b.opacity <= 0. {
-            return Mask { id: b.id, data, mean: 0. };
+            return Mask { id: b.id, data, transport: None, mean: 0. };
         }
         let input = self.mask(b.input);
         let distances =
@@ -213,6 +229,15 @@ impl Field {
             let mut k = match b.domain {
                 Domain::Painted => 0.,
                 Domain::Terrain => 1.,
+                Domain::Scour | Domain::Deposits => {
+                    let signal = if b.domain == Domain::Scour {
+                        -self.cells[i].sediment
+                    } else {
+                        self.cells[i].sediment
+                    };
+                    let k = smooth(b.sediment.x, b.sediment.y.max(b.sediment.x + 0.00001), signal);
+                    if b.outside { 1. - k } else { k }
+                }
                 Domain::Runoff => {
                     let range = b.drainage.flow;
                     let k = smooth(range.x, range.y.max(range.x + 0.00001), distances[i]);
@@ -282,12 +307,21 @@ impl Field {
             *k = (*k * b.opacity).clamp(0., 1.);
             total += *k as f64;
         }
-        Mask { id: b.id, mean: (total / data.len() as f64) as f32, data }
+        Mask { id: b.id, mean: (total / data.len() as f64) as f32, data, transport: None }
     }
     pub(super) fn compose(&mut self) {
         for b in &self.spec.biomes {
-            let mask = self.rasterize(b);
+            let mut mask = self.rasterize(b);
             if b.enabled {
+                // The inputs include material resistance before this operation's
+                // repaint. Erosion already accounts for the mask in the flux.
+                let moved = if b.relief == Relief::Erode {
+                    let (changes, report) = self.erode(&mask.data, &b.erosion);
+                    mask.transport = Some(report);
+                    changes
+                } else {
+                    Vec::new()
+                };
                 let stride = self.stride;
                 let step = self.step;
                 self.cells.par_iter_mut().zip(&mask.data).enumerate().for_each(|(i, (c, &k))| {
@@ -302,9 +336,13 @@ impl Field {
                     c.tint = c.tint.lerp(b.tint * c.tint, k);
                     c.wetness = (c.wetness + k * b.wetness).clamp(0., 1.);
                     c.excluded += (1. - c.excluded) * (b.clear * k).clamp(0., 1.);
-                    c.height += k * match b.relief {
-                        Relief::Level => b.height - c.height,
-                        Relief::Offset => b.height,
+                    let delta = match b.relief {
+                        Relief::Erode => {
+                            c.sediment += moved[i];
+                            moved[i]
+                        }
+                        Relief::Level => k * (b.height - c.height),
+                        Relief::Offset => k * b.height,
                         Relief::Terrace => {
                             let p = Vec2::new((i % stride) as f32, (i / stride) as f32) * step
                                 - Vec2::splat(self.spec.size * 0.5);
@@ -313,9 +351,10 @@ impl Field {
                                 * (noise(q, b.seed) - 0.5 + 0.425 * (noise(q * 3.1, b.seed ^ 9963) - 0.5));
                             let u = ((c.height - b.height) / b.terrace.interval + phase).rem_euclid(1.);
                             let ramp = 0.5 * b.terrace.riser;
-                            (smooth(0.5 - ramp, 0.5 + ramp, u) - u) * b.terrace.interval
+                            k * ((smooth(0.5 - ramp, 0.5 + ramp, u) - u) * b.terrace.interval)
                         }
                     };
+                    c.height += delta;
                 });
             }
             self.masks.push(mask);

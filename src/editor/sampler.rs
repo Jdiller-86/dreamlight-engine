@@ -212,6 +212,10 @@ impl Editor {
                         ui,
                         format!("Height {:.2} m    ·    Moisture {:.0}%", soil.height, soil.wetness * 100.),
                     );
+                    if soil.sediment.abs() > 0.00005 {
+                        let label = if soil.sediment > 0. { "Deposited" } else { "Washed away" };
+                        quiet(ui, format!("{label}   {:.1} mm", soil.sediment.abs() * 1000.));
+                    }
                     for (i, &weight) in soil.rendered.unwrap_or(soil.layers).to_array().iter().enumerate() {
                         if weight < 0.005 {
                             continue;

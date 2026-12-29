@@ -145,7 +145,8 @@ choices!(ViewMode {
     Banks,
     TerrainLayers,
     Reflections,
-    ScreenBounce
+    ScreenBounce,
+    Sediment
 });
 record!(Environment {
     sun_azimuth: f32 = -36.,
@@ -223,9 +224,9 @@ record!(Stroke {
 });
 // A biome is an ordered field operation. Its scalar mask is both an input to
 // later operations and a placement probability for any number of populations.
-choices!(Domain { Terrain, Trail, Corridor, Anchors, Painted, Runoff });
+choices!(Domain { Terrain, Trail, Corridor, Anchors, Painted, Runoff, Scour, Deposits });
 choices!(Combine { Multiply, Union, Subtract, Difference });
-choices!(Relief { Offset, Level, Terrace });
+choices!(Relief { Offset, Level, Terrace, Erode });
 fn unchanged<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
@@ -236,6 +237,18 @@ record!(Drainage {
     flow: Vec2 = Vec2::new(0.54, 2.45),
     travel: f32 = 5.2,
 });
+record!(Erosion {
+    cycles: u32 = 12,
+    rain_mm: f32 = 9.,
+    carry: f32 = 0.72,
+    depth: f32 = 0.075,
+    fill: f32 = 0.09,
+    infiltration: f32 = 0.29,
+    hardness: [f32; 4] = [0.22, 0.1, 0.15, 0.83],
+});
+fn sediment_band(v: &Vec2) -> bool {
+    *v == Vec2::new(0.002, 0.025)
+}
 record!(Terrace { interval: f32 = 0.285, riser: f32 = 0.24, warp: f32 = 0.21 });
 record!(Dab { center: Vec2 = Vec2::ZERO, radius: f32 = 3., amount: f32 = 0.5, hardness: f32 = 0.25 });
 record!(Biome {
@@ -275,6 +288,10 @@ record!(Biome {
     drainage: Drainage = Drainage::default(),
     #[serde(skip_serializing_if="unchanged")]
     terrace: Terrace = Terrace::default(),
+    #[serde(skip_serializing_if="unchanged")]
+    erosion: Erosion = Erosion::default(),
+    #[serde(skip_serializing_if="sediment_band")]
+    sediment:Vec2=Vec2::new(0.002,0.025),
     relief: Relief = Relief::Offset,
     height: f32 = 0.,
     clear: f32 = 0.,

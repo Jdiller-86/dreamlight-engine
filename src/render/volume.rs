@@ -195,6 +195,8 @@ pub fn bake(scene: &Scene, root: &Path, progress: &Progress) -> Result<Volume> {
     let size = [grid.resolution; 2];
     let options = Options { quality: Quality::Balanced, baking: true, ..Default::default() };
     let mut renderer = Renderer::new(Gpu::headless()?, root, size, options.quality, &world.environment.sky)?;
+    // Local performance caches must not change a saved light field.
+    renderer.resources.use_blocks = false;
     renderer.prepare(&world)?;
     let dirs = directions(grid.resolution);
     let mut probes = Vec::with_capacity(grid.count());

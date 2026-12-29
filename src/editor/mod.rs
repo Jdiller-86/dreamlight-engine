@@ -1163,7 +1163,11 @@ impl Editor {
         let mut options = self.options.clone();
         options.selected = self.selection.id();
         if self.selection == Selection::Biomes && self.game.is_none() {
-            options.preview_mask = if self.layers.overlay { self.layers.selected } else { 0 };
+            options.preview_mask = if self.layers.overlay && options.view != ViewMode::Sediment {
+                self.layers.selected
+            } else {
+                0
+            };
             options.hide_scatter = self.layers.hide;
         }
         options.time = self.clock;

@@ -10,6 +10,12 @@ The [runoff pass](../src/terrain/drainage.rs) visits cells from high to low, dis
 
 A scatter population can use a fixed number of candidates or a density on jittered world cells. Each accepted site gets a stable identity, pose and scale. The renderer stores instance transforms in spatial groups. Editing a mask regenerates dependent placement. Moving the camera changes visibility and detail levels without reseeding the world. [Species](../src/geometry/redwood.rs) and [litter](../src/geometry/litter.rs) produce actual meshes, including multi-piece patches of needles, twig fragments, stones, cones and exposed roots.
 
+## Rain and soil
+
+The [erosion solver](../src/terrain/erosion.rs) advances water, suspended soil and bed height on the physical terrain grid. Rain falls within a layer's mask. Water follows the gradient of the water surface toward up to eight neighbors. Local slope and flow determine carrying capacity. The four underlying terrain material weights determine resistance to cutting. A cell with limited space left to receive sediment passes that limit back to the incoming flows. Excess soil settles upstream. Infiltration removes water alone, and all remaining sediment settles at the end.
+
+Brush boundaries are closed and cells update from a shared time slice. The volume readout sums net cut and fill over full grid cells. These are authoring approximations inspired by [interactive hydraulic erosion research](https://cs.purdue.edu/homes/bbenes/papers/Stava08SCA.pdf). A cycle has no calibrated duration. The signed sum from all preceding erosion operations drives later masks. The shader uses the first 50 mm in each direction to vary surface roughness, grain and cavity fill. The surface sampler reports the full change.
+
 ## From a scan to a surface
 
 The four material slots combine color, tangent normals, roughness, occlusion, metallic and height data. Color is interpreted in sRGB. Data channels stay linear. [Scan calibration](../src/terrain/calibration.rs) fits gradients of a height image to the paired normal field at the authored tile scale. This gives a starting amplitude in metres. Scans can disagree because of baked noise, filtering or missing high frequencies. Inspect the fit and adjust individual layers.
