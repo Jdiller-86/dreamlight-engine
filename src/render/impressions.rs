@@ -2,6 +2,7 @@
 //! the indirection table, never the texel grid or the original stroke data.
 use super::{Gpu, Resources, world::DrawList};
 use crate::{
+    geometry::Bounds,
     scene::{Imprint, Scene},
     terrain::{
         Field,
@@ -137,6 +138,23 @@ impl Cache {
         );
     }
 }
+#[derive(Clone, Copy, Default)]
+pub(super) enum Change {
+    #[default]
+    None,
+    Local(Bounds),
+    Global,
+}
+impl Change {
+    fn marks(res: &Resources, scene: &Scene, field: &Field, old: &[Imprint], new: &[Imprint]) -> Self {
+        match res.pressure_bounds(scene, field, old, new) {
+            Some(region) if region.min.is_finite() => Self::Local(region),
+            Some(_) => Self::None,
+            None => Self::Global,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct SoilCache {
     cache: Option<Cache>,
@@ -157,8 +175,7 @@ fn visible_tile(p: IVec2) -> bool {
         && (p.as_vec2() - Vec2::splat(8.)).length_squared() < 8.6 * 8.6
 }
 impl SoilCache {
-    /// Returns true only when the deformation has changed. A small camera
-    /// translation updates page bindings without invalidating static shadows.
+    /// Changes to the page bindings alone do not invalidate cached shadows.
     pub fn update(
         &mut self,
         gpu: &Gpu,
@@ -167,7 +184,7 @@ impl SoilCache {
         res: &Resources,
         baking: bool,
         extra: &[Imprint],
-    ) -> bool {
+    ) -> Change {
         self.uploads = 0;
         self.texels = 0;
         // Bring the atlas into residency while the scene loads. On some
@@ -175,25 +192,33 @@ impl SoilCache {
         if !baking && scene.soil.footsteps && res.field.as_ref().is_some_and(|f| f.spec.detail.geometry) {
             self.cache.get_or_insert_with(|| Cache::new(gpu, 1));
         }
-        let Some(field) = res.field.as_ref().filter(|f| {
-            f.spec.detail.geometry && !baking && (!scene.impressions.is_empty() || !extra.is_empty())
-        }) else {
-            let changed = self.used > 0;
+        let Some(field) = res.field.as_ref().filter(|f| f.spec.detail.geometry && !baking) else {
+            let change = if self.used > 0 { Change::Global } else { Change::None };
             self.used = 0;
             self.last.clear();
-            return changed;
+            return change;
         };
         let depths = std::array::from_fn(|i| scene.soil.layers[i].sink);
         let origin = eye.xz().floor().as_ivec2() - IVec2::splat(SIDE / 2);
-        let changed = !self.last.iter().eq(scene.impressions.iter().chain(extra))
-            || self.revision != res.terrain_revision
-            || self.depths != depths;
-        if !changed && self.origin == origin {
-            return false;
-        }
         let changed_surface = self.revision != res.terrain_revision;
-        self.last.clone_from(&scene.impressions);
-        self.last.extend_from_slice(extra);
+        let global = changed_surface || self.depths != depths;
+        let changed = !self.last.iter().eq(scene.impressions.iter().chain(extra));
+        if !changed && !global && self.origin == origin {
+            return Change::None;
+        }
+        let update = if changed {
+            let mut marks = Vec::with_capacity(scene.impressions.len() + extra.len());
+            marks.extend_from_slice(&scene.impressions);
+            marks.extend_from_slice(extra);
+            let update =
+                if global { Change::Global } else { Change::marks(res, scene, field, &self.last, &marks) };
+            self.last = marks;
+            update
+        } else if global && !self.last.is_empty() {
+            Change::Global
+        } else {
+            Change::None
+        };
         self.depths = depths;
         self.origin = origin;
         self.revision = res.terrain_revision;
@@ -217,7 +242,7 @@ impl SoilCache {
         }
         self.used = wanted.len() as u32;
         if self.used == 0 {
-            return changed;
+            return update;
         }
         let cache = self.cache.get_or_insert_with(|| Cache::new(gpu, wanted.len()));
         cache.reserve(gpu, wanted.len());
@@ -265,7 +290,7 @@ impl SoilCache {
         } else {
             dirty.par_iter().for_each(|&(i, area)| cache.upload(gpu, i, area, field));
         }
-        changed
+        update
     }
     pub fn submit(&self, queue: &mut DrawList) {
         if let Some(cache) = &self.cache {

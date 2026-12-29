@@ -29,7 +29,10 @@ impl Stamp {
         Some(Self { mark: mark.clone(), depth: depth.min(0.041) })
     }
     pub fn radius(&self) -> f32 {
-        self.mark.length * 0.66 + (BORDER + 1) as f32 * METRES
+        Self::extent(&self.mark)
+    }
+    pub(crate) fn extent(mark: &Imprint) -> f32 {
+        mark.length * 0.66 + (BORDER + 1) as f32 * METRES
     }
 }
 

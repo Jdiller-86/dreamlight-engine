@@ -334,6 +334,7 @@ impl ShadowCache {
         poses: &std::collections::HashMap<Id, Pose>,
         options: &Options,
         actors: HashMap<Id, Bounds>,
+        pressure: super::impressions::Change,
     ) {
         let plants = super::plants::Field::build(scene, poses, cam.position, options);
         let parted = plants != self.plants;
@@ -354,6 +355,11 @@ impl ShadowCache {
             (!options.baking && !options.capture).then(|| (cam.right(), cam.up(), cam.forward(), cam.fov));
         let mut animated = false;
         let mut region = Bounds::default();
+        match pressure {
+            super::impressions::Change::None => {}
+            super::impressions::Change::Global => dirty = true,
+            super::impressions::Change::Local(b) => region = b,
+        }
         let mut count = 0;
         for e in &scene.entities {
             let Some(m) = &e.mesh else { continue };

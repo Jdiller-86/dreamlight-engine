@@ -203,15 +203,14 @@ impl Renderer {
                 },
             );
         }
-        if self.soil.update(&self.gpu, scene, camera.position, &self.resources, options.baking, &walker_marks) {
-            self.shadows.invalidate();
-        }
+        let pressure =
+            self.soil.update(&self.gpu, scene, camera.position, &self.resources, options.baking, &walker_marks);
         if self.resources.shadows_dirty {
             self.shadows.invalidate();
             self.resources.shadows_dirty = false;
         }
         let motion = self.resources.walker_bounds(scene, &poses, &walkers);
-        self.shadows.begin(scene, camera, &poses, options, motion);
+        self.shadows.begin(scene, camera, &poses, options, motion, pressure);
         let (mut uniform, mut queue) =
             Uniform::new(scene, camera, options, &self.sky, self.size(), &mut self.shadows);
         if !options.capture && !options.baking {

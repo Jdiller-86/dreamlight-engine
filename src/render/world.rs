@@ -11,6 +11,7 @@ use crate::{
 };
 mod frustum;
 mod landscape;
+mod pressure;
 mod stains;
 use anyhow::{Result, ensure};
 use bytemuck::{Pod, Zeroable};

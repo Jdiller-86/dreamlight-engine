@@ -460,3 +460,66 @@ fn ground_probe_matches_depth_through_lattice_collapses_and_uses_loaded_pad_plan
     assert_eq!(r.ground_samples(&probe)?[0].height, before.height);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn footprint_edits_refresh_the_same_shadows_as_a_full_redraw() -> Result<()> {
+    let mut scene = flat();
+    scene.environment.wind = 0.;
+    scene.environment.sun_azimuth = 87.;
+    scene.environment.sun_altitude = 17.;
+    scene.environment.shadow_distance = 45.;
+    scene.camera.position = Vec3::new(0.35, 1.82, 2.47);
+    scene.camera.aim(Vec3::new(0.05, 0., 0.17));
+    scene.soil.layers.iter_mut().for_each(|l| l.sink = 0.037);
+    for (i, contact) in [Contact::Drape, Contact::Settle].into_iter().enumerate() {
+        let mut chips = Entity::new(276 + i as u32, "Wood", Vec3::ZERO).with_mesh("cube");
+        chips.scatter = Some(Scatter {
+            count: 110,
+            radius: 1.45,
+            scale: Vec2::new(0.06, 0.136),
+            contact,
+            seed: 900 + i as u32,
+            ..Default::default()
+        });
+        scene.entities.push(chips);
+    }
+    let opt = Options { view: ViewMode::Shadows, ..Default::default() };
+    let mut r = Renderer::new(Gpu::headless()?, Path::new("."), [672, 476], opt.quality, "")?;
+    r.render(&scene, &scene.camera, &opt)?;
+    let clear = r.capture()?;
+    let full = r.stats.shadow_pixels;
+    let mut visible = false;
+    let mark = |x: f32, z: f32| Imprint {
+        kind: Print::Impact,
+        center: Vec2::new(x, z),
+        length: 0.62,
+        pressure: 1.3,
+        ..Default::default()
+    };
+    for (i, list) in [
+        vec![mark(0., 0.)],
+        vec![mark(0., 0.), mark(0.39, 0.29)],
+        vec![mark(0.8, -0.27), mark(0.39, 0.29)],
+        vec![mark(0.8, -0.27)],
+        vec![],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        scene.impressions = list;
+        r.render(&scene, &scene.camera, &opt)?;
+        let local = r.capture()?;
+        assert!(r.stats.shadow_patches >= 2, "{i} {:?}", r.stats);
+        assert!(r.stats.shadow_pixels < full / 2);
+        visible |= clear != local;
+        r.invalidate_shadows();
+        r.render(&scene, &scene.camera, &opt)?;
+        let compare = r.capture()?;
+        let diff = local.as_raw().iter().zip(compare.as_raw()).filter(|(a, b)| a != b).count();
+        assert_eq!(diff, 0, "Shadow change {i} escaped the refresh window");
+    }
+    assert!(visible);
+    assert!(r.capture()? == clear);
+    Ok(())
+}
