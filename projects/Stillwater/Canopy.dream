@@ -12159,7 +12159,7 @@
     "bias": 0.14000000059604645,
     "bounce": 1.6050000190734863,
     "enabled": true,
-    "file": "assets/lighting/96e14864689315d80118.dlgi",
+    "file": "assets/lighting/eff480a6b2cfdca694b0.dlgi",
     "grid": {
       "clamp": 5.800000190734863,
       "counts": [
@@ -12826,7 +12826,7 @@
           "sound": {
             "autoplay": false,
             "bus": "Effects",
-            "clip": "assets/sounds/tracks/duff_3.wav",
+            "clip": "assets/sounds/tracks/soil_3.wav",
             "gain": 0.27368178963661194,
             "looping": false,
             "pitch": 0.9326589107513428,
@@ -12886,7 +12886,7 @@
           "sound": {
             "autoplay": false,
             "bus": "Effects",
-            "clip": "assets/sounds/tracks/loam_2.wav",
+            "clip": "assets/sounds/tracks/soil_2.wav",
             "gain": 0.3064213693141937,
             "looping": false,
             "pitch": 1.0258839130401611,
@@ -12916,7 +12916,7 @@
           "sound": {
             "autoplay": false,
             "bus": "Effects",
-            "clip": "assets/sounds/tracks/duff_2.wav",
+            "clip": "assets/sounds/tracks/soil_3.wav",
             "gain": 0.2986683249473572,
             "looping": false,
             "pitch": 1.061748743057251,
@@ -12946,7 +12946,7 @@
           "sound": {
             "autoplay": false,
             "bus": "Effects",
-            "clip": "assets/sounds/tracks/shale_4.wav",
+            "clip": "assets/sounds/tracks/loam_4.wav",
             "gain": 0.3189137578010559,
             "looping": false,
             "pitch": 0.9231574535369873,
@@ -12976,7 +12976,7 @@
           "sound": {
             "autoplay": false,
             "bus": "Effects",
-            "clip": "assets/sounds/tracks/duff_1.wav",
+            "clip": "assets/sounds/tracks/soil_1.wav",
             "gain": 0.30699437856674194,
             "looping": false,
             "pitch": 1.0692521333694458,
@@ -16816,7 +16816,7 @@
         "clear": 0.0,
         "combine": "Multiply",
         "contrast": 0.18000000715255737,
-        "coverage": 0.9700000286102295,
+        "coverage": 0.8040000200271606,
         "curvature": 0.0,
         "domain": "Terrain",
         "elevation": [
@@ -16929,7 +16929,7 @@
         "clear": 0.0,
         "combine": "Multiply",
         "contrast": 0.16200000047683716,
-        "coverage": 0.6800000071525574,
+        "coverage": 0.5580000281333923,
         "curvature": 0.0,
         "domain": "Trail",
         "elevation": [
@@ -16977,7 +16977,7 @@
         "clear": 0.0,
         "combine": "Multiply",
         "contrast": 0.13500000536441803,
-        "coverage": 1.0,
+        "coverage": 0.5899999737739563,
         "curvature": 0.0,
         "domain": "Trail",
         "elevation": [
@@ -17232,40 +17232,104 @@
         "warp": 0.33000001311302185,
         "wavelength": 1.059999942779541,
         "wetness": 0.0
+      },
+      {
+        "anchor": 0,
+        "band": [
+          0.0,
+          0.3400000035762787
+        ],
+        "clear": 0.0,
+        "combine": "Multiply",
+        "contrast": 0.18000000715255737,
+        "coverage": 0.8600000143051147,
+        "curvature": 0.0,
+        "domain": "Trail",
+        "elevation": [
+          -50000.0,
+          50000.0
+        ],
+        "enabled": true,
+        "falloff": 0.5,
+        "feather": 0.36000001430511475,
+        "height": 0.0,
+        "id": 14,
+        "input": 1,
+        "material": 1,
+        "material_filter": null,
+        "name": "Stripped tread",
+        "noise": 0.4699999988079071,
+        "opacity": 1.0,
+        "outside": false,
+        "paint": [],
+        "points": [],
+        "relief": "Offset",
+        "seed": 330,
+        "slope": [
+          0.0,
+          90.0
+        ],
+        "span": 1.399999976158142,
+        "threshold": 0.46000000834465027,
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "transition": 5.0,
+        "warp": 0.2540000081062317,
+        "wavelength": 1.059999942779541,
+        "wetness": 0.0
       }
     ],
     "detail": {
+      "banks": {
+        "layer": 4,
+        "scale": 0.6399999856948853,
+        "slope": 41.0,
+        "strength": 0.7039999961853027
+      },
       "clod_size": 0.10300000011920929,
       "clods": [
-        0.04500000178813934,
-        0.02800000086426735,
-        0.03099999949336052,
-        0.04800000041723251
+        0.035999998450279236,
+        0.03400000184774399,
+        0.032999999821186066,
+        0.04500000178813934
       ],
       "density": 1.0,
       "exposure": [
         0.6100000143051147,
-        0.9800000190734863,
+        0.7900000214576721,
         0.7900000214576721,
         0.49799999594688416
       ],
       "geometry": true,
-      "grain": 0.625,
+      "grain": 0.8980000019073486,
       "height": [
         1.0,
-        0.5899999737739563,
+        0.6399999856948853,
         0.5799999833106995,
         0.5600000023841858
       ],
+      "micro": {
+        "coverage": [
+          0.3400000035762787,
+          0.9300000071525574,
+          0.8999999761581421,
+          0.550000011920929
+        ],
+        "material": "assets/materials/brown_mud_dry",
+        "size": 0.7080000042915344
+      },
       "neutral": [
         0.49000000953674316,
-        0.33500000834465027,
+        0.44999998807907104,
         0.2759999930858612,
         0.4230000078678131
       ],
       "normal": [
         0.7699999809265137,
-        0.7900000214576721,
+        1.0700000524520874,
         0.8999999761581421,
         0.7200000286102295
       ],
@@ -17277,7 +17341,7 @@
     "heightmap": "",
     "layers": [
       "assets/materials/forest_leaves_04",
-      "assets/materials/forest_ground_06",
+      "assets/materials/red_dirt_mud_01",
       "assets/materials/brown_mud_leaves_01",
       "assets/materials/rocky_trail_02"
     ],
@@ -17289,14 +17353,14 @@
     "strokes": [],
     "tile_size": [
       1.1200000047683716,
-      1.7799999713897705,
+      1.4800000190734863,
       1.2899999618530273,
       1.5700000524520874
     ],
     "tint": [
-      0.9599999785423279,
-      0.5899999737739563,
-      0.4519999921321869
+      0.925000011920929,
+      0.5609999895095825,
+      0.35100001096725464
     ]
   }
 }

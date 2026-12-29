@@ -70,6 +70,7 @@ fn strata(weights:vec4f,relief:vec4f,contrast:f32)->vec4f{
 @group(2) @binding(0) var soil_color:texture_2d_array<f32>;
 @group(2) @binding(1) var soil_normal:texture_2d_array<f32>;
 @group(2) @binding(2) var soil_maps:texture_2d_array<f32>;
+@group(2) @binding(3) var soil_grain:texture_2d_array<f32>;
 @group(0) @binding(7) var imprints:texture_2d_array<f32>;
 // 1 m per virtual tile, with a three-pixel gutter. The page table packs
 // four texture indices into each word and reserves zero for untouched soil.
@@ -489,6 +490,77 @@ fn bark(v:Raster,uv:vec2f,moss_amount:f32)->Surface {
     }
     return Surface(vec4f(color,base.a),tn,vec3f(props.r,mix(props.g,0.95,moss),props.b),vec3f(0.));
 }
+// Project steep banks in metres along the two vertical planes. A slope
+// in texture space becomes a world-space surface gradient before blending,
+// so rotating a bank never rotates highlights into the terrain.
+// A separate detail scan packs tangent XY, relative brightness and roughness.
+// Express the rotated detail in the same OpenGL frame as the painted layer,
+// then rotate it onto that normal. This retains the broader slope under grit.
+fn micro_surface(s:Surface,p:vec2f,gx:vec2f,gy:vec2f,freq:f32,k:f32)->Surface {
+    if k<=0.001 { return s; }
+    let rotation=mat2x2f(0.8566,0.51598,-0.51598,0.8566);
+    let q=rotation*freq;
+    let fine=textureSampleGrad(soil_grain,tex_sampler,q*p,0,q*gx,q*gy);
+    let slope=rotation*((fine.xy*255.-128.)/127.)*k;
+    let t=safe_unit(s.normal)+vec3f(0.,0.,1.);
+    let u=vec3f(-slope,sqrt(max(0.04,1.-dot(slope,slope))));
+    let r=t*(dot(t,u)/t.z)-u;
+    var out=s;
+    out.normal=r*min(length(s.normal),1.);
+    let tone=(fine.b*255.-128.)/96.;
+    out.base*=vec4f(vec3f(clamp(1.+k*tone,0.32,2.23)),1.);
+    out.arm.r*=1.+k*min(0.,tone)*0.23;
+    out.arm.g=mix(s.arm.g,fine.a,0.48*k);
+    return out;
+}
+fn bank_sample(uv:vec2f,layer:i32,dx:vec2f,dy:vec2f)->Surface{
+    let normal=textureSampleGrad(soil_normal,tex_sampler,uv,layer,dx,dy).xyz*2.-1.;
+    return Surface(textureSampleGrad(soil_color,tex_sampler,uv,layer,dx,dy),normal,
+        textureSampleGrad(soil_maps,tex_sampler,uv,layer,dx,dy).xyz,vec3f(0.));
+}
+fn bank_mask(v:Raster,o:Object)->f32 {
+    if o.emission.y==0. {return 0.;}
+    let up=clamp(v.normal.y,0.,1.);
+    let band=o.emission.z;
+    let ledge=noise(v.world.xz*4.3+v.world.y*2.1)-0.5;
+    return o.emission.y*(1.-smoothstep(band-0.139,min(0.999,band+0.105),up+ledge*0.142));
+}
+fn exposed_bank(v:Raster,o:Object,under:Surface,n:vec3f,slot:i32,blend:f32)->Surface {
+    let unit=o.detail[slot]*o.surface.w;
+    let p=vec3f(v.world.x,-v.world.y,v.world.z)/unit;
+    let dx=dpdx(p);
+    let dy=dpdy(p);
+    let dir=abs(v.normal.xz);
+    let freq=o.surface.z;
+    let grain=select(0.,o.model[2].y*unpack4x8unorm(o.flags.w)[slot],freq>0.)*
+        (1.-smoothstep(0.002,0.013,max(length(dx),length(dy))*unit));
+    let axis=smoothstep(-0.46,0.46,dir.x-dir.y);
+    var albedo=vec3f(0.);
+    var props=vec3f(0.);
+    var gradient=vec3f(0.);
+    if axis>0. {
+        let a=micro_surface(bank_sample(p.zy+vec2f(0.41,-0.16),slot,dx.zy,dy.zy),p.zy,dx.zy,dy.zy,freq*unit,grain);
+        albedo+=axis*a.base.rgb;
+        props+=axis*a.arm;
+        gradient+=vec3f(0.,a.normal.y,a.normal.x)*axis/max(0.29,a.normal.z);
+    }
+    if axis<1. {
+        let b=micro_surface(bank_sample(p.xy+vec2f(0.83,0.13),slot,dx.xy,dy.xy),p.xy,dx.xy,dy.xy,freq*unit,grain);
+        albedo+=(1.-axis)*b.base.rgb;
+        props+=(1.-axis)*b.arm;
+        gradient+=vec3f(b.normal.xy,0.)*(1.-axis)/max(0.29,b.normal.z);
+    }
+    let t0=vec3f(1.,0.,0.)-v.normal*v.normal.x;
+    let tangent=safe_unit(t0-n*dot(n,t0));
+    let north=cross(tangent,n);
+    let planar=vec2f(dot(gradient,tangent),dot(gradient,north))*o.previous[2][slot];
+    var result=under;
+    result.normal=mix(under.normal,safe_unit(vec3f(planar,1.)),blend);
+    result.base=vec4f(mix(under.base.rgb,albedo*o.previous[3][slot],blend),under.base.a);
+    result.arm=mix(under.arm,props,blend);
+    result.glow.x*=1.-blend;
+    return result;
+}
 fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
     let p=v.world.xz;
     let src=ground_uvw(p);
@@ -507,6 +579,7 @@ fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
     let eye=view/d;
     let n=safe_unit(v.normal-vec3f(form.y,0.,form.z)*v.normal.y);
     let near=1.-smoothstep(5.,21.,d);
+    let bank=bank_mask(v,o)*(1.-load);
     var first=0;
     var second=1;
     if weights[1]>weights[0] {first=1;second=0;}
@@ -516,7 +589,7 @@ fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
     }
     var shadow=0.;
     var origin=src;
-    if near>0. && relief>0. && frame.counts.y!=0u && frame.counts.w==0u {
+    if bank<0.999 && near>0. && relief>0. && frame.counts.y!=0u && frame.counts.w==0u {
         let mix1=weights[second]/max(0.001,weights[first]+weights[second]);
         let h=HeightField(vec2i(first,second),mix1,vec2f(neutral[first],neutral[second]),
             vec2f(height_scale[first],height_scale[second])*relief,1./vec2f(scales[first],scales[second]),gx,gy);
@@ -554,12 +627,16 @@ fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
             result.arm+=channels[i]*weight;
         }
     }
+    let footprint=max(length(gx),length(gy));
+    let fine=settings.y*(1.-smoothstep(0.002,0.013,footprint))*(1.-load*0.31);
+    let freq=o.surface.z;
+    if freq>0. {
+        result=micro_surface(result,origin,gx,gy,freq,fine*dot(blend,unpack4x8unorm(o.flags.w)));
+    }
     // A +V step walks toward +Z. OpenGL normal maps use +Y toward
     // the top of the source image, in the direction of decreasing V.
     result.normal.y=-result.normal.y;
-    let footprint=max(length(gx),length(gy));
-    let fine=settings.y*(1.-smoothstep(0.002,0.013,footprint))*(1.-load*0.31);
-    if fine>0.001 {
+    if freq==0. && fine>0.001 {
         let s=5.69/scales[first];
         let uv=vec2f(-origin.y,origin.x)*s;
         let dx=vec2f(-gx.y,gx.x)*s;
@@ -570,6 +647,13 @@ fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
         let ripple=clamp(grain.a-neutral[first],-0.33,0.33);
         result.base*=vec4f(vec3f(1.+fine*ripple*1.46),1.);
         result.arm.g=clamp(result.arm.g+fine*(0.48*ripple-0.044),0.,1.);
+    }
+    let side=select(first,i32(o.base.a)-1,o.base.a>0.);
+    if bank>0.001 {result=exposed_bank(v,o,result,n,side,bank);}
+    if frame.modes.x==17u {
+        var layers=blend*(1.-bank);
+        layers[side]+=bank;
+        result.glow=layers.xyz;
     }
     let macro_tint=0.65+noise(p*0.166)*0.38+0.25*noise(p*0.77);
     let stain=noise(p*5.49+0.45*noise(p*24.))-0.5;
@@ -740,7 +824,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     if !front && o.emission.w<0.01 { n=-n; }
     let t=safe_unit(v.tangent.xyz-n*dot(n,v.tangent.xyz));
     let b=cross(n,t)*v.tangent.w;
-    let tn=vec3f(s.normal.xy*o.surface.z,s.normal.z);
+    let tn=vec3f(s.normal.xy*select(o.surface.z,1.,is_land),s.normal.z);
     n=safe_unit(mat3x3f(t,b,n)*tn);
     let variance=max(0.,1.-length(s.normal))*0.36+max(dot(dpdx(n),dpdx(n)),dot(dpdy(n),dpdy(n)))*0.27;
     var rough=clamp(sqrt(sq(s.arm.g*o.surface.x)+variance),0.045,1.);
@@ -748,7 +832,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     var albedo=base.rgb;
     // Local-space stains stay anchored on moving panels. Fade the finest pitting
     // at distance instead of sampling frequencies above the pixel footprint.
-    let wear=f32((o.flags.w>>1u)&255u)/255.;
+    let wear=select(f32((o.flags.w>>1u)&255u)/255.,0.,is_land);
     let footprint=max(length(dpdx(v.local)),length(dpdy(v.local)));
     if wear>0. && o.emission.w==0. && luma(o.emission.rgb)<0.01 && rough>0.22 {
         let p=v.local;
@@ -785,7 +869,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         albedo=mix(albedo,vec3f(0.76,0.82,0.9),amount);
         rough=mix(rough,0.7,amount);
     }
-    let bits=(u32(clamp(o.emission.w,0.,1.)*127.)<<24u)|(o.flags.w<<31u);
+    let bits=(u32(clamp(o.emission.w,0.,1.)*127.)<<24u)|select(o.flags.w<<31u,0u,is_land);
     if path>=2u && base.a<o.surface.w {discard;}
     let old_uv=v.last.xy/max(v.last.w,0.0001)*vec2f(0.5,-0.5)+0.5;
     let motion=v.pos.xy*frame.resolution.zw-frame.temporal.xy-old_uv;
@@ -798,6 +882,14 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         rough=1.;
     }
     if frame.modes.x==14u {glow=vec3f(select(coat,0.,is_land),select(0.,1.,is_land),0.);}
+    if frame.modes.x==16u {
+        glow=vec3f(0.);
+        if coat>0. {glow.x=bank_mask(point,substrate)*coat*(1.-compaction(pressure));}
+    }
+    if frame.modes.x==17u {
+        glow=ground.glow*coat;
+        s.arm.r=coat;
+    }
     if frame.modes.x==15u {glow=vec3f(pressure.w,max(0.,-pressure.x)*32.,max(0.,pressure.x)*150.);}
     return GBuffer(vec4f(albedo,metal),vec4f(n,rough),vec4f(glow,s.arm.r),(v.index+1u)|bits,clamp(motion,vec2f(-2.),vec2f(2.)));
 }

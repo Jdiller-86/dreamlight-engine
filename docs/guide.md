@@ -18,6 +18,12 @@ Outside fly mode, **Q W E R** select, move, rotate and scale. Drag an axis or ty
 
 **T** selects terrain tools. Under **Sculpt**, choose the brush and radius before dragging. The heightmap selector accepts imported project images. Use **Materials** to change the four layer sources and their physical scales. Set up the surface before authoring final footprints. A steep change to the path can also affect walking clearance and object positions.
 
+For a cut bank with fine gravel, open **Material layers** and try these steps.
+
+1. Under **Grain source**, choose a folder containing a diffuse texture, an OpenGL normal map and a packed occlusion, roughness and metalness map. Set a small tile size such as 0.55 m. Increase **Fine grain**. Lower coverage on layers that contain leaves or large stones.
+2. Under **Exposed banks**, choose a layer to project across steep faces. Raise **Side blend** and adjust the slope threshold. **Preview side blend** highlights the affected area in orange.
+3. Turn on **Preview layer mix**. Each material has a color key. Shift-click the ground to see the final percentages at that pixel. On a rock you can see how much of the pixel the soil coating covers. Switch back to Lit to inspect the original terrain weights below the same point.
+
 Under **Tracks**, choose a sole or animal print. Click once, or drag with alternating feet enabled. Hold **Ctrl** to erase. In the viewport's **Lit** menu, **Pressure** shows the contact response and **GroundBlend** shows how nearby props meet the surface. Return to **Lit** to judge the result. After structural changes use **Lighting** to bake a new probe volume, then save the scene.
 
 ## Give an object a job

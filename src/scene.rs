@@ -141,7 +141,9 @@ choices!(ViewMode {
     Indirect,
     SkyVisibility,
     GroundBlend,
-    Pressure
+    Pressure,
+    Banks,
+    TerrainLayers
 });
 record!(Environment {
     sun_azimuth: f32 = -36.,
@@ -265,7 +267,19 @@ record!(Biome {
     height: f32 = 0.,
     clear: f32 = 0.,
 });
+record!(BankProjection {
+    // Zero inherits the leading surface. Otherwise this is the 1-based layer slot.
+    layer: u32 = 0,
+    strength: f32 = 0.,
+    slope: f32 = 39.,
+    scale: f32 = 1.,
+});
+record!(GrainScan { material: String = String::new(), size: f32 = 0.47, coverage: [f32; 4] = [1.; 4] });
 record!(GroundDetail {
+    #[serde(skip_serializing_if = "unchanged")]
+    micro: GrainScan = GrainScan::default(),
+    #[serde(skip_serializing_if = "unchanged")]
+    banks: BankProjection = BankProjection::default(),
     // Distances are metres. Each layer can have a different neutral height.
     geometry: bool = false,
     #[serde(skip_serializing_if = "unchanged")]
@@ -283,7 +297,13 @@ record!(GroundDetail {
 });
 impl GroundDetail {
     fn valid(&self) -> bool {
-        (0.04..=6.).contains(&self.clod_size)
+        (0.02..=8.).contains(&self.micro.size)
+            && self.micro.coverage.iter().all(|x| (0.0..=1.).contains(x))
+            && self.banks.layer <= 4
+            && (0.0..=1.).contains(&self.banks.strength)
+            && (12.0..=80.).contains(&self.banks.slope)
+            && (0.1..=8.).contains(&self.banks.scale)
+            && (0.04..=6.).contains(&self.clod_size)
             && self.clods.iter().all(|v| (0.0..=0.25).contains(v))
             && (0.0..=1.).contains(&self.rounding)
             && (0.2..=2.).contains(&self.density)

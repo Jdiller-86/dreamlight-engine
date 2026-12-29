@@ -28,6 +28,10 @@ pub struct Pixel {
 pub struct Soil {
     pub height: f32,
     pub layers: Vec4,
+    /// Final GPU weights, including height transitions, banks and coating.
+    /// The sum is the fraction of the fragment covered by soil.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rendered: Option<Vec4>,
     pub wetness: f32,
     pub biomes: Vec<(Id, String, f32)>,
 }
@@ -38,6 +42,7 @@ pub struct Soil {
 pub(super) struct Hits {
     resident: std::sync::Arc<Vec<super::world::Instance>>,
     dynamic: Vec<(Id, u32)>,
+    pub material_view: bool,
 }
 impl Hits {
     pub fn refresh(&mut self, list: &super::world::DrawList) {
@@ -59,7 +64,7 @@ impl Hits {
 }
 impl Renderer {
     /// Uses the last submitted geometry pass. The positions include camera
-    /// jitter and material displacement. Layer weights are from the CPU field.
+    /// jitter and material displacement. The TerrainLayers view also returns the final shading weights.
     pub fn inspect(&self, uv: Vec2) -> Result<Pixel> {
         ensure!(
             uv.is_finite() && uv.min_element() >= 0. && uv.max_element() <= 1.,
@@ -135,7 +140,17 @@ impl Renderer {
                     (a > 0.0001).then(|| (layer.id, layer.name.clone(), a))
                 })
                 .collect();
-            Some(Soil { height: sample.height, layers: sample.weights, wetness: sample.wetness, biomes })
+            let rendered = self.hits.material_view.then(|| {
+                let rgb = extra.truncate();
+                rgb.extend((extra.w - rgb.element_sum()).max(0.))
+            });
+            Some(Soil {
+                height: sample.height,
+                layers: sample.weights,
+                rendered,
+                wetness: sample.wetness,
+                biomes,
+            })
         });
         let (id, instance) = self.hits.decode(info.x as u32);
         let site = instance.and_then(|i| self.resources.placements(id)?.get(i).map(|p| p.site));

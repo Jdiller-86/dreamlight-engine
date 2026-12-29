@@ -135,67 +135,114 @@ impl ImageBank<'_> {
             format: if ch.srgb() { w::TextureFormat::Rgba8UnormSrgb } else { w::TextureFormat::Rgba8Unorm },
         })
     }
-    pub fn upload(
+    fn prepare_grain(&self, maps: &Maps) -> Result<Prepared> {
+        // The detail scan carries shape and local contrast. Its absolute
+        // color and exposure belong to the paint layers underneath.
+        let (color, (normal, surface)) = rayon::join(
+            || self.prepare(maps, Channel::Base),
+            || rayon::join(|| self.prepare(maps, Channel::Normal), || self.prepare(maps, Channel::Surface)),
+        );
+        let (color, normal, surface) = (color?, normal?, surface?);
+        let size = size_limit([color.width(), color.height()], self.max_edge.min(1024));
+        let color = resize(color, size);
+        let mut packed = resize(normal, size);
+        let surface = resize(surface, size);
+        let luminance = |p: &Rgba<u8>, arm: &Rgba<u8>| {
+            let [r, g, b, _] = p.0.map(f32::from);
+            // Approximate linear luminance, with a subtle cavity accent.
+            (0.2126 * r * r + 0.7152 * g * g + 0.0722 * b * b) * (0.57 + 0.43 * arm[0] as f32 / 255.)
+        };
+        let light = color.pixels().zip(surface.pixels()).map(|(p, a)| luminance(p, a) as f64).sum::<f64>();
+        let avg = (light / (size[0] * size[1]) as f64).max(1.) as f32;
+        for ((pixel, p), arm) in packed.pixels_mut().zip(color.pixels()).zip(surface.pixels()) {
+            let contrast = (luminance(p, arm) + 1.) / (avg + 1.);
+            pixel[2] = (128. + 96. * (contrast - 1.)).round() as u8;
+            pixel[3] = arm[1];
+        }
+        Ok(Prepared {
+            size,
+            levels: size[0].max(size[1]).ilog2() + 1,
+            format: w::TextureFormat::Rgba8Unorm,
+            chunks: vec![mip_chain(packed, false, false)],
+        })
+    }
+    pub fn grain(&self, gpu: &Gpu, key: &str) -> Result<(w::TextureView, u64)> {
+        let maps = Maps::from_path(self.root, key)?;
+        let data = self.prepare_grain(&maps)?;
+        Ok(data.upload(gpu))
+    }
+    pub fn upload(&self, gpu: &Gpu, maps: &[Maps]) -> Result<(MaterialViews, u64)> {
+        let channels = [Channel::Base, Channel::Normal, Channel::Surface, Channel::Emissive];
+        let prepared: Vec<_> =
+            channels.par_iter().map(|&ch| self.prepare_array(maps, ch)).collect::<Result<_>>()?;
+        let (views, memory): (Vec<_>, Vec<_>) = prepared.into_iter().map(|data| data.upload(gpu)).unzip();
+        Ok((MaterialViews(views), memory.into_iter().sum()))
+    }
+}
+pub struct MaterialViews(Vec<w::TextureView>);
+impl MaterialViews {
+    pub fn group(
         &self,
         gpu: &Gpu,
         layout: &w::BindGroupLayout,
         sampler: &w::Sampler,
-        maps: &[Maps],
-    ) -> Result<(w::BindGroup, u64)> {
-        let channels = [Channel::Base, Channel::Normal, Channel::Surface, Channel::Emissive];
-        let prepared: Vec<_> =
-            channels.par_iter().map(|&ch| self.prepare_array(maps, ch)).collect::<Result<_>>()?;
-        let mut views = vec![];
-        let mut memory = 0;
-        for data in prepared {
-            memory += data.chunks.iter().map(|x| x.len() as u64).sum::<u64>();
-            let texture = gpu.device.create_texture(&w::TextureDescriptor {
-                label: Some("PBR array"),
-                size: w::Extent3d {
-                    width: data.size[0],
-                    height: data.size[1],
-                    depth_or_array_layers: maps.len() as u32,
-                },
-                mip_level_count: data.levels,
-                sample_count: 1,
-                dimension: w::TextureDimension::D2,
-                format: data.format,
-                usage: w::TextureUsages::TEXTURE_BINDING | w::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            for (layer, chunk) in data.chunks.iter().enumerate() {
-                let [mut width, mut height] = data.size;
-                let mut offset = 0;
-                for mip_level in 0..data.levels {
-                    let size = (width * height * 4) as usize;
-                    gpu.queue.write_texture(
-                        w::TexelCopyTextureInfo {
-                            texture: &texture,
-                            mip_level,
-                            origin: w::Origin3d { x: 0, y: 0, z: layer as u32 },
-                            aspect: w::TextureAspect::All,
-                        },
-                        &chunk[offset..offset + size],
-                        w::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(width * 4),
-                            rows_per_image: None,
-                        },
-                        w::Extent3d { width, height, depth_or_array_layers: 1 },
-                    );
-                    offset += size;
-                    width = (width / 2).max(1);
-                    height = (height / 2).max(1);
-                }
+        grain: Option<&w::TextureView>,
+    ) -> w::BindGroup {
+        use w::BindingResource::{Sampler as S, TextureView as T};
+        // The terrain shader uses the fourth material slot for the detail
+        // scan. Switching it in Studio leaves all three layer arrays resident.
+        let v = &self.0;
+        bind(gpu, "Material", layout, &[T(&v[0]), T(&v[1]), T(&v[2]), T(grain.unwrap_or(&v[3])), S(sampler)])
+    }
+}
+impl Prepared {
+    fn upload(self, gpu: &Gpu) -> (w::TextureView, u64) {
+        let data = self;
+        let memory = data.chunks.iter().map(|x| x.len() as u64).sum::<u64>();
+        let texture = gpu.device.create_texture(&w::TextureDescriptor {
+            label: Some("PBR array"),
+            size: w::Extent3d {
+                width: data.size[0],
+                height: data.size[1],
+                depth_or_array_layers: data.chunks.len() as u32,
+            },
+            mip_level_count: data.levels,
+            sample_count: 1,
+            dimension: w::TextureDimension::D2,
+            format: data.format,
+            usage: w::TextureUsages::TEXTURE_BINDING | w::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (layer, chunk) in data.chunks.iter().enumerate() {
+            let [mut width, mut height] = data.size;
+            let mut offset = 0;
+            for mip_level in 0..data.levels {
+                let size = (width * height * 4) as usize;
+                gpu.queue.write_texture(
+                    w::TexelCopyTextureInfo {
+                        texture: &texture,
+                        mip_level,
+                        origin: w::Origin3d { x: 0, y: 0, z: layer as u32 },
+                        aspect: w::TextureAspect::All,
+                    },
+                    &chunk[offset..offset + size],
+                    w::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(width * 4),
+                        rows_per_image: None,
+                    },
+                    w::Extent3d { width, height, depth_or_array_layers: 1 },
+                );
+                offset += size;
+                width = (width / 2).max(1);
+                height = (height / 2).max(1);
             }
-            views.push(texture.create_view(&w::TextureViewDescriptor {
-                dimension: Some(w::TextureViewDimension::D2Array),
-                ..Default::default()
-            }));
         }
-        let mut resources: Vec<_> = views.iter().map(w::BindingResource::TextureView).collect();
-        resources.push(w::BindingResource::Sampler(sampler));
-        Ok((bind(gpu, "Material", layout, &resources), memory))
+        let view = texture.create_view(&w::TextureViewDescriptor {
+            dimension: Some(w::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        (view, memory)
     }
 }
 struct Prepared {

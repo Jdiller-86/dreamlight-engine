@@ -1170,6 +1170,94 @@
       }
     }
   },
+  "brown_mud_dry": {
+    "url": "https://polyhaven.com/a/brown_mud_dry",
+    "license": "CC0-1.0",
+    "artists": [
+      "Rob Tuytel"
+    ],
+    "files": {
+      "materials/brown_mud_dry/diff.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_dry/brown_mud_dry_diff_2k.jpg",
+        "size": 3519711,
+        "sha256": "5f567f61a7e139101441a1209e9c174a4f92dce489b28bb168f6bfd0ca07e411"
+      },
+      "materials/brown_mud_dry/normal.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_dry/brown_mud_dry_nor_gl_2k.jpg",
+        "size": 5092913,
+        "sha256": "b2cc46b8497f1c4a1e9cd51883175b1ae1c4eb8862c553573efb41ca0a4088bc"
+      },
+      "materials/brown_mud_dry/arm.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_dry/brown_mud_dry_arm_2k.jpg",
+        "size": 971719,
+        "sha256": "ad7a0128cb0adb06116802b502f9bb47f6e231efb571cbc9331db76327eabac3"
+      },
+      "materials/brown_mud_dry/height.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_dry/brown_mud_dry_disp_2k.jpg",
+        "size": 695317,
+        "sha256": "2605b77d118300ca1529c8465cf999edb75f7de5a73fe873842cce7cd60c5c9a"
+      }
+    }
+  },
+  "red_dirt_mud_01": {
+    "url": "https://polyhaven.com/a/red_dirt_mud_01",
+    "license": "CC0-1.0",
+    "artists": [
+      "Rob Tuytel"
+    ],
+    "files": {
+      "materials/red_dirt_mud_01/diff.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/red_dirt_mud_01/red_dirt_mud_01_diff_2k.jpg",
+        "size": 3246646,
+        "sha256": "d5367afb82bd4fc09ec234e0c09ec43a7f6fc14dbe0469fe5ed7045b7660631e"
+      },
+      "materials/red_dirt_mud_01/normal.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/red_dirt_mud_01/red_dirt_mud_01_nor_gl_2k.jpg",
+        "size": 3096204,
+        "sha256": "9b36e56a9f156897262f0c37487804cf30e8699cd4e633ef2457d33859c54077"
+      },
+      "materials/red_dirt_mud_01/arm.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/red_dirt_mud_01/red_dirt_mud_01_arm_2k.jpg",
+        "size": 1675362,
+        "sha256": "8c1b62fe6e5f3b4d4fcc77c76b85860e1be4abf5bb9029d56877603177cbf95c"
+      },
+      "materials/red_dirt_mud_01/height.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/red_dirt_mud_01/red_dirt_mud_01_disp_2k.jpg",
+        "size": 714487,
+        "sha256": "83f9aea868501a411eb80d7b1c64034a8fe8883886db7d92151f6ae28aba7a68"
+      }
+    }
+  },
+  "weathered_brown_planks": {
+    "url": "https://polyhaven.com/a/weathered_brown_planks",
+    "license": "CC0-1.0",
+    "artists": [
+      "Dimitrios Savva",
+      "Rico Cilliers"
+    ],
+    "files": {
+      "materials/weathered_brown_planks/diff.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/weathered_brown_planks/weathered_brown_planks_diff_2k.jpg",
+        "size": 911358,
+        "sha256": "070ebc4c56a6729ca73a791f7cd3bab7670eb03bfa9ac0218864a554228bcc30"
+      },
+      "materials/weathered_brown_planks/normal.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/weathered_brown_planks/weathered_brown_planks_nor_gl_2k.jpg",
+        "size": 1029733,
+        "sha256": "1c4882afd62de8da66b6e0730894e1a08db1e0cdd2370bd8bce77a6935d8812b"
+      },
+      "materials/weathered_brown_planks/arm.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/weathered_brown_planks/weathered_brown_planks_arm_2k.jpg",
+        "size": 824806,
+        "sha256": "61fbdcbd05b7fd66f11f691833dbca6fe458038e97695cfd4b8a96c4e0425311"
+      },
+      "materials/weathered_brown_planks/height.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/weathered_brown_planks/weathered_brown_planks_disp_2k.jpg",
+        "size": 374197,
+        "sha256": "4c6777538f4c84a60ad5f6ff80c32f50844d214820fffbeedf5931ba0ce739b4"
+      }
+    }
+  },
   "noble_fir": {
     "license": "CC0-1.0",
     "artists": [

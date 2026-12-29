@@ -159,12 +159,22 @@ impl Editor {
                 }
                 if let (Some(soil), Some(t)) = (&hit.ground, &self.scene.terrain) {
                     line(ui);
-                    ui.label(RichText::new("Ground beneath").strong());
+                    ui.label(
+                        RichText::new(if soil.rendered.is_some() {
+                            "Rendered layer mix"
+                        } else {
+                            "Ground beneath"
+                        })
+                        .strong(),
+                    );
+                    if let Some(weights) = soil.rendered {
+                        quiet(ui, format!("Soil coverage {:.0}%", weights.element_sum() * 100.));
+                    }
                     quiet(
                         ui,
                         format!("Height {:.2} m    ·    Moisture {:.0}%", soil.height, soil.wetness * 100.),
                     );
-                    for (i, &weight) in soil.layers.to_array().iter().enumerate() {
+                    for (i, &weight) in soil.rendered.unwrap_or(soil.layers).to_array().iter().enumerate() {
                         if weight < 0.005 {
                             continue;
                         }
@@ -178,7 +188,12 @@ impl Editor {
                                 ui.painter().rect_filled(bar, 2., EDGE);
                                 let mut fill = bar;
                                 fill.max.x = bar.min.x + weight * bar.width();
-                                ui.painter().rect_filled(fill, 2., MINT);
+                                let color = if soil.rendered.is_some() {
+                                    super::inspector::LAYER_PALETTE[i]
+                                } else {
+                                    MINT
+                                };
+                                ui.painter().rect_filled(fill, 2., color);
                             });
                         });
                     }

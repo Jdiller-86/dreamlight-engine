@@ -320,6 +320,7 @@ impl Dependencies {
         }
         if let Some(t) = &scene.terrain {
             self.file(&t.heightmap)?;
+            self.material(&t.detail.micro.material)?;
             for m in &t.layers {
                 self.material(m)?;
             }

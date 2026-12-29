@@ -96,6 +96,8 @@ specs += [(key, "relief", "2k") for key in ("forest_ground_04", "forest_leaves_0
 specs += [(key, "relief", "2k") for key in ("metasequoia_bark", "chinese_cedar_bark", "pine_bark")]
 specs += [(key, "mesh", "1k") for key in ("shrub_02", "shrub_03", "shrub_04", "shrub_sorrel_01",
           "nettle_plant", "grass_medium_01", "dry_branches_medium_01", "moss_01", "root_cluster_02", "fir_sapling", "celandine_01", "rock_moss_set_02")]
+specs += [(key, "relief", "2k") for key in ("brown_mud_dry", "red_dirt_mud_01", "weathered_brown_planks")]
+
 if __name__ == "__main__":
     index = json.loads(fetch(API + "assets", CACHE / "assets.json").read_bytes())
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:

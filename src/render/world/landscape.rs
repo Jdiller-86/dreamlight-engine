@@ -251,14 +251,21 @@ impl Instance {
         let mut model = Mat4::IDENTITY.to_cols_array_2d();
         model[2] = [d.transition, d.grain, d.shade, d.clod_size];
         model[3] = d.clods;
+        // Land has no object flags. Share a single grain scan with an
+        // independent weight for each of the four painted materials.
+        let grain = &d.micro;
+        let frequency = if grain.material.is_empty() { 0. } else { grain.size.recip() };
+        let coverage = u32::from_le_bytes(grain.coverage.map(|x| (x * 255.).round() as u8));
         Self {
             model,
             previous: [d.neutral, d.height, d.normal, d.exposure],
-            emission: [d.rounding, 0., 0., 0.],
-            base: t.tint.extend(1.).into(),
-            surface: [1., t.relief, 1., 0.],
+            // Land has no emissive color, opacity or cutout. Carry the bank
+            // material in those slots without allocating another GPU table.
+            emission: [d.rounding, d.banks.strength, d.banks.slope.to_radians().cos(), 0.],
+            base: t.tint.extend(d.banks.layer as f32).into(),
+            surface: [1., t.relief, frequency, d.banks.scale],
             detail: t.tile_size,
-            flags: [0, 1, 0, 0],
+            flags: [0, 1, 0, coverage],
         }
     }
 }

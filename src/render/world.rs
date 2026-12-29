@@ -1,4 +1,7 @@
-use super::{gpu::Gpu, texture::ImageBank};
+use super::{
+    gpu::Gpu,
+    texture::{ImageBank, MaterialViews},
+};
 use crate::{
     assets::{self, Maps, Material, Model},
     geometry::{self, Bounds, Geometry},
@@ -177,7 +180,9 @@ pub struct Resources {
     models: HashMap<String, Loaded>,
     meshes: Vec<GpuMesh>,
     groups: Vec<w::BindGroup>,
-    textures: HashMap<Vec<Maps>, usize>,
+    textures: HashMap<Vec<Maps>, (usize, MaterialViews)>,
+    grains: HashMap<String, w::TextureView>,
+    substrates: HashMap<(usize, String), usize>,
     overrides: HashMap<String, usize>,
     surfaces: HashMap<String, Surface>,
     placements: HashMap<Id, Placed>,
@@ -210,6 +215,8 @@ impl Resources {
             meshes: vec![],
             groups: vec![],
             textures: HashMap::new(),
+            grains: HashMap::new(),
+            substrates: HashMap::new(),
             overrides: HashMap::new(),
             surfaces: HashMap::new(),
             placements: HashMap::new(),
@@ -242,15 +249,38 @@ impl Resources {
         b.min.is_finite().then_some(b)
     }
     fn material(&mut self, gpu: &Gpu, maps: Vec<Maps>, embedded: &HashMap<String, Vec<u8>>) -> Result<usize> {
-        if let Some(&id) = self.textures.get(&maps) {
-            return Ok(id);
+        if let Some((id, _)) = self.textures.get(&maps) {
+            return Ok(*id);
         }
         let bank = ImageBank { root: &self.root, embedded, max_edge: self.max_edge };
         let id = self.groups.len();
-        let (group, memory) = bank.upload(gpu, &self.layout, &self.sampler, &maps)?;
+        let (views, memory) = bank.upload(gpu, &maps)?;
+        let group = views.group(gpu, &self.layout, &self.sampler, None);
         self.memory += memory;
         self.groups.push(group);
-        self.textures.insert(maps, id);
+        self.textures.insert(maps, (id, views));
+        Ok(id)
+    }
+    fn substrate(&mut self, gpu: &Gpu, maps: Vec<Maps>, grain: &str) -> Result<usize> {
+        let empty = HashMap::new();
+        let base = self.material(gpu, maps.clone(), &empty)?;
+        if grain.is_empty() {
+            return Ok(base);
+        }
+        let key = (base, grain.to_owned());
+        if let Some(&id) = self.substrates.get(&key) {
+            return Ok(id);
+        }
+        if !self.grains.contains_key(grain) {
+            let bank = ImageBank { root: &self.root, embedded: &empty, max_edge: self.max_edge };
+            let (view, bytes) = bank.grain(gpu, grain)?;
+            self.memory += bytes;
+            self.grains.insert(grain.to_owned(), view);
+        }
+        let id = self.groups.len();
+        let group = self.textures[&maps].1.group(gpu, &self.layout, &self.sampler, Some(&self.grains[grain]));
+        self.groups.push(group);
+        self.substrates.insert(key, id);
         Ok(id)
     }
     fn sync_terrain(
@@ -261,7 +291,7 @@ impl Resources {
         preview: Id,
     ) -> Result<()> {
         let maps = t.layers.iter().map(|path| Maps::from_path(&self.root, path)).collect::<Result<Vec<_>>>()?;
-        let material = self.material(gpu, maps, &HashMap::new())?;
+        let material = self.substrate(gpu, maps, &t.detail.micro.material)?;
         if let Some(current) = &mut self.field
             && current.anchors == anchors
             && self.patches.preview == preview

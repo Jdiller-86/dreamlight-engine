@@ -178,6 +178,7 @@ impl Renderer {
         }
         if !options.baking {
             self.hits.refresh(&queue);
+            self.hits.material_view = options.view == ViewMode::TerrainLayers;
         }
         self.frame.write(&self.gpu, &self.pipes, uniform, &queue, &sub)?;
         let group = &self.frame.group;

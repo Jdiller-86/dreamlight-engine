@@ -3,6 +3,12 @@ use crate::audio;
 use egui::{self as eg, DragValue, RichText as Rich, ScrollArea, Ui};
 use egui_phosphor::regular as ic;
 
+pub(super) const LAYER_PALETTE: [eg::Color32; 4] = [
+    eg::Color32::from_rgb(250, 145, 57),
+    eg::Color32::from_rgb(63, 202, 247),
+    eg::Color32::from_rgb(56, 235, 164),
+    eg::Color32::from_rgb(231, 108, 241),
+];
 pub(super) fn stem(key: &str) -> String {
     let raw = Path::new(key).file_stem().unwrap_or_default().to_string_lossy().replace('_', " ");
     let raw = raw
@@ -557,8 +563,68 @@ impl Editor {
                     value(ui, "Clod size (m)", &mut t.detail.clod_size, 0.04..=6., 0.001);
                 }
                 slider(ui, "Height blend", &mut t.detail.transition, 0.0..=1.);
+                if flat(ui, "Preview layer mix", self.options.view == ViewMode::TerrainLayers).clicked() {
+                    self.options.view = if self.options.view == ViewMode::TerrainLayers {
+                        ViewMode::Lit
+                    } else {
+                        ViewMode::TerrainLayers
+                    };
+                }
+                if self.options.view == ViewMode::TerrainLayers {
+                    for (i, color) in LAYER_PALETTE.into_iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.colored_label(color, format!("{}  {}", i + 1, stem(&t.layers[i])));
+                        });
+                    }
+                    quiet(ui, "Shift-click to read the final mix at a pixel.");
+                }
                 slider(ui, "Fine grain", &mut t.detail.grain, 0.0..=1.);
+                let folders = material_folders(&self.assets);
+                ui.collapsing("Grain source", |ui| {
+                    let scan = &mut t.detail.micro;
+                    file(
+                        ui,
+                        "Material",
+                        &mut scan.material,
+                        folders.iter().map(String::as_str),
+                        "Reuse top layer",
+                    );
+                    if !scan.material.is_empty() {
+                        value(ui, "Tile size (m)", &mut scan.size, 0.02..=8., 0.002);
+                        quiet(ui, "Set how much grain each layer receives.");
+                        for (i, amount) in scan.coverage.iter_mut().enumerate() {
+                            ui.push_id(i, |ui| {
+                                slider(ui, &format!("Layer {}", i + 1), amount, 0.0..=1.);
+                            });
+                        }
+                    }
+                });
                 slider(ui, "Self-shadow", &mut t.detail.shade, 0.0..=1.);
+                ui.collapsing("Exposed banks", |ui| {
+                    let bank = &mut t.detail.banks;
+                    slider(ui, "Side blend", &mut bank.strength, 0.0..=1.);
+                    value(ui, "Slope (°)", &mut bank.slope, 12.0..=80., 0.5);
+                    value(ui, "Tile multiplier", &mut bank.scale, 0.1..=8., 0.02);
+                    let name = |i: u32| {
+                        if i == 0 {
+                            "Dominant layer".to_string()
+                        } else {
+                            format!("{}  {}", i, stem(&t.layers[i as usize - 1]))
+                        }
+                    };
+                    eg::ComboBox::from_id_salt("bank layer")
+                        .width(ui.available_width())
+                        .selected_text(name(bank.layer))
+                        .show_ui(ui, |ui| {
+                            for i in 0..=4 {
+                                ui.selectable_value(&mut bank.layer, i, name(i));
+                            }
+                        });
+                    if flat(ui, "Preview side blend", self.options.view == ViewMode::Banks).clicked() {
+                        self.options.view =
+                            if self.options.view == ViewMode::Banks { ViewMode::Lit } else { ViewMode::Banks };
+                    }
+                });
                 if ui
                     .button("Calibrate from scans")
                     .on_hover_text("Fit depth to paired height and OpenGL normal maps.")
@@ -569,7 +635,6 @@ impl Editor {
                         Err(e) => format!("{e:#}"),
                     });
                 }
-                let folders = material_folders(&self.assets);
                 for (i, key) in t.layers.iter_mut().enumerate() {
                     ui.push_id(i, |ui| {
                         file(
