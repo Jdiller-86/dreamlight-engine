@@ -386,3 +386,36 @@ fn walk_recorder_is_one_edit_and_keeps_the_original_ground() -> Result<()> {
     assert_eq!(app.studio.editor.game.as_ref().unwrap().ticks, ticks);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn study_uses_snapshot_and_applies_one_undoable_change() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Study.dream");
+    let mut scene = Scene::default();
+    scene.entities.push(Entity::new(1, "Cube", Vec3::ZERO).with_mesh("cube"));
+    scene.save(&path)?;
+    let mut editor = Editor::new(path, scene.clone(), false);
+    editor.options.quality = Quality::Low;
+    let mut app = Offscreen::new(editor, [1616, 970])?;
+    app.run(4)?;
+    app.studio.editor.start_study()?;
+    let start = std::time::Instant::now();
+    while app.studio.editor.comparing() {
+        assert!(start.elapsed().as_secs() < 90);
+        app.run(1)?;
+    }
+    app.run(4)?;
+    assert_eq!(app.studio.editor.scene, scene);
+    click(&mut app, Pos2::new(433., 247.))?;
+    assert_eq!(app.studio.editor.scene, scene);
+    click(&mut app, Pos2::new(1319., 827.))?;
+    let mut changed = scene.clone();
+    changed.environment.sun_azimuth -= 8.;
+    changed.environment.sun_altitude += 5.;
+    assert_eq!(app.studio.editor.scene.environment, changed.environment);
+    assert_eq!(app.studio.editor.scene, changed);
+    key(&mut app, Key::Z, true)?;
+    assert_eq!(app.studio.editor.scene, scene);
+    Ok(())
+}

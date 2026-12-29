@@ -587,6 +587,7 @@ impl Editor {
         self.movie_panel(ui);
         if self.game.is_none() {
             self.sample_panel(ui);
+            self.study_panel(ui);
         }
         if self.help {
             eg::Window::new("Studio controls")

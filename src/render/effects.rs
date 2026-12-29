@@ -78,6 +78,7 @@ impl Effects {
         }
     }
     pub fn clear(&mut self) {
+        self.rng = Rng(724);
         self.particles.clear();
         self.time = None;
         self.carry.clear();

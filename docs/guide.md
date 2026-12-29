@@ -26,6 +26,19 @@ For a cut bank with fine gravel, open **Material layers** and try these steps.
 
 Under **Tracks**, choose a sole or animal print. Click once, or drag with alternating feet enabled. Hold **Ctrl** to erase. In the viewport's **Lit** menu, **Pressure** shows the contact response and **GroundBlend** shows how nearby props meet the surface. Return to **Lit** to judge the result. After structural changes use **Lighting** to bake a new probe volume, then save the scene.
 
+## Compare two settings
+
+Choose **Environment → Sun & sky → Compare settings**, or open the same control under **Terrain → Materials**. The columns vary one setting and the rows vary the other. A step is the difference between neighbors. **Render 9 views** freezes the current camera and time, including a sequence preview. It runs a separate renderer in the background. Choose a tile and press **Apply pair**. Ctrl+Z undoes both values in one edit. When you change the controls, press **Render again** to take another snapshot.
+
+To save a larger comparison, use the command line from the Studio folder.
+
+```powershell
+.\dreamlight-cli.exe study --columns 5 --rows 5 --dx 4 --dy 3 -o sun.png
+.\dreamlight-cli.exe study --sequence 2 --time 7.75 --x grain-size --y bank-slope --dx 0.12 --dy 6 -o ground.png
+```
+
+Each PNG has a matching JSON file with the camera, time and values for every tile. Higher values for the vertical control appear at the top. The current baked light stays fixed during comparison. After choosing a new sun position or changing a surface, open **Lighting** and rebake.
+
 ## Give an object a job
 
 Open the **Crown survey** hierarchy or search for **Connect lower relay**. Inspect the relay's body and open **Logic**. Follow its interaction rules, target objects and goal action. **F5** enters the simulation. **P** pauses, **F10** advances one tick and **Esc** returns to editing. A launch begins from the player spawn. Move the player start under **Player & camera** to try another location.

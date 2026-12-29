@@ -17,4 +17,5 @@ pub mod replay;
 pub mod runtime;
 pub mod scene;
 pub mod script;
+pub mod study;
 pub mod terrain;

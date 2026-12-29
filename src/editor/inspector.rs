@@ -379,6 +379,9 @@ impl Editor {
         });
         let w = &mut self.scene.environment;
         section(ui, ic::SUN, "Sun & sky", true, |ui| {
+            if ui.button("Compare settings…").clicked() {
+                self.study.prepare(false);
+            }
             slider(ui, "Azimuth", &mut w.sun_azimuth, -360.0..=360.);
             slider(ui, "Elevation", &mut w.sun_altitude, -90.0..=90.);
             rgb(ui, "Sun color", &mut w.sun_color);
@@ -561,6 +564,9 @@ impl Editor {
                     slider(ui, "Mesh density", &mut t.detail.density, 0.2..=2.);
                     slider(ui, "Round slopes", &mut t.detail.rounding, 0.0..=1.);
                     value(ui, "Clod size (m)", &mut t.detail.clod_size, 0.04..=6., 0.001);
+                }
+                if ui.button("Compare settings…").clicked() {
+                    self.study.prepare(true);
                 }
                 slider(ui, "Height blend", &mut t.detail.transition, 0.0..=1.);
                 if flat(ui, "Preview layer mix", self.options.view == ViewMode::TerrainLayers).clicked() {

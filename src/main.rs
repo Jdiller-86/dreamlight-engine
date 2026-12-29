@@ -6,6 +6,7 @@ use dreamlight::{
     project::{self, root_of},
     render::{Gpu, Options, Renderer},
     scene::*,
+    study::{Axis, Study},
 };
 use std::{path::PathBuf, time::Instant};
 
@@ -77,6 +78,8 @@ enum Command {
         time: f32,
         #[arg(long)]
         movie: bool,
+        #[arg(long, conflicts_with = "play")]
+        study: bool,
     },
     /// Compress the assets reachable from this scene.
     Pack {
@@ -89,6 +92,37 @@ enum Command {
         scene: PathBuf,
         #[arg(short, long)]
         output: PathBuf,
+    },
+    /// Render a matrix of lighting or terrain variants and a JSON index.
+    Study {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(short, long, default_value = "artifacts/study.png")]
+        output: PathBuf,
+        #[arg(long, value_enum, default_value = "azimuth")]
+        x: Axis,
+        #[arg(long, value_enum, default_value = "elevation")]
+        y: Axis,
+        #[arg(long)]
+        dx: Option<f32>,
+        #[arg(long)]
+        dy: Option<f32>,
+        #[arg(long, default_value_t = 3)]
+        columns: u32,
+        #[arg(long, default_value_t = 3)]
+        rows: u32,
+        #[arg(long, default_value_t = 448)]
+        width: u32,
+        #[arg(long, default_value_t = 252)]
+        height: u32,
+        #[arg(long, default_value_t = 4)]
+        samples: u32,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        #[arg(long)]
+        sequence: Option<usize>,
+        #[arg(long, default_value_t = 1.2)]
+        time: f32,
     },
     /// Render a scene through the same GPU path as the editor.
     Render {
@@ -264,6 +298,7 @@ fn main() -> Result<()> {
             sequence,
             time,
             movie,
+            study,
         }) => {
             let path = bundled(&scene);
             let package = if project::ext(&path.to_string_lossy()) == "dlpak" {
@@ -318,6 +353,15 @@ fn main() -> Result<()> {
             }
             let mut app = Offscreen::new(e, [width, height])?;
             app.run(frames.max(1))?;
+            if study {
+                app.studio.editor.start_study()?;
+                let start = Instant::now();
+                while app.studio.editor.comparing() {
+                    ensure!(start.elapsed().as_secs() < 120, "Study exceeded two minutes");
+                    app.run(1)?;
+                }
+                app.run(5)?;
+            }
             if probe.len() == 2 {
                 app.studio.editor.sample_surface(&app.studio.renderer, glam::Vec2::from_slice(&probe))?;
                 app.run(16)?;
@@ -328,6 +372,53 @@ fn main() -> Result<()> {
                 output.display(),
                 app.studio.editor.viewport,
                 app.studio.renderer.stats.visible
+            );
+        }
+        Some(Command::Study {
+            scene,
+            output,
+            x,
+            y,
+            dx,
+            dy,
+            columns,
+            rows,
+            width,
+            height,
+            samples,
+            quality,
+            sequence,
+            time,
+        }) => {
+            let path = bundled(&scene);
+            let mut world = Scene::load(&path)?;
+            if let Some(index) = sequence {
+                let seq =
+                    world.sequences.get(index).ok_or_else(|| anyhow::anyhow!("Missing sequence {index}"))?;
+                seq.apply(time, &mut world.camera, &mut world.entities);
+                seq.seek_contacts(time, world.impressions.len(), &mut world.impressions);
+            }
+            let study = Study {
+                x,
+                y,
+                step_x: dx.unwrap_or_else(|| x.increment()),
+                step_y: dy.unwrap_or_else(|| y.increment()),
+                columns,
+                rows,
+                size: [width, height],
+                quality: serde_json::from_value(quality.into())?,
+                samples,
+                time,
+            };
+            study.save(&world, root_of(&path), &output)?;
+            println!(
+                "{} × {} views of {} and {} saved to {} and {}",
+                columns,
+                rows,
+                x.name(),
+                y.name(),
+                output.display(),
+                output.with_extension("json").display()
             );
         }
         Some(Command::Render {

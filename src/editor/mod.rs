@@ -7,6 +7,7 @@ mod inspector;
 mod record;
 mod sampler;
 pub mod studio;
+mod study;
 mod theme;
 mod tracks;
 mod viewport;
@@ -215,6 +216,7 @@ pub struct Editor {
     pub show_probes: bool,
     bake: Option<bake::BakeJob>,
     movie: record::MoviePanel,
+    study: study::Panel,
     pixel: Option<crate::render::inspect::Pixel>,
     probing: bool,
     listening: bool,
@@ -303,6 +305,7 @@ impl Editor {
             show_probes: false,
             bake: None,
             movie: Default::default(),
+            study: Default::default(),
             pixel: None,
             probing: false,
             listening: false,
