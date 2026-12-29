@@ -116,11 +116,30 @@ impl Passes {
     pub const ALL: Self = Self { any: 15, full: 0 };
 }
 impl DrawList {
+    pub(in crate::render) fn shadow_windows(
+        &mut self,
+        side: u32,
+        matrices: [Mat4; 3],
+        patches: [Option<crate::render::shadow_window::Window>; 3],
+    ) {
+        self.patches = patches;
+        for i in 0..3 {
+            if self.update[i] {
+                if let Some(window) = patches[i] {
+                    self.frusta[i + 1] = Frustum::new(window.crop(side) * matrices[i]);
+                    self.stats.shadow_pixels += window.pixels() as u64;
+                    self.stats.shadow_patches += 1;
+                } else {
+                    self.stats.shadow_pixels += (side * side) as u64;
+                }
+            }
+        }
+    }
     pub(in crate::render) fn limit_shadows(&mut self, cam: &Camera, env: &Environment, splits: [f32; 3]) {
         let [w, h] = self.stats.size.map(|x| x as f32);
         let sun = env.to_sun();
         for i in 0..3 {
-            if !self.update[i] {
+            if !self.update[i] || self.patches[i].is_some() {
                 continue;
             }
             // The water and view-space light paths can read the outer map

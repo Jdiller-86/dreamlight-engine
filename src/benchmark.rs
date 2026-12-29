@@ -212,8 +212,8 @@ pub fn replay(
                 &mut trace_bytes,
                 &json!({"tick":game.ticks,"position":game.camera.position,
             "ms":ms,"submit":submit_ms,"encode":stats.cpu_ms,"gpu":gpu,
-            "tris":stats.triangles,"shadows":stats.shadow_triangles,"draws":stats.draws,
-            "terrain":stats.terrain_triangles,"soil":stats.soil_uploads,"marks":game.scene.impressions.len()}),
+            "tris":stats.triangles,"shadows":stats.shadow_triangles,"partial":stats.shadow_patches,"shadow_pixels":stats.shadow_pixels,"draws":stats.draws,
+            "terrain":stats.terrain_triangles,"soil":stats.soil_uploads,"soil_texels":stats.soil_texels,"marks":game.scene.impressions.len()}),
             )?;
             trace_bytes.push(b'\n');
         }

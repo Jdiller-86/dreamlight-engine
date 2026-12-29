@@ -3,7 +3,7 @@
 use super::{Gpu, Resources, world::DrawList};
 use crate::{
     scene::{Imprint, Scene},
-    terrain::pressure::{EXTENT, Stamp, raster},
+    terrain::pressure::{Area, EXTENT, Stamp, patch},
 };
 use glam::{IVec2, Vec2, Vec3Swizzles};
 use rayon::prelude::*;
@@ -21,7 +21,9 @@ struct Cache {
 
 impl Cache {
     fn new(gpu: &Gpu, num: usize) -> Self {
-        let layers = num.next_power_of_two().clamp(8, 255);
+        // Two rows of active tiles (8.4 MiB) let a stride sequence land
+        // on new pages without reallocating the texture during the walk.
+        let layers = num.next_power_of_two().clamp(2 * SIDE as usize, 255);
         let texture = gpu.device.create_texture(&w::TextureDescriptor {
             label: Some("Local ground response"),
             size: w::Extent3d {
@@ -33,7 +35,7 @@ impl Cache {
             sample_count: 1,
             dimension: w::TextureDimension::D2,
             format: w::TextureFormat::Rgba8Unorm,
-            usage: w::TextureUsages::TEXTURE_BINDING | w::TextureUsages::COPY_DST,
+            usage: w::TextureUsages::TEXTURE_BINDING | w::TextureUsages::COPY_DST | w::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&w::TextureViewDescriptor {
@@ -42,23 +44,56 @@ impl Cache {
         });
         Self { view, texture, layers: vec![None; layers] }
     }
-    fn upload(&self, gpu: &Gpu, i: usize) {
+    /// Copy the existing array on growth. A new footprint must never
+    /// rerasterize every other set of tracks in the neighbourhood.
+    fn reserve(&mut self, gpu: &Gpu, count: usize) {
+        if count <= self.layers.len() {
+            return;
+        }
+        let mut expanded = Cache::new(gpu, count);
+        let mut copy = gpu
+            .device
+            .create_command_encoder(&w::CommandEncoderDescriptor { label: Some("Keep pressure pages") });
+        copy.copy_texture_to_texture(
+            self.texture.as_image_copy(),
+            expanded.texture.as_image_copy(),
+            self.texture.size(),
+        );
+        gpu.queue.submit([copy.finish()]);
+        for (src, dst) in self.layers.drain(..).zip(&mut expanded.layers) {
+            *dst = src;
+        }
+        *self = expanded;
+    }
+    fn upload(&self, gpu: &Gpu, i: usize, area: Area) {
         let (key, marks) = self.layers[i].as_ref().unwrap();
-        let pixels = raster(*key, marks);
+        let pixels = if area == Area::FULL {
+            // Fresh or reassigned layer. Avoid evaluating all the blank
+            // pixels around a boot or a pad, but reset their storage.
+            let mut page = vec![[128, 128, 128, 0]; EXTENT * EXTENT];
+            if let Some(region) = Area::changes(*key, &[], marks) {
+                let width = region.size().x as usize;
+                let bytes = patch(*key, marks, region);
+                for (row, source) in bytes.chunks_exact(width).enumerate() {
+                    let start = (region.lo.y as usize + row) * EXTENT + region.lo.x as usize;
+                    page[start..start + width].copy_from_slice(source);
+                }
+            }
+            page
+        } else {
+            patch(*key, marks, area)
+        };
+        let size = area.size();
         gpu.queue.write_texture(
             w::TexelCopyTextureInfo {
                 texture: &self.texture,
                 mip_level: 0,
-                origin: w::Origin3d { x: 0, y: 0, z: i as u32 },
+                origin: w::Origin3d { x: area.lo.x, y: area.lo.y, z: i as u32 },
                 aspect: w::TextureAspect::All,
             },
             bytemuck::cast_slice(&pixels),
-            w::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(EXTENT as u32 * 4),
-                rows_per_image: None,
-            },
-            w::Extent3d { width: EXTENT as u32, height: EXTENT as u32, depth_or_array_layers: 1 },
+            w::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.x * 4), rows_per_image: None },
+            w::Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 },
         );
     }
 }
@@ -72,6 +107,7 @@ pub(super) struct SoilCache {
     table: [[u32; 4]; 16],
     used: u32,
     uploads: u32,
+    texels: u32,
 }
 fn visible_tile(p: IVec2) -> bool {
     // The outer four corners cannot affect the seven-metre shading radius,
@@ -93,6 +129,12 @@ impl SoilCache {
         extra: &[Imprint],
     ) -> bool {
         self.uploads = 0;
+        self.texels = 0;
+        // Bring the atlas into residency while the scene loads. On some
+        // drivers first binding clears all layers, even for a single pad.
+        if !baking && scene.soil.footsteps && res.field.as_ref().is_some_and(|f| f.spec.detail.geometry) {
+            self.cache.get_or_insert_with(|| Cache::new(gpu, 1));
+        }
         let Some(field) = res.field.as_ref().filter(|f| {
             f.spec.detail.geometry && !baking && (!scene.impressions.is_empty() || !extra.is_empty())
         }) else {
@@ -136,44 +178,54 @@ impl SoilCache {
         if self.used == 0 {
             return changed;
         }
-        if self.cache.as_ref().is_none_or(|c| c.layers.len() < wanted.len()) {
-            self.cache = Some(Cache::new(gpu, wanted.len()));
-        }
-        let cache = self.cache.as_mut().unwrap();
+        let cache = self.cache.get_or_insert_with(|| Cache::new(gpu, wanted.len()));
+        cache.reserve(gpu, wanted.len());
         let set = |table: &mut [[u32; 4]; 16], key: IVec2, i: usize| {
             let p = (key - origin).as_uvec2();
             table[p.y as usize][(p.x / 4) as usize] |= (i as u32 + 1) << ((p.x % 4) * 8);
         };
         let mut free = vec![];
+        let mut dirty = vec![];
         for (i, slot) in cache.layers.iter_mut().enumerate() {
             if let Some((key, old)) = slot
-                && wanted.get(key) == Some(old)
+                && let Some(marks) = wanted.remove(key)
             {
                 set(&mut self.table, *key, i);
-                wanted.remove(key);
+                if let Some(area) = Area::changes(*key, old, &marks) {
+                    dirty.push((i, area));
+                }
+                *old = marks;
             } else {
-                *slot = None;
+                // Inactive layers remain valid until reused. Panning back
+                // to the same tile can restore its binding for free.
                 free.push(i);
             }
         }
-        let mut dirty = vec![];
         for (key, marks) in wanted {
             let i = free.pop().expect("The cache must fit the visible neighbourhood");
             set(&mut self.table, key, i);
             cache.layers[i] = Some((key, marks));
-            dirty.push(i);
+            dirty.push((i, Area::FULL));
         }
         self.uploads = dirty.len() as u32;
-        dirty.par_iter().for_each(|&i| cache.upload(gpu, i));
+        self.texels = dirty.iter().map(|&(_, area)| area.size().element_product()).sum();
+        if self.texels < 100_000 {
+            for (i, area) in dirty {
+                cache.upload(gpu, i, area);
+            }
+        } else {
+            dirty.par_iter().for_each(|&(i, area)| cache.upload(gpu, i, area));
+        }
         changed
     }
     pub fn submit(&self, queue: &mut DrawList) {
         if let Some(cache) = &self.cache {
             queue.stats.soil_bytes = cache.layers.len() as u64 * PAGE_BYTES;
-            if self.used > 0 && queue.ground.is_some() {
+            if queue.ground.is_some() {
                 queue.impressions = Some((cache.view.clone(), self.origin, self.table));
                 queue.stats.soil_pages = self.used;
                 queue.stats.soil_uploads = self.uploads;
+                queue.stats.soil_texels = self.texels;
             }
         }
     }

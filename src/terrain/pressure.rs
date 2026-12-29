@@ -3,7 +3,7 @@
 //! Page gutters use the same world samples on both sides of every boundary.
 use super::{Field, noise, smooth};
 use crate::scene::{Imprint, Print, SoilResponse};
-use glam::{IVec2, Vec2};
+use glam::{IVec2, UVec2, Vec2};
 
 pub const RESOLUTION: usize = 256;
 pub const BORDER: usize = 3;
@@ -107,16 +107,65 @@ pub fn profile(kind: Print, p: Vec2) -> (f32, f32) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Area {
+    pub lo: UVec2,
+    pub hi: UVec2,
+}
+impl Area {
+    pub const FULL: Self = Self { lo: UVec2::ZERO, hi: UVec2::splat(EXTENT as u32) };
+    pub fn size(self) -> UVec2 {
+        self.hi - self.lo
+    }
+    fn grow(self) -> Self {
+        Self { lo: self.lo.saturating_sub(UVec2::ONE), hi: (self.hi + 1).min(Self::FULL.hi) }
+    }
+    /// The common prefix and suffix can still contribute to the final
+    /// pressure. Only the changed strokes can increase the region of influence.
+    pub fn changes(key: IVec2, old: &[Stamp], new: &[Stamp]) -> Option<Self> {
+        let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        let (a, b) = (&old[prefix..], &new[prefix..]);
+        let suffix = a.iter().rev().zip(b.iter().rev()).take_while(|(a, b)| a == b).count();
+        let mut lo = Self::FULL.hi;
+        let mut hi = UVec2::ZERO;
+        for mark in a[..a.len() - suffix].iter().chain(&b[..b.len() - suffix]) {
+            let r = mark.bounds(key);
+            lo = lo.min(r.lo);
+            hi = hi.max(r.hi);
+        }
+        lo.cmplt(hi).all().then(|| Self { lo, hi }.grow())
+    }
+}
+fn origin(key: IVec2) -> Vec2 {
+    key.as_vec2() - Vec2::splat((BORDER as f32 - 0.5) * METRES)
+}
+impl Stamp {
+    fn bounds(&self, key: IVec2) -> Area {
+        let local = self.mark.center - origin(key);
+        let span = self.radius();
+        let limit = Vec2::splat(EXTENT as f32);
+        Area {
+            lo: ((local - span) / METRES).floor().clamp(Vec2::ZERO, limit).as_uvec2(),
+            hi: ((local + span) / METRES).ceil().clamp(Vec2::ZERO, limit).as_uvec2(),
+        }
+    }
+}
 pub fn raster(key: IVec2, marks: &[Stamp]) -> Vec<[u8; 4]> {
-    let origin = key.as_vec2() - Vec2::splat((BORDER as f32 - 0.5) * METRES);
-    let mut field = vec![Vec2::ZERO; EXTENT * EXTENT];
-    let limit = Vec2::splat(EXTENT as f32);
+    patch(key, marks, Area::FULL)
+}
+/// Grow the scratch field by a second texel for the central differences.
+/// Sampling in page coordinates keeps every byte equal to a full rebuild.
+pub(crate) fn patch(key: IVec2, marks: &[Stamp], area: Area) -> Vec<[u8; 4]> {
+    let origin = origin(key);
+    let work = area.grow();
+    let stride = work.size().x as usize;
+    let cell = |x: usize, y: usize| (y - work.lo.y as usize) * stride + (x - work.lo.x as usize);
+    let mut field = vec![Vec2::ZERO; stride * work.size().y as usize];
     for stamp in marks {
         let m = &stamp.mark;
-        let stride = stamp.radius();
-        let local = m.center - origin;
-        let lo = ((local - stride) / METRES).floor().clamp(Vec2::ZERO, limit).as_uvec2();
-        let hi = ((local + stride) / METRES).ceil().clamp(Vec2::ZERO, limit).as_uvec2();
+        let rect = stamp.bounds(key);
+        let lo = rect.lo.max(work.lo);
+        let hi = rect.hi.min(work.hi);
         let a = m.yaw.to_radians();
         let fwd = Vec2::new(a.sin(), -a.cos());
         let right = Vec2::new(-fwd.y, fwd.x);
@@ -143,7 +192,7 @@ pub fn raster(key: IVec2, marks: &[Stamp]) -> Vec<[u8; 4]> {
                 let rim = (1. - core)
                     * smooth(-edge_width - width, -width * 0.61, d)
                     * (0.12 + grit * 0.132 + fine * 0.11);
-                let at = &mut field[y * EXTENT + x];
+                let at = &mut field[cell(x, y)];
                 // The shoe can sink well into mud, but the depth difference
                 // between a tread block and its groove stops at the lug height.
                 let sink = if boot {
@@ -167,15 +216,15 @@ pub fn raster(key: IVec2, marks: &[Stamp]) -> Vec<[u8; 4]> {
             }
         }
     }
-    let mut pixels = vec![[128, 128, 128, 0]; field.len()];
+    let mut pixels = vec![[128, 128, 128, 0]; area.size().element_product() as usize];
     let encode = |x: f32| (128. + 127. * x.clamp(-1., 1.)).round() as u8;
-    for y in 1..EXTENT - 1 {
-        for x in 1..EXTENT - 1 {
-            let i = y * EXTENT + x;
+    for y in (area.lo.y as usize).max(1)..(area.hi.y as usize).min(EXTENT - 1) {
+        for x in (area.lo.x as usize).max(1)..(area.hi.x as usize).min(EXTENT - 1) {
+            let i = cell(x, y);
             let h = field[i];
-            let slope = Vec2::new(field[i + 1].x - field[i - 1].x, field[i + EXTENT].x - field[i - EXTENT].x)
+            let slope = Vec2::new(field[i + 1].x - field[i - 1].x, field[i + stride].x - field[i - stride].x)
                 / (2. * METRES);
-            pixels[i] = [
+            pixels[(y - area.lo.y as usize) * area.size().x as usize + x - area.lo.x as usize] = [
                 encode(h.x / MAX_SINK),
                 encode(slope.x / 3.),
                 encode(slope.y / 3.),
@@ -218,6 +267,54 @@ mod tests {
             assert!(low(&p) < 116 && low(&many) <= low(&p) && low(&many) > 0, "{kind:?}");
             assert!(p.iter().any(|c| c[0] > 128), "{kind:?}");
             assert!(p.iter().any(|c| c[3] > 42));
+        }
+    }
+    #[test]
+    fn incremental_crop_matches_full_rebuild_after_insert_edit_reorder_and_erase() {
+        for key in [IVec2::NEG_X, IVec2::ZERO] {
+            let mut old = Vec::<Stamp>::new();
+            let mut original = raster(key, &old);
+            let mut path = Vec::<Stamp>::new();
+            for (i, &kind) in Print::ALL.iter().enumerate() {
+                path.push(Stamp {
+                    mark: Imprint {
+                        kind,
+                        center: Vec2::new(i as f32 * 0.022 - 0.08, 0.33 + i as f32 * 0.067),
+                        yaw: i as f32 * 21. - 70.,
+                        length: 0.172,
+                        ..Default::default()
+                    },
+                    depth: 0.007 + 0.005 * i as f32,
+                });
+            }
+            let mut cases: Vec<_> = (1..=path.len()).map(|n| path[..n].to_vec()).collect();
+            path.swap(0, 3);
+            cases.push(path.clone());
+            path[2].mark.center = Vec2::new(-0.033, 0.);
+            cases.push(path.clone());
+            path[2].mark.center = Vec2::new(0.12, 1.);
+            cases.push(path.clone());
+            path.remove(1);
+            cases.push(path.clone());
+            cases.push(path);
+            cases.push(vec![]);
+            for new in cases {
+                if let Some(region) = Area::changes(key, &old, &new) {
+                    let bytes = patch(key, &new, region);
+                    let width = region.size().x as usize;
+                    for (row, src) in bytes.chunks_exact(width).enumerate() {
+                        let start = (region.lo.y as usize + row) * EXTENT + region.lo.x as usize;
+                        original[start..start + width].copy_from_slice(src);
+                    }
+                }
+                let whole = raster(key, &new);
+                assert!(
+                    original == whole,
+                    "first mismatch {:?}",
+                    original.iter().zip(whole).position(|(a, b)| *a != b)
+                );
+                old = new;
+            }
         }
     }
     #[test]

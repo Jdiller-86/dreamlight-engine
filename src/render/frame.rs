@@ -1,10 +1,13 @@
+use super::shadow_window::{self, Window};
 use super::{gpu::*, texture::Sky, world::*};
+use crate::geometry::Bounds;
 use crate::scene::*;
 use bytemuck::{Pod, Zeroable};
 use glam::{
     Mat4, Vec3,
     camera::rh::{proj::directx, view},
 };
+use std::collections::HashMap;
 use wgpu::{
     self as w,
     BindingResource::{Sampler as S, TextureView as T},
@@ -190,7 +193,7 @@ impl Uniform {
         let cascades = splits.map(|radius| {
             let i = next;
             next += 1;
-            if !cache.update[i] {
+            if !cache.update[i] || cache.patches[i].is_some() {
                 return cache.matrices[i];
             }
             let step = 2. * radius / pixels;
@@ -204,6 +207,7 @@ impl Uniform {
         let panes = [vp, cascades[0], cascades[1], cascades[2]];
         cache.matrices = cascades;
         let mut list = DrawList::new(camera.position, panes, options.quality, size, cache.update);
+        list.shadow_windows(options.quality.shadow_size(), cascades, cache.patches);
         list.plants = cache.plants;
         list.preview_lods = options.preview_lods;
         list.shade_transparency =
@@ -314,6 +318,8 @@ pub struct ShadowCache {
     previous: f32,
     valid: bool,
     casters: Vec<(Id, Mat4, bool)>,
+    actors: HashMap<Id, Bounds>,
+    patches: [Option<Window>; 3],
 }
 impl ShadowCache {
     pub fn invalidate(&mut self) {
@@ -325,6 +331,7 @@ impl ShadowCache {
         cam: &Camera,
         poses: &std::collections::HashMap<Id, Pose>,
         options: &Options,
+        actors: HashMap<Id, Bounds>,
     ) {
         let plants = super::plants::Field::build(scene, poses, cam.position, options);
         let parted = plants != self.plants;
@@ -344,6 +351,7 @@ impl ShadowCache {
         let basis =
             (!options.baking && !options.capture).then(|| (cam.right(), cam.up(), cam.forward(), cam.fov));
         let mut animated = false;
+        let mut region = Bounds::default();
         let mut count = 0;
         for e in &scene.entities {
             let Some(m) = &e.mesh else { continue };
@@ -352,20 +360,33 @@ impl ShadowCache {
             }
             let Some(pose) = poses.get(&e.id) else { continue };
             let state = (e.id, pose.model, pose.visible && pose.active);
-            if self.casters.get(count) != Some(&state) {
-                dirty = true;
+            let changed = self.casters.get(count) != Some(&state);
+            let bounded = actors.get(&e.id).zip(self.actors.get(&e.id));
+            if changed {
+                dirty |= bounded.is_none() || self.casters.get(count).is_none_or(|c| c.0 != e.id);
                 if self.casters.len() == count {
                     self.casters.push(state);
                 } else {
                     self.casters[count] = state;
                 }
             }
-            animated |=
-                e.animation.as_ref().is_some_and(|a| a.playing) || e.walker.as_ref().is_some_and(|w| w.playing);
+            if let Some((&next, &old)) = bounded {
+                if changed || (state.2 && (time != self.previous || next.min != old.min || next.max != old.max))
+                {
+                    shadow_window::include(&mut region, old, 0.65);
+                    shadow_window::include(&mut region, next, 0.65);
+                }
+            } else {
+                animated |= e.animation.as_ref().is_some_and(|a| a.playing)
+                    || e.walker.as_ref().is_some_and(|w| w.playing);
+            }
             count += 1;
         }
         dirty |= count != self.casters.len() || (time - self.previous).abs() > 0.25;
         self.casters.truncate(count);
+        dirty |= self.actors.len() != actors.len();
+        self.actors = actors;
+        self.patches = [None; 3];
         self.sun = light;
         self.distance = env.shadow_distance;
         self.wind = env.wind;
@@ -392,6 +413,17 @@ impl ShadowCache {
                 || turned
                 || moved
                 || (self.ages[i] >= interval[i] && self.previous != time && (animated || env.wind > 0.));
+            // A local refresh deliberately leaves the camera, foliage age
+            // and snapped transform of the last full redraw unchanged.
+            if !self.update[i]
+                && let Some(window) = Window::project(region, self.matrices[i], options.quality.shadow_size())
+            {
+                self.update[i] = true;
+                if window.pixels() < options.quality.shadow_size().pow(2) / 4 {
+                    self.patches[i] = Some(window);
+                    continue;
+                }
+            }
             if self.update[i] {
                 self.centers[i] = cam.position;
                 self.views[i] = basis;
@@ -507,7 +539,9 @@ impl FrameBuffers {
         );
         data.counts[0] = draws.lights.len() as u32;
         data.land = [draws.ground_index, 0, 0, draws.ground.is_some() as u32];
-        if let Some((_, cell, table)) = &draws.impressions {
+        if let Some((_, cell, table)) = &draws.impressions
+            && draws.stats.soil_pages > 0
+        {
             data.pages = *table;
             data.land = [draws.ground_index, cell.x as u32, cell.y as u32, 2];
         }
@@ -577,6 +611,7 @@ pub struct Pipelines {
     exposure: super::exposure::Kernels,
     inputs: w::BindGroupLayout,
     pub shadows: [[w::RenderPipeline; 4]; 3],
+    clear_patch: w::RenderPipeline,
     pub geometry: [w::RenderPipeline; 6],
     terrain_prepass: w::RenderPipeline,
     terrain_resolve: w::RenderPipeline,
@@ -761,6 +796,7 @@ impl Pipelines {
             exposure: super::exposure::Kernels::new(gpu),
             inputs,
             shadows,
+            clear_patch: shadow_window::pipeline(gpu),
             geometry,
             terrain_prepass,
             terrain_resolve,
@@ -934,9 +970,14 @@ impl Targets {
             let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
                 label: Some("Shadow cascade"),
                 color_attachments: &[],
-                depth_stencil_attachment: Some(depth(&self.shadows[i], true)),
+                depth_stencil_attachment: Some(depth(&self.shadows[i], sub.patches[i].is_none())),
                 ..Default::default()
             });
+            if let Some(area) = sub.patches[i] {
+                pass.set_scissor_rect(area.x, area.y, area.width, area.height);
+                pass.set_pipeline(&pipes.clear_patch);
+                pass.draw(0..3, 0..1);
+            }
             pass.set_bind_group(0, frame, &[]);
             res.draw(&mut pass, &sub.batches[i + 1], &pipes.shadows[i]);
         }

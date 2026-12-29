@@ -10,6 +10,7 @@ pub mod inspect;
 mod plants;
 pub mod reflections;
 pub mod shaders;
+mod shadow_window;
 mod temporal;
 mod thumbnail;
 mod timing;
@@ -205,7 +206,8 @@ impl Renderer {
             self.shadows.invalidate();
             self.resources.shadows_dirty = false;
         }
-        self.shadows.begin(scene, camera, &poses, options);
+        let motion = self.resources.walker_bounds(scene, &poses, &walkers);
+        self.shadows.begin(scene, camera, &poses, options, motion);
         let (mut uniform, mut queue) =
             Uniform::new(scene, camera, options, &self.sky, self.size(), &mut self.shadows);
         if !options.capture && !options.baking {

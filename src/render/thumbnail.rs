@@ -140,7 +140,7 @@ impl Renderer {
         scene.post = Post { ao: 0.48, bloom: 0.01, exposure: 0.1, ..Default::default() };
         let opt = Options { quality: Quality::Low, ..Default::default() };
         let mut shadows = frame::ShadowCache::default();
-        shadows.begin(&scene, &camera, &poses, &opt);
+        shadows.begin(&scene, &camera, &poses, &opt, Default::default());
         let (uniform, mut draw) = Uniform::new(&scene, &camera, &opt, &stage.sky, SIZE, &mut shadows);
         self.resources.queue(&scene, &poses, &Default::default(), &mut draw, 0., None);
         let sub = draw.flatten(&self.resources)?;

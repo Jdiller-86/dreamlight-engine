@@ -296,3 +296,48 @@ fn studio_rewinds_the_surface_moves_a_waypoint_and_restores_it() -> Result<()> {
     assert!(!app.studio.editor.dirty());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a graphics device"]
+fn local_shadow_updates_match_full_redraw_while_walking_and_disappearing() -> Result<()> {
+    use dreamlight::render::{Gpu, Options, Renderer};
+    let mut s = play_example()?;
+    s.post.temporal = false;
+    s.environment.wind = 0.;
+    s.environment.shadow_distance = 72.;
+    s.environment.sun_azimuth = -56.;
+    s.environment.sun_altitude = 42.;
+    s.camera.position = Vec3::new(3.3, 3.2, 2.9);
+    s.camera.aim(Vec3::new(0., 0.35, -2.2));
+    s.entities[0].walker.as_mut().unwrap().playing = true;
+    s.soil.footsteps = false;
+    for i in 0..15 {
+        let mut post = Entity::new(32 + i, "Fence", Vec3::new(1.9, 0.88, -0.33 * i as f32)).with_mesh("cube");
+        post.transform.scale = Vec3::new(0.125, 1.7, 0.074);
+        s.entities.push(post);
+    }
+    let mut r =
+        Renderer::new(Gpu::headless()?, Path::new("projects/Stillwater"), [745, 419], Quality::High, "")?;
+    let mut o = Options { view: ViewMode::Shadows, ..Default::default() };
+    r.render(&s, &s.camera, &o)?;
+    assert_eq!(r.stats.shadow_patches, 0);
+    let start = r.capture()?;
+    let mut local_updates = 0;
+    for i in 1..=18 {
+        o.time = 0.214 * i as f32;
+        s.entities[0].visible = i != 8;
+        r.render(&s, &s.camera, &o)?;
+        local_updates += r.stats.shadow_patches;
+        let local = r.capture()?;
+        if i == 12 {
+            assert!(start.as_raw() != local.as_raw());
+        }
+        r.invalidate_shadows();
+        r.render(&s, &s.camera, &o)?;
+        let complete = r.capture()?;
+        let differences = local.as_raw().iter().zip(complete.as_raw()).filter(|(a, b)| a != b).count();
+        assert_eq!(differences, 0, "Stale or cropped shadow on frame {i}");
+    }
+    assert!(local_updates >= 36, "Only {local_updates} local shadows");
+    Ok(())
+}

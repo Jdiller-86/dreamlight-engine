@@ -55,6 +55,8 @@ pub struct RenderStats {
     pub triangles: u64,
     pub shadow_draws: u32,
     pub shadow_triangles: u64,
+    pub shadow_patches: u32,
+    pub shadow_pixels: u64,
     pub objects: [u32; 3],
     pub textures: u64,
     pub meshes: u64,
@@ -65,6 +67,7 @@ pub struct RenderStats {
     pub size: [u32; 2],
     pub soil_pages: u32,
     pub soil_uploads: u32,
+    pub soil_texels: u32,
     pub soil_bytes: u64,
     pub stain_bytes: u64,
     pub decals: u32,
@@ -931,6 +934,39 @@ impl Resources {
         globals
     }
 
+    /// Bounds for the current pose of articulated rigid models. Unbounded
+    /// skinning, material displacement and scatter keep full redraws.
+    pub(super) fn walker_bounds(
+        &self,
+        scene: &Scene,
+        poses: &HashMap<Id, Pose>,
+        globals: &HashMap<Id, Vec<Mat4>>,
+    ) -> HashMap<Id, Bounds> {
+        let mut result = HashMap::new();
+        for (&id, nodes) in globals {
+            let Some(mesh) = scene.get(id).and_then(|e| e.mesh.as_ref()) else { continue };
+            let Some(loaded) = self.models.get(&mesh.source) else { continue };
+            if !mesh.cast_shadows
+                || mesh.part >= 0
+                || mesh.contact != Contact::Rigid
+                || loaded.model.parts.iter().any(|p| p.skin.is_some())
+            {
+                continue;
+            }
+            let mut b = Bounds::default();
+            for (part, (geo, _)) in loaded.model.parts.iter().zip(&loaded.parts) {
+                let transform = poses[&id].model * nodes[part.node];
+                let a = self.meshes[*geo].bounds.transform(transform);
+                b.add(a.min);
+                b.add(a.max);
+            }
+            if b.min.is_finite() && b.max.is_finite() {
+                result.insert(id, b);
+            }
+        }
+        result
+    }
+
     pub(super) fn queue(
         &self,
         scene: &Scene,
@@ -1310,6 +1346,7 @@ pub struct Batch {
 #[derive(Default)]
 pub struct Submission {
     pub update: [bool; 3],
+    pub(super) patches: [Option<super::shadow_window::Window>; 3],
     pub indices: Vec<u32>,
     pub batches: [Vec<Batch>; 4],
     pub prepass: usize,
@@ -1354,6 +1391,7 @@ pub struct DrawList {
     pub(super) preview_lods: Option<[Id; 3]>,
     frusta: [Frustum; 4],
     update: [bool; 3],
+    pub(super) patches: [Option<super::shadow_window::Window>; 3],
     active_passes: u8,
     eye: Vec3,
     lod_scale: f32,
@@ -1391,6 +1429,7 @@ impl DrawList {
                 | (u8::from(update[1]) << 2)
                 | (u8::from(update[2]) << 3),
             update,
+            patches: [None; 3],
             buckets: Default::default(),
             transparent: vec![],
             shade_transparency: true,
@@ -1569,8 +1608,12 @@ impl DrawList {
     pub fn flatten(&mut self, res: &Resources) -> Result<Submission> {
         let count = self.transparent.len() + self.buckets.iter().map(|b| b.count).sum::<usize>();
         ensure!(count <= 3_400_000, "Exceeded visible instance budget");
-        let mut sub =
-            Submission { update: self.update, indices: Vec::with_capacity(count), ..Default::default() };
+        let mut sub = Submission {
+            update: self.update,
+            patches: self.patches,
+            indices: Vec::with_capacity(count),
+            ..Default::default()
+        };
         for (i, set) in self.buckets.iter_mut().enumerate() {
             if set.count == 0 {
                 continue;

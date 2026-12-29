@@ -1204,9 +1204,9 @@ impl Editor {
                         quiet(
                             ui,
                             format!(
-                                "Tracks     {} tiles, {} uploads, {:.1} MiB",
+                                "Tracks     {} tiles, {:.0} KiB sent, {:.1} MiB",
                                 stats.soil_pages,
-                                stats.soil_uploads,
+                                stats.soil_texels as f64 / 256.,
                                 stats.soil_bytes as f64 / 1048576.
                             ),
                         );

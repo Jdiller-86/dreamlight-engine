@@ -346,3 +346,57 @@ fn flooded_terrain_uses_a_separate_variation_bank_and_keeps_the_fallback() -> Re
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn pressure_page_growth_and_incremental_overlaps_match_a_cold_frame() -> Result<()> {
+    use image::GenericImageView;
+    let mut scene = flat();
+    scene.camera.position = Vec3::new(0.46, 1.27, 0.98);
+    scene.camera.aim(Vec3::new(0.46, 0., 0.5));
+    scene.environment.wind = 0.;
+    let options = Options { view: ViewMode::Pressure, ..Default::default() };
+    let mut r = Renderer::new(Gpu::headless()?, Path::new("."), [547, 383], options.quality, "")?;
+    let focal = Imprint {
+        center: Vec2::new(0.46, 0.5),
+        kind: Print::Pad,
+        length: 0.17,
+        pressure: 1.25,
+        ..Default::default()
+    };
+    scene.impressions.push(focal.clone());
+    r.render(&scene, &scene.camera, &options)?;
+    let a = r.capture()?;
+    assert_eq!(r.stats.soil_pages, 1);
+    let first_bytes = r.stats.soil_bytes;
+    for row in 0..5 {
+        for col in 0..7 {
+            scene
+                .impressions
+                .push(Imprint { center: Vec2::new(col as f32 - 3.5, row as f32 - 4.5), ..focal.clone() });
+        }
+    }
+    r.render(&scene, &scene.camera, &options)?;
+    assert_eq!(r.stats.soil_uploads, 35);
+    assert!(r.stats.soil_bytes > first_bytes);
+    let b = r.capture()?;
+    assert!(b.view(210, 145, 105, 110).pixels().eq(a.view(210, 145, 105, 110).pixels()));
+    for i in 0..6 {
+        let mut press = focal.clone();
+        press.center.x += 0.011 * i as f32;
+        press.yaw = i as f32 * 40.;
+        scene.impressions.push(press);
+        r.render(&scene, &scene.camera, &options)?;
+        assert_eq!(r.stats.soil_uploads, 1);
+        assert!((100..8700).contains(&r.stats.soil_texels));
+    }
+    scene.impressions.remove(scene.impressions.len() - 3);
+    r.render(&scene, &scene.camera, &options)?;
+    let incremental = r.capture()?;
+    assert!(incremental.as_raw() != b.as_raw());
+    drop(r);
+    let mut fresh = Renderer::new(Gpu::headless()?, Path::new("."), [547, 383], options.quality, "")?;
+    fresh.render(&scene, &scene.camera, &options)?;
+    assert!(incremental.as_raw() == fresh.capture()?.as_raw());
+    Ok(())
+}
