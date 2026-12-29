@@ -249,6 +249,88 @@ fn transform(ui: &mut Ui, x: &mut Transform) {
         }
     });
 }
+fn placement(
+    ui: &mut Ui,
+    id: Id,
+    r: &Renderer,
+    s: &mut Scatter,
+    support: &Option<(String, String)>,
+    masks: &[(Id, String)],
+) {
+    if let Some(points) = r.resources.placements(id) {
+        quiet(ui, format!("{} accepted placements", points.len()));
+    }
+    if support.is_some() || s.on_mesh.is_some() {
+        let mut on_mesh = s.on_mesh.is_some();
+        if ui.checkbox(&mut on_mesh, "Grow on parent mesh").changed() {
+            if on_mesh {
+                s.on_mesh = Some(SurfaceScatter::default());
+                s.contact = Contact::Rigid;
+                s.align = 1.;
+            } else {
+                s.on_mesh = None;
+                s.slope = s.slope.min(90.);
+            }
+            s.excluded.clear();
+        }
+    }
+    if let Some(settings) = &mut s.on_mesh {
+        if let Some((name, source)) = support {
+            quiet(ui, format!("Surface  ·  {name}"));
+            if let Some(model) = r.resources.model(source) {
+                let slots: std::collections::BTreeSet<_> = model
+                    .parts
+                    .iter()
+                    .filter(|p| p.skin.is_none() && p.material.cutoff <= 0. && !p.material.blend)
+                    .map(|p| p.material.slot.as_ref())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if !slots.is_empty() || !settings.slot.is_empty() {
+                    file(ui, "Material", &mut settings.slot, slots, "All opaque");
+                }
+            }
+        } else {
+            ui.colored_label(ALERT, "Move this layer under a static mesh.");
+        }
+        if let Some(info) = r.resources.surface_stats(id) {
+            quiet(ui, format!("{:.2} m²   ·   {} samples", info.area, info.tested));
+            if info.capped {
+                ui.colored_label(WARM, "Sample limit reached. Reduce density.");
+            } else if info.area == 0. {
+                ui.colored_label(WARM, "No opaque triangles match this filter.");
+            }
+        }
+        ui.checkbox(&mut settings.limited, "Limit to sphere around pivot");
+    }
+    let mut stain = s.stain.is_some();
+    if ui
+        .checkbox(&mut stain, "Tint surface at contact")
+        .on_hover_text(
+            "Add a soft mark to the surface under each instance, with its own color, relief and roughness.",
+        )
+        .changed()
+    {
+        s.stain = stain.then(Stain::default);
+    }
+    if let Some(mark) = &mut s.stain {
+        ui.push_id("stain", |ui| {
+            rgb(ui, "Stain color", &mut mark.tint);
+            value(ui, "Radius (m)", &mut mark.radius, 0.001..=4., 0.001);
+            slider(ui, "Strength", &mut mark.strength, 0.0..=1.);
+            slider(ui, "Edge fade", &mut mark.feather, 0.0..=1.);
+            slider(ui, "Relief", &mut mark.relief, 0.0..=1.);
+            slider(ui, "Roughness", &mut mark.roughness, 0.0..=1.);
+        });
+    }
+    biomes::choose(ui, "Mask", &mut s.biome, masks, "None");
+    if s.biome != 0 {
+        ui.checkbox(&mut s.invert, "Invert coverage");
+        slider(ui, "Density gain", &mut s.influence, 0.0..=4.);
+        slider(ui, "Growth", &mut s.growth, 0.0..=1.);
+        slider(ui, "Ground tint", &mut s.ground_tint, 0.0..=1.);
+    }
+    scatter(ui, s);
+}
 fn scatter(ui: &mut Ui, s: &mut Scatter) {
     if !s.excluded.is_empty()
         && ui
@@ -268,12 +350,31 @@ fn scatter(ui: &mut Ui, s: &mut Scatter) {
         uint(ui, "Target count", &mut s.count, 1_000_000);
     }
     uint(ui, "Seed", &mut s.seed, u32::MAX);
-    value(ui, "Radius", &mut s.radius, 0.1..=50000., 0.25);
-    s.density = s.density.min(349999. / (s.radius * s.radius));
-    value(ui, "Inner gap", &mut s.inner, 0.0..=s.radius, 0.1);
+    if s.on_mesh.as_ref().is_none_or(|surface| surface.limited) {
+        value(ui, "Radius", &mut s.radius, 0.1..=50000., 0.25);
+        value(ui, "Inner gap", &mut s.inner, 0.0..=s.radius, 0.1);
+    }
+    if s.on_mesh.is_none() {
+        s.density = s.density.min(349999. / (s.radius * s.radius));
+    }
     pair(ui, "Scale", &mut s.scale, 0.001, 500.);
     pair(ui, "Elevation", &mut s.elevation, -10000., 10000.);
-    slider(ui, "Max slope", &mut s.slope, 0.0..=90.);
+    if let Some(surface) = &mut s.on_mesh {
+        let mut slopes = Vec2::new(surface.min_slope, s.slope);
+        pair(ui, "Tilt (°)", &mut slopes, 0., 180.);
+        surface.min_slope = slopes.x;
+        s.slope = slopes.y.max(slopes.x);
+        pair(ui, "Above land", &mut surface.height, -10000., 10000.);
+        surface.height.y = surface.height.y.max(surface.height.x);
+        slider(ui, "Facing bias", &mut surface.bias, 0.0..=1.);
+        if surface.bias > 0. {
+            slider(ui, "Facing (°)", &mut surface.aspect, -180.0..=180.);
+            quiet(ui, "0° favors north (−Z), 90° east (+X).");
+        }
+        value(ui, "Patch (m)", &mut surface.patch, 0.001..=10000., 0.005);
+    } else {
+        slider(ui, "Max slope", &mut s.slope, 0.0..=90.);
+    }
     slider(ui, "Clumping", &mut s.clumping, 0.0..=1.);
     value(ui, "Spacing", &mut s.spacing, 0.0..=100., 0.01);
     slider(ui, "Alignment", &mut s.align, 0.0..=1.);
@@ -281,11 +382,13 @@ fn scatter(ui: &mut Ui, s: &mut Scatter) {
     if s.bearing.direction != Heading::Random {
         slider(ui, "Turn (°)", &mut s.bearing.yaw, -180.0..=180.);
         slider(ui, "Spread (°)", &mut s.bearing.spread, 0.0..=180.);
-        if matches!(s.bearing.direction, Heading::Downhill | Heading::Contour) {
+        if s.on_mesh.is_none() && matches!(s.bearing.direction, Heading::Downhill | Heading::Contour) {
             value(ui, "Sample (m)", &mut s.bearing.span, 0.001..=1000., 0.01);
         }
     }
-    combo(ui, "Contact", &mut s.contact, Contact::ALL);
+    if s.on_mesh.is_none() {
+        combo(ui, "Contact", &mut s.contact, Contact::ALL);
+    }
     if s.contact != Contact::Rigid {
         quiet(
             ui,
@@ -297,7 +400,13 @@ fn scatter(ui: &mut Ui, s: &mut Scatter) {
         );
     }
     slider(ui, "Tint spread", &mut s.tint_variance, 0.0..=1.);
-    value(ui, "Y offset", &mut s.offset, -100.0..=100., 0.01);
+    value(
+        ui,
+        if s.on_mesh.is_some() { "Normal lift" } else { "Y offset" },
+        &mut s.offset,
+        -100.0..=100.,
+        0.001,
+    );
     value(ui, "Path margin", &mut s.avoid_path, 0.0..=35., 0.01);
     uint(ui, "Variants", &mut s.variants, 128);
     s.variants = s.variants.max(1);
@@ -817,6 +926,12 @@ impl Editor {
         let mut cover = None;
         let masks: Vec<_> =
             self.scene.terrain.iter().flat_map(|t| &t.biomes).map(|b| (b.id, b.name.clone())).collect();
+        let support = self
+            .scene
+            .get(id)
+            .and_then(|e| self.scene.get(e.parent))
+            .filter(|e| e.can_host_scatter())
+            .map(|e| (e.name.clone(), e.mesh.as_ref().unwrap().source.clone()));
         let Some(e) = self.scene.get_mut(id) else { return };
         let mut cmd = None;
         let mut drawer = None;
@@ -838,7 +953,17 @@ impl Editor {
                 });
             });
             text(ui, "Tag", &mut e.tag);
-            section(ui, ic::ARROWS_OUT_CARDINAL, "Transform", true, |ui| {
+            if e.can_host_scatter() {
+                ui.menu_button(format!("{}   Add surface layer",ic::LEAF),|ui| {
+                    for (kind,name) in [(Debris::Moss,"Moss cushions"),(Debris::Brackets,"Shelf fungus"),(Debris::Leaves,"Leaf drift")] {
+                        if ui.button(name).clicked() {
+                            cmd=Some(Command::AddSurface(kind));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            section(ui, ic::ARROWS_OUT_CARDINAL, "Transform", e.scatter.as_ref().is_none_or(|s|s.on_mesh.is_none()), |ui| {
                 transform(ui, &mut e.transform);
                 if let Some(f) = &r.resources.field
                     && e.parent == 0
@@ -852,6 +977,12 @@ impl Editor {
                     e.transform.position.y = f.height(position.xz()) - bottom;
                 }
             });
+            let mesh_layer=e.scatter.as_ref().is_some_and(|s|s.on_mesh.is_some());
+            if mesh_layer {
+                component(ui, ic::TREE_EVERGREEN, "Surface scatter", true, &mut e.scatter, |ui,s| {
+                    placement(ui,id,r,s,&support,&masks);
+                });
+            }
             if let Some(mesh) = &e.mesh
                 && (Litter::from_key(&mesh.source).is_some() || project::ext(&mesh.source) == "litter")
             {
@@ -911,6 +1042,9 @@ impl Editor {
                     m.part = -1;
                     m.slots.clear();
                     self.material_slot.clear();
+                    if let Some(rule)=&mut e.scatter && rule.on_mesh.is_some() {
+                        rule.variants=Litter::from_key(&m.source).map_or(1,|l|l.variants);
+                    }
                 }
                 if let Some(model) = r.resources.model(&m.source) {
                     let max = model.parts.iter().map(|p| p.mesh as i32).max().unwrap_or(0);
@@ -1019,19 +1153,11 @@ impl Editor {
                     }
                 });
             }
-            component(ui, ic::TREE_EVERGREEN, "Scatter", true, &mut e.scatter, |ui, s| {
-                if let Some(points) = r.resources.placements(id) {
-                    quiet(ui, format!("{} accepted placements", points.len()));
-                }
-                biomes::choose(ui, "Mask", &mut s.biome, &masks, "None");
-                if s.biome != 0 {
-                    ui.checkbox(&mut s.invert, "Invert coverage");
-                    slider(ui, "Density gain", &mut s.influence, 0.0..=4.);
-                    slider(ui, "Growth", &mut s.growth, 0.0..=1.);
-                    slider(ui, "Ground tint", &mut s.ground_tint, 0.0..=1.);
-                }
-                scatter(ui, s);
-            });
+            if !mesh_layer {
+                component(ui, ic::TREE_EVERGREEN, "Scatter", true, &mut e.scatter, |ui, s| {
+                    placement(ui,id,r,s,&support,&masks);
+                });
+            }
             component(ui, ic::LIGHTBULB, "Light", true, &mut e.light, |ui, l| {
                 combo(ui, "Type", &mut l.kind, LightKind::ALL);
                 rgb(ui, "Color", &mut l.color);

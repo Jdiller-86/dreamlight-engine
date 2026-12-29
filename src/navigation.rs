@@ -1,7 +1,7 @@
 //! Walkability grid, obstacle inflation and eight-connected A* with no diagonal corner cutting.
 use crate::{
     scene::*,
-    terrain::{Field, scatter},
+    terrain::{Field, Placement, scatter},
 };
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use std::{
@@ -18,6 +18,14 @@ pub struct Navigation {
 }
 impl Navigation {
     pub fn bake(scene: &Scene, field: Option<&Field>, radius: f32) -> Self {
+        Self::bake_with(scene, field, radius, |_| None)
+    }
+    pub fn bake_with<'a>(
+        scene: &Scene,
+        field: Option<&Field>,
+        radius: f32,
+        placed: impl Fn(Id) -> Option<&'a [Placement]>,
+    ) -> Self {
         let width = field.map_or(256., |f| f.spec.size);
         let side = (width / 0.72).ceil().clamp(16., 384.) as usize;
         let mut nav = Self {
@@ -61,7 +69,14 @@ impl Navigation {
                 }
             };
             if let Some(s) = &e.scatter {
-                for item in scatter(s, p.model, field) {
+                let generated;
+                let set = if let Some(set) = placed(e.id) {
+                    set
+                } else {
+                    generated = scatter(s, p.model, field);
+                    generated.as_slice()
+                };
+                for item in set {
                     stamp(item.model);
                 }
             } else {
@@ -179,6 +194,7 @@ struct Route {
 pub struct Steering {
     pub nav: Option<Navigation>,
     routes: HashMap<Id, Route>,
+    pub(crate) surfaces: HashMap<Id, Vec<Placement>>,
 }
 impl Steering {
     pub fn tick(&mut self, scene: &mut Scene, field: Option<&Field>, player: Vec3, dt: f32) {
@@ -187,7 +203,9 @@ impl Steering {
         }
         let radius =
             scene.entities.iter().filter_map(|e| e.agent.as_ref().map(|a| a.radius)).fold(0.1, f32::max);
-        let grid = self.nav.get_or_insert_with(|| Navigation::bake(scene, field, radius));
+        let grid = self.nav.get_or_insert_with(|| {
+            Navigation::bake_with(scene, field, radius, |id| self.surfaces.get(&id).map(Vec::as_slice))
+        });
         let poses = scene.poses();
         for e in &mut scene.entities {
             let Some(agent) = &e.agent else { continue };

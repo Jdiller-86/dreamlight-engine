@@ -331,6 +331,8 @@ pub struct FrameBuffers {
     cached: std::sync::Weak<Vec<Instance>>,
     impressions: Option<w::TextureView>,
     ground: w::Buffer,
+    stains: Option<w::Buffer>,
+    blank_stains: w::Buffer,
     fallback: w::TextureView,
     probes: w::Buffer,
     light_cache: std::sync::Weak<super::volume::Volume>,
@@ -348,6 +350,7 @@ impl FrameBuffers {
         let joints = gpu.alloc("Skin palettes", storage, 64 * 65536);
         let lights = gpu.alloc("Local lights", storage, 1024 * size_of::<Lamp>() as u64);
         let ground = gpu.alloc("Empty landscape", storage, 32);
+        let blank_stains = gpu.alloc("No contact stains", storage, 16);
         let ground_surface = gpu
             .device
             .create_texture(&w::TextureDescriptor {
@@ -377,6 +380,7 @@ impl FrameBuffers {
                 probes.as_entire_binding(),
                 ground.as_entire_binding(),
                 T(&ground_surface),
+                blank_stains.as_entire_binding(),
             ],
         );
         Self {
@@ -387,6 +391,8 @@ impl FrameBuffers {
             lights,
             ground,
             fallback: ground_surface,
+            stains: None,
+            blank_stains,
             group,
             visible,
             cached: Default::default(),
@@ -432,12 +438,15 @@ impl FrameBuffers {
             }
             self.cached = std::sync::Arc::downgrade(&draws.resident);
         }
-        if let Some(controls) = &draws.ground
-            && (&self.ground != controls
-                || self.impressions.as_ref() != draws.impressions.as_ref().map(|s| &s.0))
+        if draws.ground.as_ref().is_some_and(|g| g != &self.ground)
+            || self.impressions.as_ref() != draws.impressions.as_ref().map(|s| &s.0)
+            || self.stains != draws.stains
         {
             self.impressions = draws.impressions.as_ref().map(|s| s.0.clone());
-            self.ground = controls.clone();
+            self.stains = draws.stains.clone();
+            if let Some(controls) = &draws.ground {
+                self.ground = controls.clone();
+            }
             self.group = bind(
                 gpu,
                 "Frame",
@@ -451,6 +460,7 @@ impl FrameBuffers {
                     self.probes.as_entire_binding(),
                     self.ground.as_entire_binding(),
                     T(self.impressions.as_ref().unwrap_or(&self.fallback)),
+                    self.stains.as_ref().unwrap_or(&self.blank_stains).as_entire_binding(),
                 ],
             );
         }
@@ -497,8 +507,11 @@ pub struct Pipelines {
 impl Pipelines {
     pub fn new(gpu: &Gpu) -> Self {
         use Slot::*;
-        let frame =
-            layout(gpu, "Frame", &[Uniform, Storage, Storage, Storage, Storage, Storage, Storage, Array]);
+        let frame = layout(
+            gpu,
+            "Frame",
+            &[Uniform, Storage, Storage, Storage, Storage, Storage, Storage, Array, Storage],
+        );
         let material = layout(gpu, "Material", &[Array, Array, Array, Array, Sampler]);
         let screen = layout(
             gpu,

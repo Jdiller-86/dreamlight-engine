@@ -202,6 +202,10 @@ pub fn save_prefab(scene: &Scene, id: Id, path: &Path) -> Result<()> {
     let subset = scene.descendants(id);
     let mut entities: Vec<_> = scene.entities.iter().filter(|e| subset.contains(&e.id)).cloned().collect();
     let root = entities.iter_mut().find(|e| e.id == id).context("Missing prefab root")?;
+    ensure!(
+        root.scatter.as_ref().is_none_or(|s| s.on_mesh.is_none()),
+        "Save the supporting mesh with its surface layers as a prefab"
+    );
     root.transform = Transform::from_matrix(scene.poses()[&id].model);
     root.parent = 0;
     for e in &mut entities {
@@ -214,6 +218,9 @@ pub fn save_prefab(scene: &Scene, id: Id, path: &Path) -> Result<()> {
     atomic_write(path, &serde_json::to_vec_pretty(&entities)?)
 }
 pub fn instantiate(scene: &mut Scene, entities: &[Entity], position: Vec3) -> Result<Id> {
+    instantiate_under(scene, entities, position, 0)
+}
+fn instantiate_under(scene: &mut Scene, entities: &[Entity], position: Vec3, parent: Id) -> Result<Id> {
     let start = scene.next_id();
     ensure!(
         !entities.is_empty() && scene.entities.len() + entities.len() <= MAX_ENTITIES,
@@ -227,7 +234,7 @@ pub fn instantiate(scene: &mut Scene, entities: &[Entity], position: Vec3) -> Re
         if e.parent == 0 || !map.contains_key(&e.parent) {
             ensure!(root.is_none(), "A prefab needs one root");
             root = Some(e.id);
-            e.parent = 0;
+            e.parent = parent;
             e.transform.position = position;
         } else {
             e.parent = map[&e.parent];
@@ -254,10 +261,14 @@ pub fn duplicate(scene: &mut Scene, id: Id) -> Result<Id> {
     let pos = old.transform.position + Vec3::X * 0.8;
     let parent = old.parent;
     let mut batch: Vec<_> = scene.entities.iter().filter(|e| ids.contains(&e.id)).cloned().collect();
+    if old.scatter.as_ref().is_some_and(|s| s.on_mesh.is_some()) {
+        let s = batch.iter_mut().find(|e| e.id == id).unwrap().scatter.as_mut().unwrap();
+        s.seed = s.seed.wrapping_add(1);
+        s.excluded.clear();
+    }
     batch.iter_mut().find(|e| e.id == id).unwrap().parent = 0;
-    let new = instantiate(scene, &batch, pos)?;
+    let new = instantiate_under(scene, &batch, pos, parent)?;
     let e = scene.get_mut(new).unwrap();
-    e.parent = parent;
     e.name.push_str(" copy");
     Ok(new)
 }

@@ -94,6 +94,7 @@ pub enum Command {
     Export,
     Quit,
     Extract { keep: bool },
+    AddSurface(Debris),
     Undo,
     Redo,
     Duplicate,
@@ -839,6 +840,28 @@ impl Editor {
                     let path = project::export(&self.path, &out, &std::env::current_exe()?)?;
                     self.log(format!("Built {}", path.display()));
                 }
+            }
+            Command::AddSurface(kind) => {
+                let support = self.scene.get(id).context("Select a mesh to grow this layer on")?;
+                ensure!(
+                    !support.locked && support.can_host_scatter(),
+                    "Select an unlocked static mesh or a terrain population"
+                );
+                let next = self.scene.next_id();
+                ensure!(
+                    next < 16_000_000 && self.scene.entities.len() < MAX_ENTITIES,
+                    "No space for another layer"
+                );
+                let mut layer = Entity::surface_layer(next, support, kind);
+                if let Some(hit) = self.pixel.as_ref().filter(|hit| hit.id == id)
+                    && let Some(slot) = &hit.slot
+                {
+                    layer.scatter.as_mut().unwrap().on_mesh.as_mut().unwrap().slot = slot.clone();
+                }
+                self.scene.entities.push(layer);
+                self.expanded.insert(id);
+                self.select(Selection::Object(next));
+                self.inspector_open = true;
             }
             Command::Extract { keep } => {
                 self.extract_sample(r, keep)?;

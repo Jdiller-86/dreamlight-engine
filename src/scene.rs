@@ -355,11 +355,39 @@ choices!(Contact { Rigid, Settle, Drape, Embed });
 pub struct Site {
     pub seed: u32,
     pub key: u32,
+    /// Keep an omission on the same support when other plants are removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support: Option<[u32; 2]>,
 }
 
 choices!(Heading { Random, Fixed, Radial, Downhill, Contour });
 record!(Bearing { direction: Heading = Heading::Random, yaw: f32 = 0., spread: f32 = 12., span: f32 = 0.67 });
+// Sample the triangles of the parent mesh, including each of its terrain instances.
+// Angles measure tilt away from world up. A wall is 90 degrees.
+record!(SurfaceScatter {
+    slot: String = String::new(),
+    min_slope: f32 = 0.,
+    height: Vec2 = Vec2::new(0., 10000.),
+    limited: bool = false,
+    patch: f32 = 0.45,
+    aspect: f32 = 0.,
+    bias: f32 = 0.,
+});
+// A stain shares the lifetime and size of a placement. The supporting
+// surface retains the fine detail of its own material under the new tint.
+record!(Stain {
+    radius: f32 = 0.055,
+    tint: Vec3 = Vec3::new(0.045, 0.065, 0.009),
+    strength: f32 = 0.89,
+    roughness: f32 = 0.9,
+    relief: f32 = 0.67,
+    feather: f32 = 0.75,
+});
 record!(Scatter {
+    #[serde(skip_serializing_if="Option::is_none")]
+    stain: Option<Stain> = None,
+    #[serde(skip_serializing_if="Option::is_none")]
+    on_mesh: Option<SurfaceScatter> = None,
     #[serde(skip_serializing_if="unchanged")]
     bearing: Bearing = Bearing::default(),
     #[serde(skip_serializing_if="Vec::is_empty")]
@@ -502,7 +530,7 @@ impl Species {
 }
 // Flexible near-field details grow in small repeated clusters. The recipe
 // is project data. Each seed produces several full 3D mesh variants.
-choices!(Debris { Needles, Twigs, Gravel, Leaves, Cones, Roots, Buttress });
+choices!(Debris { Needles, Twigs, Gravel, Leaves, Cones, Roots, Buttress, Moss, Brackets });
 record!(Litter {
     kind: Debris = Debris::Needles,
     variants: u32 = 6,
@@ -536,6 +564,22 @@ impl Litter {
                 variants: 4,
                 ..Default::default()
             },
+            Debris::Moss => Self {
+                kind,
+                pieces: 23,
+                radius: 0.055,
+                length: Vec2::new(0.009, 0.026),
+                alignment: 0.12,
+                ..Default::default()
+            },
+            Debris::Brackets => Self {
+                kind,
+                pieces: 4,
+                radius: 0.078,
+                length: Vec2::new(0.028, 0.099),
+                alignment: 0.97,
+                ..Default::default()
+            },
             Debris::Buttress => Self {
                 kind,
                 pieces: 1,
@@ -566,12 +610,16 @@ impl Litter {
             "pine_cones" => Debris::Cones,
             "surface_roots" => Debris::Roots,
             "root_fan" => Debris::Buttress,
+            "moss" => Debris::Moss,
+            "shelf_fungus" => Debris::Brackets,
             _ => return None,
         };
         Some(Self::preset(kind))
     }
     pub fn limit(&self) -> u32 {
         match self.kind {
+            Debris::Brackets => 12,
+            Debris::Moss => 64,
             Debris::Cones => 9,
             Debris::Roots => 12,
             Debris::Buttress => 4,
@@ -894,6 +942,55 @@ record!(Entity {
     script: String = String::new(),
 });
 impl Entity {
+    pub fn surface_layer(id: Id, support: &Entity, kind: Debris) -> Self {
+        let caps = kind == Debris::Brackets;
+        let (name, source, density) = match kind {
+            Debris::Brackets => ("Shelf fungus", "shelf_fungus", 2.4),
+            Debris::Leaves => ("Leaf drift", "fallen_leaves", 13.),
+            _ => ("Moss cushions", "moss", 72.),
+        };
+        let leaves = kind == Debris::Leaves;
+        let mut layer = Self::new(id, name, Vec3::ZERO).with_mesh(source);
+        layer.parent = support.id;
+        layer.scatter = Some(Scatter {
+            stain: (kind == Debris::Moss).then(Stain::default),
+            on_mesh: Some(SurfaceScatter {
+                min_slope: if caps { 64. } else { 0. },
+                height: Vec2::new(0., if caps { 4. } else { 2.7 }),
+                patch: if caps { 0.68 } else { 0.36 },
+                ..Default::default()
+            }),
+            bearing: if caps {
+                Bearing { direction: Heading::Downhill, spread: 4., ..Default::default() }
+            } else {
+                Bearing::default()
+            },
+            slope: if caps {
+                117.
+            } else if leaves {
+                35.
+            } else {
+                91.
+            },
+            align: 1.,
+            seed: crate::terrain::hash(id),
+            density,
+            tint_variance: 0.3,
+            clumping: 0.68,
+            spacing: if caps { 0.105 } else { 0.034 },
+            scale: Vec2::new(0.59, 1.52),
+            offset: if leaves { 0.002 } else { -0.003 },
+            distance: if caps { 21. } else { 13. },
+            variants: Litter::from_key(source).unwrap().variants,
+            ..Default::default()
+        });
+        layer
+    }
+    pub fn can_host_scatter(&self) -> bool {
+        self.mesh.is_some()
+            && self.animation.is_none()
+            && self.scatter.as_ref().is_none_or(|s| s.on_mesh.is_none())
+    }
     pub fn new(id: Id, name: impl Into<String>, position: Vec3) -> Self {
         Self { id, name: name.into(), transform: Transform::at(position), ..Self::default() }
     }
@@ -1089,6 +1186,12 @@ impl Scene {
     }
     pub fn reparent(&mut self, id: Id, parent: Id) -> Result<()> {
         ensure!(id != 0 && !self.descendants(id).contains(&parent), "Parent would form a cycle");
+        if self.get(id).and_then(|e| e.scatter.as_ref()).is_some_and(|s| s.on_mesh.is_some()) {
+            ensure!(
+                self.get(parent).is_some_and(Entity::can_host_scatter),
+                "Drag this layer to a static mesh or switch it to terrain placement first"
+            );
+        }
         let p = self.poses();
         let m = p.get(&parent).context("Missing parent")?.model.inverse()
             * p.get(&id).context("Missing child")?.model;
@@ -1200,8 +1303,45 @@ impl Scene {
                 );
             }
             if let Some(s) = &e.scatter {
+                if let Some(mark) = &s.stain {
+                    ensure!(
+                        (0.001..=4.).contains(&mark.radius)
+                            && mark.tint.is_finite()
+                            && mark.tint.min_element() >= 0.
+                            && mark.tint.max_element() <= 1.
+                            && [mark.strength, mark.relief, mark.feather, mark.roughness]
+                                .iter()
+                                .all(|v| (0.0..=1.).contains(v)),
+                        "Invalid contact stain on {}",
+                        e.name
+                    );
+                }
+                if let Some(surface) = &s.on_mesh {
+                    let support = self.get(e.parent).context("A surface scatter needs a parent mesh")?;
+                    ensure!(
+                        support.can_host_scatter(),
+                        "Use a static mesh or a terrain population as the surface for {}",
+                        e.name
+                    );
+                    ensure!(
+                        s.contact == Contact::Rigid
+                            && (0.0..=180.).contains(&s.slope)
+                            && (0.0..=s.slope).contains(&surface.min_slope)
+                            && (0.001..=10000.).contains(&surface.patch)
+                            && surface.height.is_finite()
+                            && surface.height.x <= surface.height.y
+                            && surface.aspect.is_finite()
+                            && (0.0..=1.).contains(&surface.bias),
+                        "Invalid mesh coverage on {}",
+                        e.name
+                    );
+                }
                 ensure!(
-                    s.density >= 0. && (s.density == 0. || s.radius * s.radius * s.density <= 350_000.),
+                    s.density.is_finite()
+                        && s.density >= 0.
+                        && (s.on_mesh.is_some()
+                            || s.density == 0.
+                            || s.radius * s.radius * s.density <= 350_000.),
                     "Population on {} exceeds 1.4 million cells. Reduce its radius or density",
                     e.name
                 );

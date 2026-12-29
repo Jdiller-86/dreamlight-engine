@@ -178,9 +178,9 @@ fn builtin(root: &Path, key: &str) -> Result<Model> {
             let maps = read(species.bark_key(i as u32), species.bark.is_empty())?;
             let base = if maps.base.is_empty() { Vec4::new(0.19, 0.087, 0.04, 1.) } else { Vec4::ONE };
             let bark = Material { base, maps, rough: 1., bark: Some(species.moss), ..Default::default() };
-            add(wood, bark.clone(), i);
+            add(wood, Material { slot: "Bark".into(), ..bark.clone() }, i);
             if !arms.indices.is_empty() {
-                add(arms, Material { bark: None, ..bark }, i);
+                add(arms, Material { slot: "Branches".into(), bark: None, ..bark }, i);
             }
             if !needles.indices.is_empty() {
                 let bare = sprays.base.is_empty();
@@ -188,6 +188,7 @@ fn builtin(root: &Path, key: &str) -> Result<Model> {
                 add(
                     needles,
                     Material {
+                        slot: "Needles".into(),
                         maps: sprays.clone(),
                         base: tint.extend(1.),
                         rough: 1.,
@@ -209,7 +210,11 @@ fn builtin(root: &Path, key: &str) -> Result<Model> {
                 Material {
                     rough: 0.81,
                     debris: Some(recipe.kind),
-                    transmission: if recipe.kind == Debris::Leaves { 0.18 } else { 0. },
+                    transmission: match recipe.kind {
+                        Debris::Leaves => 0.18,
+                        Debris::Moss => 0.21,
+                        _ => 0.,
+                    },
                     ..Default::default()
                 },
                 i as usize,

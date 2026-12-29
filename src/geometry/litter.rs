@@ -407,6 +407,113 @@ fn buttress(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, le
     grow_root(g, m, r, root);
 }
 
+// Short rosettes rise out of a dark matted base. Spiral phyllotaxis keeps
+// tips separated in silhouette even with a lower level of detail.
+fn moss(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, len: f32) {
+    let ochre = r.unit().powi(3);
+    let base = Vec3::new(0.011, 0.013, 0.002).lerp(Vec3::new(0.032, 0.024, 0.007), ochre);
+    let leaf = Vec3::new(0.031, 0.085, 0.008).lerp(Vec3::new(0.116, 0.101, 0.018), ochre) * r.range(0.47, 1.12);
+    let tip = leaf * Vec3::new(1.78, 1.5, 1.02);
+    let lean = direction(heading) * r.range(0.13, 0.46) * m.curl;
+    let height = len * r.range(0.61, 1.1);
+    let core = height * 0.72;
+    for j in 0..15 {
+        let t = (j as f32 + 0.5) / 15.;
+        let dir = direction(heading + j as f32 * 2.399_963 + r.range(-0.09, 0.09));
+        let side = dir.cross(Vec3::Y);
+        let root = p - Vec3::Y * (0.008 + 0.003 * m.curl);
+        let rise = (t + 0.02).powf(0.75);
+        let reach = len * r.range(0.51, 0.94) * (1. - rise * 0.81);
+        let y = height * (0.31 + 0.73 * t);
+        let start = g.vertices.len() as u32;
+        let width = len * r.range(0.047, 0.109) * m.width;
+        let twist = side * r.range(-0.22, 0.22);
+        let color = r.range(0.67, 1.25);
+        let upper = y + core * 0.18;
+        // Two curved sections sharing a narrow base. Keep wind and light on
+        // the upper blade, shadow the lower leaves inside the cushion.
+        let mid = p + dir * reach * 0.21 + lean * y * 0.56 + Vec3::Y * y * 0.68;
+        let rim =
+            p + dir * reach * 0.58 + (lean + twist * 0.4) * y * 0.83 + Vec3::Y * upper * (0.94 - 0.09 * t);
+        let end = p + dir * reach + (lean + twist) * y + Vec3::Y * (upper * (1.13 - (1. - t) * m.curl * 0.56));
+        let n = (Vec3::Y * 0.83 - dir * 0.41).normalize();
+        let mut point = |pos: Vec3, axis: Vec3, tint: Vec3, x: f32, y: f32| {
+            g.vertices
+                .push(Vertex::new(pos, axis.normalize(), Vec2::new(x, y)).color((tint * color).extend(1.)));
+        };
+        point(root, -dir, base, 0.5, 0.);
+        for sign in [-1., 1.] {
+            let z = side * sign;
+            let u = sign * 0.5 + 0.5;
+            point(mid + z * width, n + z * 0.42, leaf * 0.62, u, 0.42);
+            point(rim + z * width * 0.73, n + z * 0.33 + dir * (0.61 - t), leaf, u, 0.75);
+        }
+        point(end, n + dir * (1. - t), tip, 0.5, 1.);
+        let full = [0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5];
+        g.indices.extend(full.map(|v| start + v));
+        if j % 2 == 0 {
+            g.lods[0].extend([start, start + 3, start + 1, start + 1, start + 3, start + 5]);
+        }
+        if j % 4 == 0 && (g.lods[1].len() < 12 || len > m.length.x + 0.09 * (m.length.y - m.length.x)) {
+            g.lods[1].extend([start, start + 4, start + 2]);
+        }
+    }
+}
+
+// +X follows gravity in the tangent plane. Each bracket wraps around the
+// surface with a softly scalloped pale rim, a banded cap and a pore layer.
+fn bracket(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, len: f32) {
+    let down = direction(heading);
+    let side = down.cross(Vec3::Y);
+    let phase = r.range(0., TAU);
+    let width = len * m.width * r.range(0.76, 1.3);
+    let rust = color(r, Vec3::new(0.104, 0.038, 0.009), Vec3::new(0.255, 0.123, 0.045));
+    let cream = Vec3::new(0.60, 0.444, 0.236) * r.range(0.72, 1.);
+    let rows = [
+        (0.012, -0.048, rust * 0.24),
+        (0.46, -0.123, rust * 0.69),
+        (0.68, -0.1, rust * 1.33),
+        (0.887, -0.051, rust * 0.76),
+        (0.969, -0.026, cream),
+        (1., 0., cream * 0.86),
+        (0.951, 0.048, cream * 0.82),
+        (0.47, 0.117, cream * 0.54),
+        (0.01, 0.18, rust * 0.2),
+    ];
+    let start = g.vertices.len() as u32;
+    let steps = 15;
+    for i in 0..=steps {
+        let u = i as f32 / steps as f32;
+        let a = (u - 0.5) * 3.32;
+        let (s, c) = a.sin_cos();
+        let scallop =
+            1. + 0.047 * (a * 9. + phase).cos() + 0.057 * (a * 4. - phase).sin() + r.range(-0.029, 0.029);
+        let wave = (0.065 * (a * 3. + phase).sin() + 0.025 * (a * 11. + phase).sin()) * m.curl;
+        for (j, &(radius, y, col)) in rows.iter().enumerate() {
+            let reach = radius * scallop;
+            let pos = p
+                + side * (s * width * reach)
+                + Vec3::Y * (len * (c * reach - 0.115))
+                + down * (len * (y + wave * reach + 0.065 * s * s));
+            let out = Vec3::Y * c + side * s;
+            let n = match j {
+                0..=2 => -down - out * 0.05,
+                3 => -down + out * 0.3,
+                4 => -down + out,
+                5 => out,
+                6 => down + out * 0.7,
+                _ => down + out * 0.21,
+            };
+            g.vertices.push(Vertex::new(pos, n.normalize(), Vec2::new(u, reach)).color(col.extend(1.)));
+            if i > 0 && j > 0 {
+                let b = start + i * rows.len() as u32 + j as u32;
+                let a = b - rows.len() as u32;
+                g.indices.extend([a - 1, b - 1, b, a - 1, b, a]);
+            }
+        }
+    }
+}
+
 pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
     let mut g = Geometry::default();
     let mut r = Rng(m.seed.wrapping_add(variant.wrapping_mul(1374521)));
@@ -417,9 +524,21 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
         Debris::Leaves => leaf,
         Debris::Cones => cone,
         Debris::Buttress => buttress,
+        Debris::Moss => moss,
+        Debris::Brackets => bracket,
     };
     // The longest elements form a persistent skeleton at all distances.
-    let main = if m.kind == Debris::Buttress { if r.unit() < 0.5 { 0. } else { PI } } else { r.range(0., TAU) };
+    let main = match m.kind {
+        Debris::Buttress => {
+            if r.unit() < 0.5 {
+                0.
+            } else {
+                PI
+            }
+        }
+        Debris::Brackets => 0.,
+        _ => r.range(0., TAU),
+    };
     let count = ((m.pieces as f32 * r.range(0.64, 1.)).round() as u32).max(1);
     for i in 0..count {
         let u = (i as f32 + r.unit()) / count as f32;
@@ -430,7 +549,7 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
         let len = m.length.x + (m.length.y - m.length.x) * (1. - u).powf(1.75);
         let start = g.indices.len();
         create(&mut g, m, &mut r, point, angle, len);
-        if m.kind == Debris::Buttress {
+        if matches!(m.kind, Debris::Buttress | Debris::Moss) {
             continue;
         }
         if i * 2 < count {

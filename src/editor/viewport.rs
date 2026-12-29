@@ -750,10 +750,11 @@ impl Editor {
         }
         if self.show_nav {
             let nav = self.nav.get_or_insert_with(|| {
-                crate::navigation::Navigation::bake(
+                crate::navigation::Navigation::bake_with(
                     &self.scene,
                     r.resources.field.as_deref(),
                     self.scene.player.radius,
+                    |id| r.resources.placements(id),
                 )
             });
             let c = self.camera.position;

@@ -117,7 +117,22 @@ impl Game {
         } else {
             None
         };
-        let physics = Physics::build(scene, field.as_deref(), resources)?;
+        let mut steering = Steering::default();
+        // Keep the exact same surface supports for collisions and future route rebuilds.
+        // Headless game sessions have no renderer to provide the cooked placements.
+        for layer in scene
+            .entities
+            .iter()
+            .filter(|e| e.body.is_some() && e.scatter.as_ref().is_some_and(|s| s.on_mesh.is_some()))
+        {
+            let points = if let Some(set) = resources.and_then(|r| r.placements(layer.id)) {
+                set.to_vec()
+            } else {
+                crate::terrain::surface::cook(scene, root, field.as_deref(), layer)?
+            };
+            steering.surfaces.insert(layer.id, points);
+        }
+        let physics = Physics::build_with(scene, field.as_deref(), resources, &steering.surfaces)?;
         let scripts = Scripts::load(root, scene)?;
         let health = scene.entities.iter().filter_map(|e| Some((e.id, e.breakable.as_ref()?.health))).collect();
         let mut s = Self {
@@ -127,7 +142,7 @@ impl Game {
             field,
             scripts,
             health,
-            steering: Default::default(),
+            steering,
             time: 0.,
             ticks: 0,
             score: 0,

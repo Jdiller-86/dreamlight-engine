@@ -90,6 +90,14 @@ fn collider(b: &Body, scale: Vec3, model: Option<(&Model, i32)>) -> Result<r::Co
 }
 impl Physics {
     pub fn build(scene: &Scene, field: Option<&Field>, resources: Option<&Resources>) -> Result<Self> {
+        Self::build_with(scene, field, resources, &HashMap::new())
+    }
+    pub(crate) fn build_with(
+        scene: &Scene,
+        field: Option<&Field>,
+        resources: Option<&Resources>,
+        surfaces: &HashMap<Id, Vec<terrain::Placement>>,
+    ) -> Result<Self> {
         let mut sim = Self::default();
         sim.world.integration_parameters.dt = STEP;
         sim.world.gravity = r::Vector::new(0., -9.81, 0.);
@@ -108,9 +116,16 @@ impl Physics {
                     e.name
                 );
                 let generated;
-                let points = if let Some(set) = resources.and_then(|r| r.placements(e.id)) {
+                let points = if let Some(set) = surfaces.get(&e.id) {
+                    set.as_slice()
+                } else if let Some(set) = resources.and_then(|r| r.placements(e.id)) {
                     set
                 } else {
+                    ensure!(
+                        s.on_mesh.is_none(),
+                        "Prepare the host mesh for {} before building physics",
+                        e.name
+                    );
                     generated = terrain::scatter(s, pose.model, field);
                     generated.as_slice()
                 };

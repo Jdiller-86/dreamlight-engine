@@ -10,6 +10,7 @@ use crate::{
 };
 mod frustum;
 mod landscape;
+mod stains;
 use anyhow::{Result, ensure};
 use bytemuck::{Pod, Zeroable};
 use frustum::{Frustum, Passes};
@@ -60,6 +61,7 @@ pub struct RenderStats {
     pub soil_pages: u32,
     pub soil_uploads: u32,
     pub soil_bytes: u64,
+    pub stain_bytes: u64,
     pub resident: u32,
     pub culled_cells: u32,
     pub frame_bytes: u64,
@@ -100,7 +102,22 @@ struct Loaded {
     model: Model,
     parts: Vec<(usize, usize)>,
 }
+struct SurfaceSource {
+    parent: Id,
+    source: String,
+    part: i32,
+    matrix: Mat4,
+    stand: Option<Scatter>,
+    stats: SurfaceStats,
+}
+#[derive(Clone, Copy)]
+pub struct SurfaceStats {
+    pub area: f64,
+    pub tested: u32,
+    pub capped: bool,
+}
 struct Placed {
+    surface: Option<SurfaceSource>,
     settings: Scatter,
     transform: Mat4,
     points: Vec<Placement>,
@@ -204,6 +221,7 @@ pub struct Resources {
     overrides: HashMap<String, usize>,
     surfaces: HashMap<String, Surface>,
     placements: HashMap<Id, Placed>,
+    stains: stains::Atlas,
     residents: Residents,
     memory: u64,
     sampler: w::Sampler,
@@ -239,6 +257,7 @@ impl Resources {
             surfaces: HashMap::new(),
             placements: HashMap::new(),
             residents: Default::default(),
+            stains: Default::default(),
             memory: 0,
             sampler,
             layout: layout.clone(),
@@ -250,6 +269,9 @@ impl Resources {
     }
     pub fn placements(&self, id: Id) -> Option<&[Placement]> {
         self.placements.get(&id).map(|p| p.points.as_slice())
+    }
+    pub fn surface_stats(&self, id: Id) -> Option<SurfaceStats> {
+        Some(self.placements.get(&id)?.surface.as_ref()?.stats)
     }
     pub fn bounds(&self, mesh: &Mesh) -> Option<Bounds> {
         let loaded = self.models.get(&mesh.source)?;
@@ -509,6 +531,7 @@ impl Resources {
             self.shadows_dirty = true;
         }
         self.sync_objects(gpu, scene, poses)?;
+        self.stains.sync(gpu, scene, poses, &self.placements, self.residents.dirty)?;
         self.update_residents(scene);
         Ok(())
     }
@@ -534,14 +557,17 @@ impl Resources {
                 let id = self.material(gpu, vec![maps], &HashMap::new())?;
                 self.overrides.insert(key, id);
             }
-            if let Some(s) = &e.scatter {
+            if let Some(s) = &e.scatter
+                && s.on_mesh.is_none()
+            {
                 let Some(pose) = poses.get(&e.id) else { continue };
                 let transform = pose.model;
                 if self.placements.get(&e.id).is_none_or(|p| p.settings != *s || p.transform != transform) {
                     self.shadows_dirty = true;
                     self.residents.dirty = true;
                     let points = terrain::scatter(s, transform, self.field.as_deref());
-                    self.placements.insert(e.id, Placed { settings: s.clone(), transform, points });
+                    self.placements
+                        .insert(e.id, Placed { surface: None, settings: s.clone(), transform, points });
                 }
             }
         }
@@ -560,6 +586,56 @@ impl Resources {
             self.shadows_dirty = true;
             self.models.insert(key, Loaded { model, parts });
         }
+        // Resolve mesh layers after all assets and ground populations. Entity order
+        // in a file is unrelated to the scene hierarchy.
+        for e in &scene.entities {
+            let Some(rule) = e.scatter.as_ref().filter(|s| s.on_mesh.is_some()) else { continue };
+            let Some(pose) = poses.get(&e.id) else { continue };
+            let transform = pose.model;
+            let Some(parent) = scene.get(e.parent).filter(|p| p.can_host_scatter()) else {
+                if self.placements.remove(&e.id).is_some() {
+                    self.residents.dirty = true;
+                    self.shadows_dirty = true;
+                }
+                continue;
+            };
+            let mesh = parent.mesh.as_ref().unwrap();
+            let matrix = poses[&e.parent].model;
+            if self.placements.get(&e.id).is_some_and(|p| {
+                p.settings == *rule
+                    && p.transform == transform
+                    && p.surface.as_ref().is_some_and(|source| {
+                        source.parent == e.parent
+                            && source.source == mesh.source
+                            && source.part == mesh.part
+                            && source.matrix == matrix
+                            && source.stand == parent.scatter
+                    })
+            }) {
+                continue;
+            }
+            let host = terrain::surface::Host {
+                model: &self.models[&mesh.source].model,
+                pose: matrix,
+                mesh,
+                stand: parent.scatter.as_ref().map(|s| (s, self.placements(e.parent).unwrap_or_default())),
+            };
+            let result = terrain::surface::scatter(rule, transform, self.field.as_deref(), host);
+            let surface = SurfaceSource {
+                parent: e.parent,
+                source: mesh.source.clone(),
+                part: mesh.part,
+                matrix,
+                stand: parent.scatter.clone(),
+                stats: SurfaceStats { area: result.area, tested: result.tested, capped: result.capped },
+            };
+            self.placements.insert(
+                e.id,
+                Placed { surface: Some(surface), settings: rule.clone(), transform, points: result.points },
+            );
+            self.residents.dirty = true;
+            self.shadows_dirty = true;
+        }
         Ok(())
     }
 
@@ -572,6 +648,12 @@ impl Resources {
         history: Option<&super::temporal::History>,
     ) {
         list.stats.textures = self.memory;
+        if !self.hide_scatter
+            && let Some(stains) = &self.stains.buffer
+        {
+            list.stats.stain_bytes = stains.size();
+            list.stains = Some(stains.clone());
+        }
         if scene.entities.iter().any(|e| e.scatter.is_some()) {
             list.resident = self.residents.data.clone();
             list.resident_slots = self.residents.slots.clone();
@@ -917,6 +999,7 @@ pub struct DrawList {
     pub volume: Option<Arc<super::volume::Volume>>,
     pub impressions: Option<(w::TextureView, glam::IVec2, [[u32; 4]; 16])>,
     pub ground: Option<w::Buffer>,
+    pub stains: Option<w::Buffer>,
     pub ground_index: u32,
     pub joints: Vec<[[f32; 4]; 4]>,
     pub stats: RenderStats,
@@ -945,6 +1028,7 @@ impl DrawList {
             volume: None,
             impressions: None,
             ground: None,
+            stains: None,
             ground_index: 0,
             dynamic: Vec::new(),
             dynamic_slots: vec![],

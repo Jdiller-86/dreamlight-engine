@@ -26,6 +26,18 @@ For a cut bank with fine gravel, open **Material layers** and try these steps.
 
 Under **Tracks**, choose a sole or animal print. Click once, or drag with alternating feet enabled. Hold **Ctrl** to erase. In the viewport's **Lit** menu, **Pressure** shows the contact response and **GroundBlend** shows how nearby props meet the surface. Return to **Lit** to judge the result. After structural changes use **Lighting** to bake a new probe volume, then save the scene.
 
+## Grow detail on a mesh
+
+Select a boulder, tree, fallen log or a whole terrain scatter. In the Inspector, open **Add surface layer** and pick **Moss cushions**, **Shelf fungus** or **Leaf drift**. Studio creates an editable child. You can change its mesh to a different model or generate a new family in **Ground cover**.
+
+1. Under **Surface scatter**, choose the receiving material. Try **Bark** on a redwood. A tilt of 0° selects upward faces, 90° selects walls and 180° selects undersides. **Above land** measures height relative to the terrain directly underneath.
+2. Use **Plants / m²** for a density that holds across differently sized rocks. The displayed area covers all eligible triangles before the filters. The accepted count includes the effects of spacing, slope and masks. Fixed count instead makes up to ten attempts per requested instance.
+3. Adjust **Patch** and **Clumping** together. For moss on the shaded side of a log, increase **Facing bias** and turn the direction toward the shade. Use **Downhill** heading on shelf fungus to keep the caps level. **Normal lift** moves the pivot away from the support. A small negative value buries the base.
+4. Check **Limit to sphere around pivot** to dress only part of a mesh. Move the child with **W** to reposition this volume. Drag the layer onto another static object in the hierarchy to change supports.
+5. Enable **Tint surface at contact** for moss, a damp patch under a clump of grass or dirt under loose gravel. Its radius scales with each instance. Use **Shift-click** on a detail to remove it or make it unique. Removing the generated instance removes its mark.
+
+Save the supporting object as a prefab to include all its layers. Supports can be rigid meshes or terrain populations. Placement uses opaque triangles from the source mesh in its resting pose. It ignores leaf cards, skinned parts, shader motion, displacement and transparency. Use static collision shapes for generated obstacles. Shading and motion on animated surfaces are outside this tool's scope.
+
 ## Light the ground under foliage
 
 Choose **High** or **Ultra** and go to **Environment → Rendering → Screen-space bounce**. Use **Preview bounce** to isolate light returned from visible sunlit or emissive surfaces. In Canopy, look under a fern near the edge of a sun patch. The leaves return green light and soil returns brown. Press **Preview bounce** again to see the combined result.

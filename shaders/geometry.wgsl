@@ -482,7 +482,7 @@ fn bark(v:Raster,uv:vec2f,moss_amount:f32)->Surface {
     var tn=textureSampleGrad(normal_map,tex_sampler,st,0,dx,dy).xyz*2.-1.;
     // Finer, independently scaled bark fibers keep local relief where the
     // fluted base stretches the scan. Filter them out before they alias.
-    let scale=vec2f(4.,2.);
+    let scale=vec2f(5.,3.7);
     let fine=fade*(1.-smoothstep(0.004,0.019,max(length(dx),length(dy))));
     if fine>0. {
         let fb=st*scale+vec2f(0.374,0.794);
@@ -490,8 +490,14 @@ fn bark(v:Raster,uv:vec2f,moss_amount:f32)->Surface {
         let fur=soil_gradient(st*vec2f(117.,9.)+bark_ridge*1.42);
         let dotting=soil_gradient(st*vec2f(184.,226.)+grain*0.35);
         let tuft=mix(vec2f(-fur.y,fur.z*0.22)*0.202,-dotting.yz*0.293,moss);
-        tn=safe_unit(tn+vec3f(fibers.xy*0.69+tuft,0.)*fine);
-        color*=1.+(fur.x*0.19+dotting.x*0.31)*fine;
+        // High-pass detail restores the scan's fibers without applying average
+        // bark color or baked shadows twice. Keep the footprint anisotropic.
+        let fibers_rgb=textureSampleGrad(base_map,tex_sampler,fb,0,dx*scale,dy*scale).rgb;
+        let fiber_mean=textureSampleGrad(base_map,tex_sampler,fb,0,dx*scale*9.,dy*scale*9.).rgb;
+        let detail=clamp((luma(fibers_rgb)+0.009)/(luma(fiber_mean)+0.009),0.31,2.4);
+        let veneer=(1.-smoothstep(0.00055,0.0028,max(length(dx),length(dy))))*(1.-moss*0.65);
+        tn=safe_unit(tn+vec3f(fibers.xy*(0.63+0.31*veneer)+tuft,0.)*fine);
+        color*=mix(1.,detail,0.61*veneer)*(1.+(fur.x*0.25+dotting.x*0.37)*fine);
     }
     return Surface(vec4f(color,base.a),tn,vec3f(props.r,mix(props.g,0.95,moss),props.b),vec3f(0.));
 }
@@ -696,6 +702,20 @@ fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
         reflectance*=0.84+grain*0.75+pores*0.34+0.33*rib-0.48*fleck;
         normal=vec2f(grain*0.5,0.28*rib+chips*0.66);
         cavity=mix(0.56,1.,smoothstep(-0.001,0.011,v.local.y));
+    }else if layer==8u {
+        let stem=1.-smoothstep(0.012,0.115,abs(v.uv.x-0.5));
+        let buds=(volume_noise(v.world*773.)-0.5)*(1.-smoothstep(0.0006,0.003,size));
+        let fleck=volume_noise(v.world*199.)-0.5;
+        cavity=mix(0.28,1.,smoothstep(-0.002,0.012,v.local.y));
+        reflectance*=max(0.12,0.82+buds*0.95+fleck*0.64+pores*0.35+stem*far*0.45);
+        normal=vec2f(buds+fleck*0.41,chips-buds*0.47);
+        m.arm.g=0.91;
+    }else if layer==9u {
+        let growth=v.uv.y+pores*0.023+chips*0.013;
+        let bands=sin(growth*63.)*0.19+sin(growth*138.)*0.093;
+        cavity=mix(0.41,1.,smoothstep(-0.008,0.023,v.local.y));
+        reflectance*=1.+far*bands+chips*0.41+grain*0.29;
+        normal=vec2f(chips*0.44,bands*far+grain*0.45);
     }else if layer==6u || layer==7u {
         // Live roots have long undulating cracks across a rough protective
         // outer layer. Traffic exposes a smoother, lighter wood on the crown.
@@ -735,6 +755,45 @@ fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
     m.normal=safe_unit(m.normal+vec3f(normal*0.65,0.));
     m.arm.r*=cavity;
     return m;
+}
+// Each level stores the marks that fit in half a grid cell. The conservative
+// table also contains hash collisions. Confirm the owner, instance and sphere
+// before using a record. Overlaps use the strongest mark, never repeated darkening.
+@group(0) @binding(8) var<storage,read> stains:array<u32>;
+struct Stain {
+    tint:vec3f,
+    strength:f32,
+    roughness:f32,
+    relief:f32,
+}
+fn contact_stain(p:vec3f,owner:u32,instance:u32)->Stain {
+    var hit=Stain(vec3f(0.),0.,0.,0.);
+    let mask=stains[0];
+    if mask==0u {return hit;}
+    var bits=stains[1u+(owner&511u)];
+    while bits!=0u {
+        let level=countTrailingZeros(bits);
+        bits&=bits-1u;
+        let cell=bitcast<vec3u>(vec3i(floor(p*(16./f32(1u<<level)))));
+        let h=cell.x*0x8da6b343u ^ cell.y*0xd8163841u ^ cell.z*0xcb1ab31fu ^
+            owner*0x9e3779b9u ^ level*0x85ebca6bu;
+        let bucket=513u+((h^(h>>16u))&mask);
+        let start=stains[bucket];
+        let end=min(start+96u,stains[bucket+1u]);
+        for(var i=start;i<end;i++){
+            let offset=stains[i];
+            if stains[offset+4u]!=owner || stains[offset+5u]!=instance {continue;}
+            let center=bitcast<vec3f>(vec3u(stains[offset],stains[offset+1u],stains[offset+2u]));
+            let v=p-center;
+            let d=dot(v,v)*bitcast<f32>(stains[offset+3u]);
+            if d>=1. {continue;}
+            let color=unpack4x8unorm(stains[offset+6u]);
+            let detail=unpack4x8unorm(stains[offset+7u]);
+            let k=(1.-smoothstep(1.-max(0.01,detail.z),1.,d))*color.a;
+            if k>hit.strength {hit=Stain(color.rgb*color.rgb,k,detail.x,detail.y);}
+        }
+    }
+    return hit;
 }
 struct GBuffer {
     @location(0) color:vec4f,
@@ -865,6 +924,22 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         s.arm.r=mix(s.arm.r,ground.arm.r,coat);
         rough=mix(rough,ground.arm.g,coat);
         metal*=1.-coat;
+    }
+    let stain=contact_stain(select(v.world,vec3f(v.world.x,0.,v.world.z),is_land),o.flags.x,select(o.flags.y,0u,is_land));
+    if stain.strength>0. {
+        let close=1.-smoothstep(0.001,0.008,footprint);
+        let mottling=volume_noise(v.world*49.)-0.5;
+        let buds=(volume_noise(v.world*198.)-0.5)*close;
+        let speckle=(volume_noise(v.world*629.)-0.5)*close;
+        let k=stain.strength;
+        let amount=clamp(k+(1.-k)*k*2.26*(mottling+buds+speckle*0.63),0.,1.);
+        let tint=stain.tint*clamp(0.65+luma(albedo)*2.5,0.45,1.4)*
+            max(0.1,1.+0.69*mottling+0.82*buds+0.92*speckle);
+        albedo=mix(albedo,tint,amount);
+        rough=mix(rough,stain.roughness,amount);
+        metal*=1.-amount;
+        s.arm.r*=1.-amount*(0.16-0.23*buds);
+        n=safe_unit(n+(t*(buds+mottling*0.27)+b*(speckle-buds*0.42))*stain.relief*amount);
     }
     let wet=clamp(frame.weather.y+point.uv.y*coat+frame.water.x*(1.-smoothstep(-0.05,0.22,v.world.y-frame.water.y)),0.,1.);
     albedo*=1.-0.37*wet;

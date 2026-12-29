@@ -22,6 +22,14 @@ The four material slots combine color, tangent normals, roughness, occlusion, me
 
 The [geometry shader](../shaders/geometry.wgsl) evaluates displacement and surface shading. Settled, draped and embedded geometry can follow the ground. A separate blend width carries the underlying material onto props at contact. It changes albedo, normal, roughness and occlusion while preserving picking. The **GroundBlend** diagnostic isolates this contribution. The controller collides with the physical terrain and colliders. Fine material relief and track details are visual.
 
+## Detail on a supporting object
+
+[Surface placement](../src/terrain/surface.rs) samples triangles in proportion to their transformed area. A nonuniformly scaled mesh has a world-space distribution and inverse-transpose normals. For a population of rocks, the sampler shares one local distribution per variant and accounts for the squared uniform scale of each rock. A second pass applies local slope, elevation, direction, clustering, biome masks and three-dimensional spacing. Each generated host has its own random stream. With density placement, removing one host preserves the proposals on its neighbors. Hard spacing still applies across touching hosts.
+
+The engine tests at most 1.4 million candidates per layer. The inspector reports when it reaches this limit. Physics and navigation reuse the accepted transforms. Headless simulation can build collidable layers from the same source meshes without a graphics device.
+
+[Contact stains](../src/render/world/stains.rs) transfer color, roughness, occlusion and fine relief onto the receiving surface. A sparse grid stores references to the marks overlapping each cell. Eight scales handle radii from 1 mm to 4 m. The fragment shader verifies both the object and the generated instance, then resolves the strongest overlap. The lookup examines up to 96 references per bucket to bound the cost of dense overlaps. Marks persist when a small mesh is culled by distance and disappear when the layer is hidden or the corresponding instance is removed. **F2** shows the table's GPU memory use.
+
 ## One footfall
 
 1. A [grounded step or landing](../src/runtime/tracks.rs) produces a contact with position, direction, pressure and an imprint profile. Material weights tune the depth and clip choice. The recorder can retain the event on a [timeline](../src/runtime/take.rs).

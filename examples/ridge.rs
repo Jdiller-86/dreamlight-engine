@@ -1714,6 +1714,7 @@ fn main() -> Result<()> {
             e.transform.position.y += finished.height(p) - field.height(p);
         }
     }
+    dress_supports(&mut scene);
     let walk_take = footpath(&scene, path.parent().unwrap(), &finished)?;
     scene.sequences.push(walk_take);
     scene.illumination.sky_occlusion = 0.5;
@@ -1791,4 +1792,104 @@ fn footpath(scene: &Scene, root: &std::path::Path, land: &Field) -> Result<Seque
     let take = game.finish_walk_take("Boot tracks").unwrap();
     anyhow::ensure!(take.contacts.len() >= 5, "The trail is blocked");
     Ok(take)
+}
+
+fn dress_supports(scene: &mut Scene) {
+    // Each patch and its contact material respond to the same authoring masks.
+    for (ids, radius, tint, strength, roughness, relief) in [
+        (&[618, 614][..], 0.020, [0.035, 0.045, 0.006], 0.69, 0.91, 0.78),
+        (&[643, 644], 0.086, [0.041, 0.017, 0.008], 0.64, 0.53, 0.6),
+        (&[610, 630, 631], 0.053, [0.095, 0.055, 0.026], 0.37, 0.73, 0.65),
+        (&[632, 633, 637], 0.103, [0.036, 0.014, 0.006], 0.22, 0.85, 0.52),
+        (&[636, 639, 638], 0.056, [0.025, 0.011, 0.005], 0.41, 0.68, 0.51),
+        (&[17, 16, 15], 0.325, [0.016, 0.013, 0.003], 0.69, 0.81, 0.55),
+    ] {
+        for id in ids {
+            let rule = scene.get_mut(*id).unwrap().scatter.as_mut().unwrap();
+            if *id == 618 {
+                rule.contact = Contact::Settle;
+            }
+            rule.stain = Some(Stain { radius, tint: tint.into(), strength, roughness, relief, feather: 0.91 });
+        }
+    }
+    // One layer per group of generated rocks, windfalls and stumps.
+    // Near individual trees also get lighter fronds between the rosettes.
+    for (i, (parent, density, height, max_tilt)) in [
+        (100, 340., 2.7, 91.),
+        (15, 75., 1.4, 80.),
+        (16, 92., 1.1, 92.),
+        (17, 83., 1.9, 64.),
+        (130, 107., 3.6, 94.),
+        (134, 91., 2.7, 89.),
+        (132, 55., 2.9, 86.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = 800 + i as Id * 3;
+        let host = scene.get(parent).unwrap().clone();
+        let tree = parent >= 100;
+        let mut layer = Entity::surface_layer(id, &host, Debris::Moss);
+        layer.name = if tree { "Trunk moss" } else { "Moss cushions" }.into();
+        let s = layer.scatter.as_mut().unwrap();
+        s.seed = parent * 2245;
+        s.density = density;
+        s.slope = max_tilt;
+        s.spacing = if parent == 100 { 0.018 } else { 0.031 };
+        s.scale = if tree { Vec2::new(0.46, 1.14) } else { Vec2::new(0.7, 1.56) };
+        s.offset = -0.002;
+        s.clumping = if tree { 0.84 } else { 0.76 };
+        s.stain = Some(Stain {
+            radius: 0.066,
+            tint: Vec3::new(0.032, 0.041, 0.005),
+            relief: 0.95,
+            feather: 0.96,
+            strength: 0.97,
+            ..Default::default()
+        });
+        let surface = s.on_mesh.as_mut().unwrap();
+        if tree {
+            surface.slot = "Bark".into();
+        }
+        surface.height.y = height;
+        surface.patch = if tree { 0.26 } else { 0.37 };
+        if parent != 100 {
+            surface.bias = 0.44;
+            surface.aspect = -131.;
+        }
+        if parent == 100 {
+            let mut fronds = layer.clone();
+            fronds.id = id + 1;
+            fronds.name = "Moss fronds".into();
+            fronds.mesh.as_mut().unwrap().source = source("moss_01");
+            let s = fronds.scatter.as_mut().unwrap();
+            s.variants = 12;
+            s.stain = None;
+            s.density = 288.;
+            s.spacing = 0.017;
+            s.scale = Vec2::new(0.67, 1.36);
+            s.offset = -0.004;
+            s.clumping = 0.815;
+            scene.entities.push(fronds);
+        }
+        scene.entities.push(layer);
+        if matches!(parent, 100 | 130 | 15 | 16 | 134) {
+            let mut cap = Entity::surface_layer(id + 2, &host, Debris::Brackets);
+            let s = cap.scatter.as_mut().unwrap();
+            if tree {
+                s.on_mesh.as_mut().unwrap().slot = "Bark".into();
+            }
+            s.seed = parent * 1854;
+            s.density = if parent == 100 { 3.27 } else { 1.38 };
+            s.clumping = 0.69;
+            s.scale = Vec2::new(0.72, 1.59);
+            s.stain = Some(Stain {
+                radius: 0.064,
+                tint: Vec3::new(0.037, 0.018, 0.009),
+                strength: 0.6,
+                ..Default::default()
+            });
+            scene.entities.push(cap);
+        }
+    }
 }

@@ -197,6 +197,8 @@ pub const BUILTINS: &[&str] = &[
     "pine_cones",
     "surface_roots",
     "root_fan",
+    "moss",
+    "shelf_fungus",
 ];
 pub fn primitive(name: &str) -> Geometry {
     let mut g = Geometry::default();

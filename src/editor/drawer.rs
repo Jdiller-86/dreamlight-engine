@@ -1136,6 +1136,9 @@ impl Editor {
                     );
                     quiet(ui, format!("Meshes     {:.1} MiB", stats.meshes as f64 / 1048576.));
                     quiet(ui, format!("Textures     {:.1} MiB", stats.textures as f64 / 1048576.));
+                    if stats.stain_bytes > 0 {
+                        quiet(ui, format!("Surface marks     {:.2} MiB", stats.stain_bytes as f64 / 1048576.));
+                    }
                     if stats.soil_bytes > 0 {
                         quiet(
                             ui,

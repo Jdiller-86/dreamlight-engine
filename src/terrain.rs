@@ -2,6 +2,7 @@
 pub mod calibration;
 mod drainage;
 pub mod pressure;
+pub mod surface;
 use crate::scene::*;
 use anyhow::Result;
 use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4, Vec4Swizzles};
@@ -390,6 +391,10 @@ pub struct Placement {
     pub variant: u32,
 }
 pub fn scatter(s: &Scatter, model: Mat4, field: Option<&Field>) -> Vec<Placement> {
+    if s.on_mesh.is_some() {
+        // A missing host must never spill its population onto the ground.
+        return Vec::new();
+    }
     let mut out = Vec::with_capacity(s.count.min(65536) as usize);
     let mut grid = HashMap::<(i32, i32), Vec<Vec2>>::new();
     let cell = s.spacing.max(0.05);
@@ -492,6 +497,7 @@ pub fn scatter(s: &Scatter, model: Mat4, field: Option<&Field>) -> Vec<Placement
         // removal would regenerate an unrelated replacement in another cell.
         let site = Site {
             seed: s.seed,
+            support: None,
             key: if cells {
                 let x = ((candidate % side) as i32 - half + 1024) as u32;
                 let z = ((candidate / side) as i32 - half + 1024) as u32;
