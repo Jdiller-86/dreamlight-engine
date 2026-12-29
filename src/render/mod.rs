@@ -20,6 +20,9 @@ use frame::{FrameBuffers, Pipelines, Targets, Uniform};
 pub use gpu::Gpu;
 use std::{path::Path, time::Instant};
 use texture::Sky;
+pub use texture::TextureCost;
+pub use texture::cache::{CookReport, cook, cook_progress};
+pub use volume::Progress;
 pub use world::{GeometryCost, RenderStats, Resources};
 
 pub struct Renderer {
@@ -88,8 +91,10 @@ impl Renderer {
     pub fn reload(&mut self, root: &Path) {
         self.soil = Default::default();
         self.batches = Default::default();
+        let blocks = self.resources.use_blocks;
         self.resources =
             Resources::new(&self.gpu, root, &self.pipes.material, self.targets.quality.texture_size());
+        self.resources.use_blocks = blocks;
         self.shadows.invalidate();
         self.history.reset();
         self.effects.clear();
@@ -105,8 +110,10 @@ impl Renderer {
         if self.targets.quality != quality {
             self.soil = Default::default();
             self.batches = Default::default();
+            let blocks = self.resources.use_blocks;
             self.resources =
                 Resources::new(&self.gpu, &self.resources.root, &self.pipes.material, quality.texture_size());
+            self.resources.use_blocks = blocks;
         }
         if new_sky || self.targets.size != size || self.targets.quality != quality {
             self.targets = Targets::new(&self.gpu, &self.pipes, &self.sky, size, quality);

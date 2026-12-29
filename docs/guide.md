@@ -157,6 +157,22 @@ For a denser check, run the CLI from the Studio folder. This example saves a new
 
 The check samples track poses against static triangle geometry. It can miss contacts between samples, wind motion and moving obstacles. Review the animation and replay gameplay after editing.
 
+## Fit textures into graphics memory
+
+Press **F2** and select **Textures**. The largest material arrays appear first. Each line includes the dimensions, layer count, mip levels and memory used on the GPU. Hover the bar to see how large the full-precision version would be. Drag the drawer edge to see more rows.
+
+1. Set the quality you want to ship and click **Cook High** or the corresponding button for your preset. The cooker runs in the background on a snapshot. **Cancel** preserves previously completed arrays.
+2. When the job completes, enable **Use BC7** and click **Reload** to pick up new arrays. Toggle the checkbox to compare against original images. It reloads the project assets and can briefly interrupt the viewport.
+3. Changing a file invalidates only arrays that use the changed content. Run the cooker again after editing the project. Other presets, missing blocks and incompatible GPUs use the source images. Close Studio before removing the optional `.dreamlight/blocks` directory to reclaim disk space.
+
+**Build game** creates a compact download using the source images. To ship faster-loading arrays for a preset alongside those originals, build the package from the Studio folder and put it next to your exported game with the same name as the player executable.
+
+```powershell
+.\dreamlight-cli.exe cook projects/Stillwater/Canopy.dream --quality High -o Game.dlpak
+.\dreamlight-cli.exe render Game.dlpak --textures resident.json -o compressed.png
+.\dreamlight-cli.exe render Game.dlpak --originals -o original.png
+```
+
 ## Check and share a game
 
 In **Profiler → Objects**, select an expensive row to find its settings. The shadow columns show work on the current frame. A reused shadow map costs zero submissions that frame. Frame timing includes GPU counters on devices that expose timestamps.

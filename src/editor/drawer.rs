@@ -1068,9 +1068,13 @@ impl Editor {
         let stats = &r.stats;
         let ms = self.mean_ms();
         ui.horizontal_wrapped(|ui| {
-            for (label, show) in [("Frame", false), ("Objects", true)] {
-                if flat(ui, label, self.geometry_costs == show).clicked() {
-                    self.geometry_costs = show;
+            for (label, show) in [
+                ("Frame", ProfilePage::Frame),
+                ("Objects", ProfilePage::Objects),
+                ("Textures", ProfilePage::Textures),
+            ] {
+                if flat(ui, label, self.profile_page == show).clicked() {
+                    self.profile_page = show;
                 }
             }
             ui.separator();
@@ -1093,9 +1097,10 @@ impl Editor {
                 ),
             );
         });
-        if self.geometry_costs {
-            self.object_costs(ui, r);
-            return;
+        match self.profile_page {
+            ProfilePage::Textures => return self.texture_costs(ui, r),
+            ProfilePage::Objects => return self.object_costs(ui, r),
+            ProfilePage::Frame => {}
         }
         let width = ui.available_width();
         ScrollArea::both().show(ui, |ui| {

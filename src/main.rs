@@ -155,6 +155,12 @@ enum Command {
         /// Compare the original on the left and the color grade on the right.
         #[arg(long)]
         grade_split: bool,
+        /// Bypass cooked arrays for a side-by-side quality check.
+        #[arg(long)]
+        originals: bool,
+        /// Write the resident material arrays and their GPU payload sizes as JSON.
+        #[arg(long)]
+        textures: Option<PathBuf>,
         /// Write triangle counts by object, LOD and cascade to a JSON file.
         #[arg(long)]
         breakdown: Option<PathBuf>,
@@ -262,6 +268,16 @@ enum Command {
         #[arg(long)]
         trim_to: Option<PathBuf>,
     },
+    /// Bake GPU-ready BC7 mip chains for reachable materials. No graphics adapter required.
+    Cook {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(long, default_value = "High")]
+        quality: String,
+        /// Also write a player package with this set of blocks and original images.
+        #[arg(long, short)]
+        output: Option<PathBuf>,
+    },
     /// Check a scene document and its references.
     Check {
         #[arg(default_value=SAMPLE)]
@@ -276,6 +292,23 @@ fn main() -> Result<()> {
         }
         Some(Command::Play { scene, quality, mute, smoke_frames }) => {
             desktop::launch(Some(scene), true, serde_json::from_value(quality.into())?, smoke_frames, mute)?
+        }
+        Some(Command::Cook { scene, quality, output }) => {
+            let start = Instant::now();
+            let preset = serde_json::from_value(quality.into())?;
+            let report = dreamlight::render::cook(&scene, preset)?;
+            println!(
+                "{} BC7 arrays ({} newly encoded) · {:.1} MiB to {:.1} MiB · {:.2}s",
+                report.files().len(),
+                report.written,
+                report.original as f64 / 1048576.,
+                report.encoded as f64 / 1048576.,
+                start.elapsed().as_secs_f32()
+            );
+            if let Some(path) = output {
+                let count = project::pack_with_cache(&scene, &path, &report)?;
+                println!("Packed {count} files into {}", path.display());
+            }
         }
         Some(Command::Pack { scene, output }) => {
             println!("Packed {} files into {}", project::pack(&scene, &output)?, output.display());
@@ -333,13 +366,15 @@ fn main() -> Result<()> {
                 "timeline" | "sequencer" => Drawer::Timeline,
                 "logic" => Drawer::Logic,
                 "mixer" | "audio" => Drawer::Mixer,
-                "profiler" | "objects" => Drawer::Profiler,
+                "profiler" | "objects" | "textures" => Drawer::Profiler,
                 "console" => Drawer::Console,
                 "script" => Drawer::Script,
                 _ => anyhow::bail!("Unknown tools panel {panel}"),
             };
             if panel.eq_ignore_ascii_case("objects") {
-                e.geometry_costs = true;
+                e.profile_page = dreamlight::editor::ProfilePage::Objects;
+            } else if panel.eq_ignore_ascii_case("textures") {
+                e.profile_page = dreamlight::editor::ProfilePage::Textures;
             }
             if e.drawer == Drawer::Biomes {
                 e.show_biomes(0);
@@ -457,12 +492,18 @@ fn main() -> Result<()> {
             view,
             diffuse,
             grade_split,
+            originals,
+            textures,
             breakdown,
             sequence,
             samples,
             inspect,
         }) => {
-            let scene = bundled(&scene);
+            let path = bundled(&scene);
+            let package = (project::ext(&path.to_string_lossy()) == "dlpak")
+                .then(|| project::unpack(&path))
+                .transpose()?;
+            let scene = package.as_ref().map_or(path, |m| m.path.clone());
             let mut world = Scene::load(&scene)?;
             let root = root_of(&scene);
             let quality: Quality = serde_json::from_value(quality.into())?;
@@ -486,6 +527,7 @@ fn main() -> Result<()> {
                 } else {
                     1
                 });
+            renderer.resources.use_blocks = !originals;
             if breakdown.is_some() {
                 renderer.geometry_costs = Some(Vec::new());
             }
@@ -495,6 +537,11 @@ fn main() -> Result<()> {
                     &world.camera,
                     &Options { time, view, quality, grade_split, ..Default::default() },
                 )?;
+                if sample == 0
+                    && let Some(path) = &textures
+                {
+                    atomic_write(path, &serde_json::to_vec_pretty(&renderer.resources.texture_costs)?)?;
+                }
                 if sample == 0
                     && let Some(path) = &breakdown
                 {

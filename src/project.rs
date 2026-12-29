@@ -459,7 +459,14 @@ struct Item {
 const MAGIC: &[u8; 8] = b"DLPAK001";
 
 pub fn pack(scene: &Path, output: &Path) -> Result<usize> {
-    let deps = Dependencies::gather(scene)?;
+    pack_with_cache(scene, output, &Default::default())
+}
+pub fn pack_with_cache(scene: &Path, output: &Path, report: &crate::render::CookReport) -> Result<usize> {
+    let mut deps = Dependencies::gather(scene)?;
+    for cache in &report.files {
+        ensure!(cache.starts_with(".dreamlight/blocks/") && ext(cache) == "dltex", "Expected a material cache");
+        deps.file(cache)?;
+    }
     ensure!(deps.warnings.is_empty(), "Fix content errors before export: {}", deps.warnings.join(", "));
     let entry = scene.file_name().unwrap().to_str().unwrap().to_owned();
     let mut items = vec![];

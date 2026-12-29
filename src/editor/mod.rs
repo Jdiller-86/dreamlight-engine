@@ -2,6 +2,7 @@
 mod bake;
 mod biomes;
 mod chrome;
+mod cook;
 mod drawer;
 mod grading;
 mod inspector;
@@ -91,6 +92,7 @@ pub enum Command {
     Drop(PathBuf),
     Asset(String),
     Reload,
+    UseBlocks(bool),
     Export,
     Quit,
     Extract { keep: bool },
@@ -156,6 +158,13 @@ struct ScriptPad {
     code: String,
     dirty: bool,
 }
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum ProfilePage {
+    #[default]
+    Frame,
+    Objects,
+    Textures,
+}
 pub struct Editor {
     pub path: PathBuf,
     pub scene: Scene,
@@ -163,7 +172,9 @@ pub struct Editor {
     pub selection: Selection,
     pub tool: Tool,
     pub drawer: Drawer,
-    pub geometry_costs: bool,
+    pub profile_page: ProfilePage,
+    cook_job: Option<cook::Job>,
+    cooked: Option<cook::Summary>,
     pub game: Option<Game>,
     pub playback: Option<crate::replay::Playback>,
     pub last_inputs: Option<crate::replay::Tape>,
@@ -249,7 +260,9 @@ impl Editor {
         let orbit = camera.position + camera.forward() * 8.;
         let saved = scene.clone();
         Self {
-            geometry_costs: false,
+            profile_page: ProfilePage::Frame,
+            cook_job: None,
+            cooked: None,
             path,
             scene,
             saved,
@@ -796,6 +809,10 @@ impl Editor {
                 }
             }
             Command::Reload => self.reload(r)?,
+            Command::UseBlocks(use_blocks) => {
+                r.resources.use_blocks = use_blocks;
+                self.reload(r)?;
+            }
             Command::Import => {
                 if let Some(paths) = rfd::FileDialog::new()
                     .add_filter(
@@ -1008,6 +1025,7 @@ impl Editor {
     }
     pub fn draw(&mut self, ui: &mut eg::Ui, r: &mut Renderer, texture: eg::TextureId, dt: f32) {
         self.poll_movie(ui);
+        self.poll_cook();
         self.frames += 1;
         self.clock += dt;
         self.frame_times.push_back(dt * 1000.);
@@ -1165,7 +1183,7 @@ impl Editor {
         };
         r.resize(size, options.quality, &scene.environment.sky)?;
         let collect = self.drawer == Drawer::Profiler
-            && self.geometry_costs
+            && self.profile_page == ProfilePage::Objects
             && self.drawer_open
             && self.game.is_none()
             && !self.maximized;

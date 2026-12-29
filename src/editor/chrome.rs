@@ -350,7 +350,13 @@ impl Editor {
             let max = (h * 0.53).max(156.);
             Panel::bottom("Workspace")
                 .resizable(true)
-                .default_size(202.)
+                .default_size(
+                    if self.drawer == Drawer::Profiler && self.profile_page == ProfilePage::Textures {
+                        (h * 0.355).min(353.)
+                    } else {
+                        202.
+                    },
+                )
                 .size_range(110.0..=max)
                 .frame(panel(PANEL, 8))
                 .show(ui, |ui| self.drawer_panel(ui, r));

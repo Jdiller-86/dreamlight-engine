@@ -26,7 +26,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Compare settings.** Render a fixed view across nine combinations of lighting, grading or material controls. Select one to apply both values in a single undoable edit.
 - **Give the scene behavior.** Add collision, lights, emitters, spatial audio, animated glTF models, navigation agents and event rules. Extend individual entities with Rhai scripts. Play operates on a separate simulation copy.
 - **Record a take.** Press **F8**, walk the scene and press **Esc**. Edit the camera path and timed foot contacts or replay the recorded controls through physics and game logic. Render PNG frames with WAV audio or encode MP4 using FFmpeg.
-- **Find the cost.** Press **F2** for the profiler. Inspect pass timing and per-object geometry costs by detail level and shadow cascade. Build a player folder containing the scene and its reachable assets.
+- **Find the cost.** Press **F2** for the profiler. Inspect pass timing and per-object geometry costs by detail level and shadow cascade. Sort through the largest material arrays, compress them in the background and compare them with the source images. Build a player folder containing the scene and its reachable assets.
 
 ## Build from source
 
@@ -50,7 +50,7 @@ cargo test --release --locked --tests -- --ignored --test-threads=1
 .\target\release\dreamlight.exe replay projects/Stillwater/Canopy.dlplay -o report.json
 ```
 
-To build and verify the Windows distribution archives, run `python tools/release.py` from a clean checkout with Python 3.11 or later. The packager checks the content inventory, launches both apps after extraction, compares a gameplay frame and plays the full route from the packed game.
+To build and verify the Windows distribution archives, run `python tools/release.py` from a clean checkout with Python 3.11 or later. The packager checks the content inventory, launches both apps after extraction, compares a gameplay frame and plays the full route from the packed game. On a BC7-capable GPU, add `--include-bc7` for a second player archive with a lower graphics memory footprint. This edition has a larger download because it retains the original images for compatibility.
 
 ## How the ground works
 

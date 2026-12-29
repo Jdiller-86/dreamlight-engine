@@ -26,6 +26,7 @@ ENTRY = PROJECT / "Canopy.dream"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
 STUDIO = f"Dreamlight-Studio-{VERSION}-windows-x64"
 DEMO = f"Canopy-{VERSION}-windows-x64"
+BC7 = f"Canopy-{VERSION}-BC7-windows-x64"
 REPO = "https://github.com/Jdiller-86/dreamlight-engine"
 
 
@@ -122,6 +123,24 @@ Source and editable projects   {REPO}
     return studio, demo
 
 
+def stage_bc7(work):
+    # Cook from the staged sources only, after archiving Studio. No
+    # development caches or untracked project files can enter the release.
+    cooked = work / BC7
+    cooked.mkdir()
+    for name in ("Canopy.exe", "THIRD-PARTY.txt", "Engine-LICENSE.txt"):
+        shutil.copyfile(work / DEMO / name, cooked / name)
+    start = (work / DEMO / "START HERE.txt").read_text(encoding="utf8")
+    text(cooked / "START HERE.txt", start + """
+This edition includes BC7 textures for High quality on compatible GPUs.
+The images take less graphics memory. The package is larger because it
+also includes the originals for other settings and graphics devices.
+""")
+    command(work / STUDIO / "dreamlight-cli.exe", "cook", work / STUDIO / ENTRY,
+            "--quality", "High", "-o", cooked / "Canopy.dlpak", cwd=work, timeout=3600)
+    return cooked
+
+
 def digest(path):
     with path.open("rb") as src:
         return hashlib.file_digest(src, "sha256").hexdigest()
@@ -139,39 +158,57 @@ def bundle(folder):
 def exercise(folder):
     with tempfile.TemporaryDirectory(prefix="Dreamlight unpack ") as scratch:
         unpack = Path(scratch)
-        for stem in (STUDIO, DEMO):
+        variants = [DEMO]
+        if (folder / f"{BC7}.zip").is_file():
+            variants.append(BC7)
+        for stem in [STUDIO, *variants]:
             with zipfile.ZipFile(folder / f"{stem}.zip") as archive:
                 for item in archive.namelist():
                     if not item.startswith(stem + "/") or ".." in Path(item).parts or "\\" in item:
                         raise ValueError(f"Invalid archive entry {item}")
                 archive.extractall(unpack)
         studio = unpack / STUDIO
-        demo = unpack / DEMO
         cli = studio / "dreamlight-cli.exe"
         verify(studio)
         command(cli, "check", cwd=unpack)
-        command(cli, "check", demo / "Canopy.dlpak", cwd=unpack)
         command(studio / "Dreamlight.exe", "--smoke-frames", "32", cwd=unpack)
-        command(demo / "Canopy.exe", "--smoke-frames", "60", cwd=unpack)
-        for name, path in [("source", studio / ENTRY), ("packed", demo / "Canopy.dlpak")]:
-            command(cli, "snapshot", path, "--play", "--frames", "24", "--width", "1280",
-                    "--height", "720", "-o", unpack / f"{name}.png", cwd=unpack)
-        if digest(unpack / "source.png") != digest(unpack / "packed.png"):
-            raise ValueError("Unpacked player frame differs from the editable project")
-        print("Editable and packed gameplay frames match")
-        report = unpack / "route.json"
-        command(cli, "replay", studio / PROJECT / "Canopy.dlplay", demo / "Canopy.dlpak",
-                "-o", report, cwd=unpack, timeout=900)
-        route = json.loads(report.read_bytes())
-        if not (route["packed"] and route["won"] and route["score"] == 3 and
-                route["grounded"] and route["checks_passed"] == 12):
-            raise ValueError("Packed game failed the recorded Canopy route")
-        print(f"Completed {route['ticks']} gameplay frames and all twelve checks")
+        command(cli, "snapshot", studio / ENTRY, "--play", "--frames", "24", "--width", "1280",
+                "--height", "720", "-o", unpack / "source.png", cwd=unpack)
+        for edition in variants:
+            demo = unpack / edition
+            game = demo / "Canopy.dlpak"
+            command(cli, "check", game, cwd=unpack)
+            command(demo / "Canopy.exe", "--smoke-frames", "60", cwd=unpack)
+            if edition == DEMO:
+                command(cli, "snapshot", game, "--play", "--frames", "24", "--width", "1280",
+                        "--height", "720", "-o", unpack / "packed.png", cwd=unpack)
+                if digest(unpack / "source.png") != digest(unpack / "packed.png"):
+                    raise ValueError("Unpacked player frame differs from the editable project")
+                print("Editable and packed gameplay frames match")
+            else:
+                for name, extra in (("original", ["--originals"]), ("optimized", [])):
+                    command(cli, "render", game, "--width", "1280", "--height", "720", *extra,
+                            "--textures", unpack / f"{name}.json", "-o", unpack / f"{name}.png", cwd=unpack)
+                source = json.loads((unpack / "original.json").read_bytes())
+                cooked = json.loads((unpack / "optimized.json").read_bytes())
+                if (len(cooked) != len(source) or any(t["compressed"] for t in source) or
+                        sum(t["bytes"] for t in cooked) >= sum(t["bytes"] for t in source)):
+                    raise ValueError("Compressed material test requires a BC7-capable GPU and a cooked package")
+                print(f'Loaded {sum(t["compressed"] for t in cooked)} BC7 arrays from the packaged game')
+            report = unpack / "route.json"
+            command(cli, "replay", studio / PROJECT / "Canopy.dlplay", game,
+                    "-o", report, cwd=unpack, timeout=900)
+            route = json.loads(report.read_bytes())
+            if not (route["packed"] and route["won"] and route["score"] == 3 and
+                    route["grounded"] and route["checks_passed"] == 12):
+                raise ValueError("Packed game failed the recorded Canopy route")
+            print(f"Completed {route['ticks']} gameplay frames and all twelve checks for {edition}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify-only", type=Path, help="Exercise both existing archives in this directory")
+    parser.add_argument("--verify-only", type=Path, help="Exercise existing archives in this directory")
+    parser.add_argument("--include-bc7", action="store_true", help="Also build the BC7 edition of Canopy")
     args = parser.parse_args()
     if os.name != "nt":
         raise SystemExit("This packager targets Windows x64")
@@ -185,6 +222,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix=".package-", dir=OUTPUT) as work:
         stage_dir = Path(work)
         paths = [bundle(folder) for folder in stage(stage_dir, bins)]
+        if args.include_bc7:
+            paths.append(bundle(stage_bc7(stage_dir)))
         exercise(stage_dir)
         checksums = stage_dir / "SHA256SUMS.txt"
         text(checksums, "".join(f"{digest(p)}  {p.name}\n" for p in paths))

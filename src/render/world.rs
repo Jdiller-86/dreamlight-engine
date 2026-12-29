@@ -245,6 +245,8 @@ impl Stand {
 
 pub struct Resources {
     pub root: PathBuf,
+    pub texture_costs: Vec<super::texture::TextureCost>,
+    pub use_blocks: bool,
     pub shadows_dirty: bool,
     pub terrain_revision: u64,
     pub(super) hide_scatter: bool,
@@ -288,6 +290,8 @@ impl Resources {
             patches: Default::default(),
             models: HashMap::new(),
             meshes: vec![],
+            texture_costs: vec![],
+            use_blocks: true,
             rigid: gpu.alloc("No joints", w::BufferUsages::VERTEX, size_of::<Weights>() as u64),
             groups: vec![],
             textures: HashMap::new(),
@@ -334,7 +338,7 @@ impl Resources {
         }
         let bank = ImageBank { root: &self.root, embedded, max_edge: self.max_edge };
         let id = self.groups.len();
-        let (views, memory) = bank.upload(gpu, &maps)?;
+        let (views, memory) = bank.upload(gpu, &maps, self.use_blocks, &mut self.texture_costs)?;
         let group = views.group(gpu, &self.layout, &self.sampler, None);
         self.memory += memory;
         self.groups.push(group);
@@ -353,7 +357,7 @@ impl Resources {
         }
         if !self.grains.contains_key(grain) {
             let bank = ImageBank { root: &self.root, embedded: &empty, max_edge: self.max_edge };
-            let (view, bytes) = bank.grain(gpu, grain)?;
+            let (view, bytes) = bank.grain(gpu, grain, &mut self.texture_costs)?;
             self.memory += bytes;
             self.grains.insert(grain.to_owned(), view);
         }

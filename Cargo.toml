@@ -34,6 +34,7 @@ clap = { version = "4", features = ["derive"] }
 base64 = "0.22"
 urlencoding = "2"
 blake3 = "1"
+block_compression = { version = "0.11", default-features = false, features = ["bc7"] }
 zstd = "0.13"
 
 tempfile = "3"

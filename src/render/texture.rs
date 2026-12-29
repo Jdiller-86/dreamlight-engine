@@ -1,3 +1,4 @@
+pub(super) mod cache;
 use super::gpu::{Gpu, bind};
 use crate::{assets::Maps, scene::resolve};
 use anyhow::{Context, Result, ensure};
@@ -166,15 +167,58 @@ impl ImageBank<'_> {
             chunks: vec![mip_chain(packed, false, false)],
         })
     }
-    pub fn grain(&self, gpu: &Gpu, key: &str) -> Result<(w::TextureView, u64)> {
+    pub fn grain(&self, gpu: &Gpu, key: &str, costs: &mut Vec<TextureCost>) -> Result<(w::TextureView, u64)> {
         let maps = Maps::from_path(self.root, key)?;
         let data = self.prepare_grain(&maps)?;
+        costs.push(data.cost(key, "Grain"));
         Ok(data.upload(gpu))
     }
-    pub fn upload(&self, gpu: &Gpu, maps: &[Maps]) -> Result<(MaterialViews, u64)> {
-        let channels = [Channel::Base, Channel::Normal, Channel::Surface, Channel::Emissive];
-        let prepared: Vec<_> =
-            channels.par_iter().map(|&ch| self.prepare_array(maps, ch)).collect::<Result<_>>()?;
+    pub fn upload(
+        &self,
+        gpu: &Gpu,
+        maps: &[Maps],
+        use_cache: bool,
+        costs: &mut Vec<TextureCost>,
+    ) -> Result<(MaterialViews, u64)> {
+        let blocks = use_cache
+            && gpu.device.features().contains(w::Features::TEXTURE_COMPRESSION_BC)
+            && cache::exists(self.root);
+        let prepared: Vec<_> = cache::CHANNELS
+            .par_iter()
+            .map(|&ch| {
+                if blocks && let Some(data) = cache::get(self, maps, ch) {
+                    return Ok(data);
+                }
+                self.prepare_array(maps, ch)
+            })
+            .collect::<Result<_>>()?;
+        for (ch, data) in cache::CHANNELS.into_iter().zip(&prepared) {
+            if data.size == [1, 1] {
+                continue;
+            }
+            let kind = match ch {
+                Channel::Base => "Albedo",
+                Channel::Normal => "Normal",
+                Channel::Surface => "Surface",
+                Channel::Emissive => "Emission",
+            };
+            let label = maps
+                .iter()
+                .map(|m| {
+                    let source = ch.source(m);
+                    if !source.is_empty() {
+                        return source;
+                    }
+                    match ch {
+                        Channel::Base => &m.opacity,
+                        Channel::Surface if !m.height.is_empty() => &m.height,
+                        _ => &m.ao,
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+            costs.push(data.cost(&label, kind));
+        }
         let (views, memory): (Vec<_>, Vec<_>) = prepared.into_iter().map(|data| data.upload(gpu)).unzip();
         Ok((MaterialViews(views), memory.into_iter().sum()))
     }
@@ -195,7 +239,32 @@ impl MaterialViews {
         bind(gpu, "Material", layout, &[T(&v[0]), T(&v[1]), T(&v[2]), T(grain.unwrap_or(&v[3])), S(sampler)])
     }
 }
+/// Payload size includes all array slices and mip levels, excluding driver padding.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct TextureCost {
+    pub source: String,
+    pub kind: &'static str,
+    pub size: [u32; 2],
+    pub layers: usize,
+    pub levels: u32,
+    pub bytes: u64,
+    pub original: u64,
+    pub compressed: bool,
+}
 impl Prepared {
+    fn cost(&self, source: &str, kind: &'static str) -> TextureCost {
+        let layers = self.chunks.len();
+        TextureCost {
+            source: source.into(),
+            kind,
+            size: self.size,
+            layers,
+            levels: self.levels,
+            bytes: self.chunks.iter().map(|c| c.len() as u64).sum(),
+            original: cache::total_bytes(self.size, 4) as u64 * layers as u64,
+            compressed: self.format.is_compressed(),
+        }
+    }
     fn upload(self, gpu: &Gpu) -> (w::TextureView, u64) {
         let data = self;
         let memory = data.chunks.iter().map(|x| x.len() as u64).sum::<u64>();
@@ -213,11 +282,14 @@ impl Prepared {
             usage: w::TextureUsages::TEXTURE_BINDING | w::TextureUsages::COPY_DST,
             view_formats: &[],
         });
+        let (bw, bh) = data.format.block_dimensions();
+        let stride = data.format.block_copy_size(None).unwrap();
         for (layer, chunk) in data.chunks.iter().enumerate() {
             let [mut width, mut height] = data.size;
             let mut offset = 0;
             for mip_level in 0..data.levels {
-                let size = (width * height * 4) as usize;
+                let pitch = width.div_ceil(bw) * stride;
+                let size = (pitch * height.div_ceil(bh)) as usize;
                 gpu.queue.write_texture(
                     w::TexelCopyTextureInfo {
                         texture: &texture,
@@ -226,12 +298,12 @@ impl Prepared {
                         aspect: w::TextureAspect::All,
                     },
                     &chunk[offset..offset + size],
-                    w::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(width * 4),
-                        rows_per_image: None,
+                    w::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(pitch), rows_per_image: None },
+                    w::Extent3d {
+                        width: width.next_multiple_of(bw),
+                        height: height.next_multiple_of(bh),
+                        depth_or_array_layers: 1,
                     },
-                    w::Extent3d { width, height, depth_or_array_layers: 1 },
                 );
                 offset += size;
                 width = (width / 2).max(1);

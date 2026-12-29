@@ -22,6 +22,12 @@ The four material slots combine color, tangent normals, roughness, occlusion, me
 
 The [geometry shader](../shaders/geometry.wgsl) evaluates displacement and surface shading. Settled, draped and embedded geometry can follow the ground. A separate blend width carries the underlying material onto props at contact. It changes albedo, normal, roughness and occlusion while preserving picking. The **GroundBlend** diagnostic isolates this contribution. The controller collides with the physical terrain and colliders. Fine material relief and track details are visual.
 
+## Material compression
+
+The [optional CPU cooker](../src/render/texture/cache.rs) groups textures exactly as the renderer does. It hashes the input bytes for each channel, layer order, quality limit and recipe version. Color mips average in approximate linear light, leaf mips preserve alpha coverage and the extra pixels of partial blocks repeat the edge. [BC7](https://learn.microsoft.com/en-us/windows/win32/direct3d11/bc7-format) stores each 4 × 4 block in 16 bytes. The profiler reports payload size including mip levels and array layers. It excludes driver padding, frame buffers and the sky.
+
+Height errors can shift a parallax intersection by multiple screen pixels. Displacement maps, normals for displaced terrain arrays and the microdetail scan retain their original precision. Each cached array has a checksum. The renderer decodes source images when an array is unavailable, damaged, unsupported or ineligible. The regular packer excludes all caches. The optional cooked package contains only arrays reached from the current project and keeps the original images as a fallback.
+
 ## Detail on a supporting object
 
 [Surface placement](../src/terrain/surface.rs) samples triangles in proportion to their transformed area. A nonuniformly scaled mesh has a world-space distribution and inverse-transpose normals. For a population of rocks, the sampler shares one local distribution per variant and accounts for the squared uniform scale of each rock. A second pass applies local slope, elevation, direction, clustering, biome masks and three-dimensional spacing. Each generated host has its own random stream. With density placement, removing one host preserves the proposals on its neighbors. Hard spacing still applies across touching hosts.
