@@ -3,6 +3,7 @@ pub mod animation;
 pub mod assets;
 pub mod audio;
 pub mod benchmark;
+pub mod canopy;
 pub mod capture;
 pub mod clearance;
 pub mod desktop;

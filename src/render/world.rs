@@ -417,7 +417,9 @@ impl Resources {
             let mut original = f.spec.clone();
             original.strokes = t.strokes.clone();
             original.biomes = t.biomes.clone();
-            &original == t && t.strokes.starts_with(&f.spec.strokes)
+            &original == t
+                && t.strokes.starts_with(&f.spec.strokes)
+                && crate::canopy::paths(t).eq(crate::canopy::paths(&f.spec))
         });
         let changed = self.field.as_ref().is_none_or(|f| f.spec != *t || anchors != f.anchors);
         if !changed {

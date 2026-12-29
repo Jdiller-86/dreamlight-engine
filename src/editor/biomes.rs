@@ -68,6 +68,8 @@ fn add(t: &mut Terrain, domain: Domain) -> Id {
             Domain::Corridor => format!("Path {id}"),
             Domain::Trail => format!("Verge {id}"),
             Domain::Anchors => format!("Footprint {id}"),
+            Domain::Canopy => format!("Canopy {id}"),
+            Domain::Image => format!("Image mask {id}"),
         },
         ..Default::default()
     };
@@ -156,6 +158,8 @@ impl Editor {
                 ("Generate a habitat", Domain::Terrain),
                 ("Draw a path", Domain::Corridor),
                 ("Use object footprints", Domain::Anchors),
+                ("Project a canopy", Domain::Canopy),
+                ("Load an image mask", Domain::Image),
             ] {
                 if ui.button(name).clicked() {
                     self.layers.selected = add(self.scene.terrain.as_mut().unwrap(), d);
@@ -165,6 +169,12 @@ impl Editor {
             }
             return;
         };
+        let mut project = None;
+        let active = &self.scene.terrain.as_ref().unwrap().biomes[index];
+        let current = self.layers.tab == 0
+            && active.domain == Domain::Canopy
+            && !active.cover.image.is_empty()
+            && crate::canopy::signature(&self.scene, active.id).is_ok_and(|s| s == active.cover.signature);
         let t = self.scene.terrain.as_mut().unwrap();
         let names: Vec<_> = t.layers.iter().enumerate().map(|(i, k)| format!("{i}   {}", stem(k))).collect();
         let masks: Vec<_> = t.biomes[..index].iter().map(|b| (b.id, b.name.clone())).collect();
@@ -192,7 +202,24 @@ impl Editor {
         match self.layers.tab {
             0 => {
                 section(ui, ic::SHAPES, "Source", true, |ui| {
+                    let old = b.domain;
                     combo(ui, "Region", &mut b.domain, Domain::ALL);
+                    if old != b.domain && matches!(b.domain, Domain::Canopy | Domain::Image) {
+                        b.cover.image.clear();
+                        b.cover.signature.clear();
+                    }
+                    if matches!(b.domain, Domain::Canopy | Domain::Image)
+                        && cover::controls(
+                            ui,
+                            b,
+                            &self.scene.entities,
+                            &self.assets,
+                            self.canopy_job.as_ref(),
+                            current,
+                        )
+                    {
+                        project = Some(b.id);
+                    }
                     if b.domain == Domain::Anchors {
                         let choices: Vec<_> = self
                             .scene
@@ -390,6 +417,11 @@ impl Editor {
         if let Some(msg) = report {
             self.log(msg);
         }
+        if let Some(id) = project
+            && let Err(error) = self.project_canopy(id)
+        {
+            self.error(error);
+        }
     }
     pub(super) fn biome_drawer(&mut self, ui: &mut Ui, r: &Renderer) {
         let w = ui.available_width();
@@ -436,6 +468,8 @@ impl Editor {
                                 ("Sediment deposits", Domain::Deposits),
                                 ("Trail margin", Domain::Trail),
                                 ("Object footprint", Domain::Anchors),
+                                ("Canopy projection", Domain::Canopy),
+                                ("Image mask", Domain::Image),
                             ] {
                                 if ui.button(name).clicked() {
                                     let id = add(t, d);

@@ -24,6 +24,14 @@ The generator stores flexibility as a negative vertex alpha, where −1 is fixed
 
 On a redwood, four vertices follow each [bark plate](../src/geometry/redwood/plates.rs) around a ring. The plate narrows and meanders with height. A portion of the bark UVs follows the measured circumference at the roots. Both sides of the seam share a position and a tangent frame. Old limbs and their [branch collars](../src/geometry/redwood/stubs.rs) attach to the displaced trunk triangles using barycentric coordinates. The silhouette, cast shadow and mesh scatter all use that geometry.
 
+## Canopy projection
+
+Studio resolves the terrain up to the requested layer and generates the same seeded source placements used by the scene. It samples the rest pose of the highest detail mesh. Variant selection, material slots, cutout alpha, nonuniform scale and wind drift all affect projected area. This is a static density estimate. Overlapping leaves accumulate, including leaves hidden by other foliage. Use the renderer's shadows for dynamic visibility.
+
+Litter uses triangle area in world space. Shade uses the absolute dot product of the oriented area with (drift X, −1, drift Z), giving projected area on a horizontal receiver. Small leaves contribute at their centres. Larger triangles distribute samples over the surface to preserve holes. Drift follows the drop to the terrain, and a blurred pyramid spreads deposits by fall distance. Contributions that land outside the map disappear.
+
+A raw map stores area per square metre `a` as `a / (1 + a)` in a single 16-bit channel. At field build, the engine decodes the map and applies `1 − exp(−density × a)`, then levels, inversion, masks and paint. The player reads the asset without reprojecting the forest. **Export 16-bit mask** in Studio writes the final coverage. Use this version for the linear **Image** domain.
+
 ## Rain and soil
 
 The [erosion solver](../src/terrain/erosion.rs) advances water, suspended soil and bed height on the physical terrain grid. Rain falls within a layer's mask. Water follows the gradient of the water surface toward up to eight neighbors. Local slope and flow determine carrying capacity. The four underlying terrain material weights determine resistance to cutting. A cell with limited space left to receive sediment passes that limit back to the incoming flows. Excess soil settles upstream. Infiltration removes water alone, and all remaining sediment settles at the end.

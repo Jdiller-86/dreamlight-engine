@@ -602,3 +602,70 @@ fn compare_mesh_levels_and_return_to_authoring() -> Result<()> {
     assert_eq!(app.studio.editor.scene, scene);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn bake_canopy_undo_and_play_install_the_same_ground_mask() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("Drift.dream");
+    let mut s = Scene::default();
+    s.camera.position = Vec3::new(0., 6., 8.);
+    s.camera.aim(Vec3::ZERO);
+    let projection = Projection {
+        source: 2,
+        parts: Intercept::Everything,
+        drift: glam::Vec2::ZERO,
+        spread: 0.,
+        ..Default::default()
+    };
+    let biome = Biome {
+        id: 7,
+        name: "Rain of needles".into(),
+        domain: Domain::Canopy,
+        cover: Cover { projection, ..Default::default() },
+        height: 0.51,
+        ..Default::default()
+    };
+    s.terrain = Some(Terrain { size: 24., resolution: 64, biomes: vec![biome], ..Default::default() });
+    let mut roof = Entity::new(2, "Crown", Vec3::new(0., 3., 0.)).with_mesh("plane");
+    roof.transform.scale = Vec3::new(5., 1., 4.);
+    s.entities.push(roof);
+    let mut seeds = Entity::new(3, "Sedges", Vec3::ZERO).with_mesh("grass");
+    seeds.scatter = Some(Scatter { biome: 7, density: 7., radius: 7., ..Default::default() });
+    s.entities.push(seeds);
+    s.save(&path)?;
+    let mut editor = Editor::new(path.clone(), s, false);
+    editor.preview_biome(7, false);
+    editor.options.quality = Quality::Low;
+    let mut app = Offscreen::new(editor, [1360, 880])?;
+    app.run(3)?;
+    let count = |app: &Offscreen| app.studio.renderer.resources.placements(3).unwrap().len();
+    assert_eq!(count(&app), 0);
+    app.studio.editor.project_canopy(7)?;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while app.studio.editor.projecting_canopy() && std::time::Instant::now() < until {
+        app.run(1)?;
+    }
+    app.run(3)?;
+    assert!(!app.studio.editor.projecting_canopy());
+    let n = count(&app);
+    assert!(n > 15);
+    let lift = app.studio.renderer.resources.field.as_ref().unwrap().height(glam::Vec2::ZERO);
+    assert!(lift > 0.2);
+    key(&mut app, Key::Z, true)?;
+    app.run(2)?;
+    assert_eq!(count(&app), 0);
+    key(&mut app, Key::Y, true)?;
+    app.run(2)?;
+    assert_eq!(count(&app), n);
+    key(&mut app, Key::S, true)?;
+    let scene = Scene::load(&path)?;
+    let b = &scene.terrain.as_ref().unwrap().biomes[0];
+    assert!(tmp.path().join(&b.cover.image).is_file());
+    assert_eq!(b.cover.signature, dreamlight::canopy::signature(&scene, 7)?);
+    key(&mut app, Key::F5, false)?;
+    app.run(2)?;
+    let field = app.studio.editor.game.as_ref().unwrap().field.as_ref().unwrap();
+    assert_eq!(field.height(glam::Vec2::ZERO), lift);
+    Ok(())
+}

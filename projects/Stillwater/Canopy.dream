@@ -11882,11 +11882,11 @@
       "scatter": {
         "align": 1.0,
         "avoid_path": 0.0,
-        "biome": 9,
+        "biome": 20,
         "clumping": 0.0,
         "contact": "Drape",
         "count": 120,
-        "density": 39.29999923706055,
+        "density": 68.19999694824219,
         "distance": 10.0,
         "elevation": [
           -500.0,
@@ -12143,7 +12143,7 @@
           "wind": 0.0
         }
       },
-      "name": "Dry alder leaves",
+      "name": "Dry leaves",
       "parent": 4,
       "scatter": {
         "align": 1.0,
@@ -12152,7 +12152,7 @@
         "clumping": 0.0,
         "contact": "Drape",
         "count": 120,
-        "density": 2.190000057220459,
+        "density": 2.0199999809265137,
         "distance": 12.0,
         "elevation": [
           -500.0,
@@ -12225,9 +12225,9 @@
           "normal": 1.0,
           "roughness": -1.0,
           "tint": [
-            0.7200000286102295,
-            0.8100000023841858,
-            0.7699999809265137
+            1.090000033378601,
+            0.9200000166893005,
+            0.8100000023841858
           ],
           "transmission": 0.0,
           "unlit": false,
@@ -12239,16 +12239,16 @@
           "wind": 0.0
         }
       },
-      "name": "Leaf deposits",
+      "name": "Hazel fall",
       "parent": 4,
       "scatter": {
         "align": 1.0,
         "avoid_path": 0.0,
-        "biome": 2,
+        "biome": 21,
         "clumping": 0.0,
         "contact": "Drape",
         "count": 120,
-        "density": 6.119999885559082,
+        "density": 15.600000381469727,
         "distance": 13.0,
         "elevation": [
           -500.0,
@@ -12262,8 +12262,8 @@
         "offset": 0.003000000026077032,
         "radius": 17.0,
         "scale": [
-          0.47999998927116394,
-          1.2699999809265137
+          0.5299999713897705,
+          1.2899999618530273
         ],
         "seed": 12568647,
         "slope": 72.0,
@@ -14545,7 +14545,7 @@
     "bias": 0.14000000059604645,
     "bounce": 1.7599999904632568,
     "enabled": true,
-    "file": "assets/lighting/a6a59fc2c998125f115a.dlgi",
+    "file": "assets/lighting/bfaeb37bad98a3f9605b.dlgi",
     "grid": {
       "clamp": 5.800000190734863,
       "counts": [
@@ -19827,6 +19827,144 @@
         "warp": 0.0,
         "wavelength": 2.0,
         "wetness": -0.1599999964237213
+      },
+      {
+        "anchor": 0,
+        "band": [
+          0.0,
+          2.0
+        ],
+        "clear": 0.0,
+        "combine": "Multiply",
+        "contrast": 0.18000000715255737,
+        "cover": {
+          "image": "assets/library/Canopy-d74df6cb11cdb420.png",
+          "levels": [
+            0.0,
+            1.0
+          ],
+          "projection": {
+            "above": 0.6499999761581421,
+            "drift": [
+              0.052000001072883606,
+              -0.041999999433755875
+            ],
+            "material": "Needles",
+            "model": "Litter",
+            "parts": "Material",
+            "source": 1,
+            "spread": 0.04800000041723251
+          },
+          "response": 0.2800000011920929,
+          "signature": "a3828cb8f83e3641338829ce2f765d6fd45e74256c1efd62b67905499b69890c"
+        },
+        "coverage": 0.25999999046325684,
+        "curvature": 0.0,
+        "domain": "Canopy",
+        "elevation": [
+          -50000.0,
+          50000.0
+        ],
+        "enabled": true,
+        "falloff": 0.5,
+        "feather": 0.6499999761581421,
+        "height": 0.0,
+        "id": 20,
+        "input": 9,
+        "material": 0,
+        "material_filter": null,
+        "name": "Needle fall",
+        "noise": 0.0,
+        "opacity": 1.0,
+        "outside": false,
+        "paint": [],
+        "points": [],
+        "relief": "Offset",
+        "seed": 17,
+        "slope": [
+          0.0,
+          90.0
+        ],
+        "span": 1.399999976158142,
+        "threshold": 0.4699999988079071,
+        "tint": [
+          0.8999999761581421,
+          0.8100000023841858,
+          0.6800000071525574
+        ],
+        "transition": 5.0,
+        "warp": 0.0,
+        "wavelength": 2.0,
+        "wetness": 0.0
+      },
+      {
+        "anchor": 0,
+        "band": [
+          0.0,
+          2.0
+        ],
+        "clear": 0.0,
+        "combine": "Multiply",
+        "contrast": 0.18000000715255737,
+        "cover": {
+          "image": "assets/library/Canopy-6ce2599e55ab420a.png",
+          "levels": [
+            0.0,
+            1.0
+          ],
+          "projection": {
+            "above": 0.6499999761581421,
+            "drift": [
+              0.12600000202655792,
+              -0.0430000014603138
+            ],
+            "material": "tree_small_02_leaves",
+            "model": "Litter",
+            "parts": "Material",
+            "source": 2,
+            "spread": 0.09399999678134918
+          },
+          "response": 1.5199999809265137,
+          "signature": "ea737c273153c1f6f2e7a03d8658fa090496c6ea83ab275bde3001431511ef2a"
+        },
+        "coverage": 0.5099999904632568,
+        "curvature": 0.0,
+        "domain": "Canopy",
+        "elevation": [
+          -50000.0,
+          50000.0
+        ],
+        "enabled": true,
+        "falloff": 0.5,
+        "feather": 0.6499999761581421,
+        "height": 0.0,
+        "id": 21,
+        "input": 2,
+        "material": 0,
+        "material_filter": null,
+        "name": "Under hazel",
+        "noise": 0.28999999165534973,
+        "opacity": 1.0,
+        "outside": false,
+        "paint": [],
+        "points": [],
+        "relief": "Offset",
+        "seed": 17,
+        "slope": [
+          0.0,
+          90.0
+        ],
+        "span": 1.399999976158142,
+        "threshold": 0.4699999988079071,
+        "tint": [
+          1.0,
+          0.9200000166893005,
+          0.7599999904632568
+        ],
+        "transition": 5.0,
+        "warp": 0.0,
+        "wavelength": 2.0,
+        "wetness": 0.0
       }
     ],
     "detail": {

@@ -184,7 +184,7 @@ pub fn save_litter(root: &Path, recipe: &Litter) -> Result<String> {
     recipe.validate()?;
     save_recipe(root, &format!("{:?}", recipe.kind), "litter", &serde_json::to_vec_pretty(recipe)?)
 }
-fn save_recipe(root: &Path, kind: &str, extension: &str, bytes: &[u8]) -> Result<String> {
+pub(crate) fn save_recipe(root: &Path, kind: &str, extension: &str, bytes: &[u8]) -> Result<String> {
     let token = blake3::hash(bytes).to_hex();
     let key = format!("assets/library/{kind}-{}.{extension}", &token[..16]);
     let path = root.join(&key);
@@ -341,6 +341,9 @@ impl Dependencies {
         }
         if let Some(t) = &scene.terrain {
             self.file(&t.heightmap)?;
+            for key in crate::canopy::paths(t) {
+                self.file(key)?;
+            }
             self.material(&t.detail.micro.material)?;
             for m in &t.layers {
                 self.material(m)?;

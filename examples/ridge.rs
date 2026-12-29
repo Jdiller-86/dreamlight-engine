@@ -1670,11 +1670,11 @@ fn main() -> Result<()> {
         (630, 1, "Trail gravel", "gravel", 13.21, [0.48, 1.50], -0.0014, 12., [0.99, 0.95, 0.91], true),
         (631, 8, "Shale flakes", "gravel", 23.02, [0.4, 1.14], -0.0006, 9., [0.878, 0.838, 0.793], true),
         (632, 2, "Fallen needles", "pine_needles", 22.6, [0.52, 1.34], 0.002, 11., [0.87, 0.88, 0.79], false),
-        (633, 9, "Needle drifts", "pine_needles", 39.3, [0.51, 1.28], 0.0025, 10., [0.81, 0.79, 0.59], false),
+        (633, 20, "Needle drifts", "pine_needles", 68.2, [0.51, 1.28], 0.0025, 10., [0.81, 0.79, 0.59], false),
         (634, 18, "Broken tips", "twigs", 1.93, [0.47, 1.1], 0.001, 15., [1.; 3], true),
         (635, 2, "Dry twigs", "twigs", 1.64, [0.5, 1.45], 0.001, 15., [1.; 3], true),
-        (636, 9, "Dry alder leaves", "fallen_leaves", 2.19, [0.4, 1.19], 0.0014, 12., [0.76, 0.82, 0.69], true),
-        (637, 2, "Leaf deposits", "fallen_leaves", 6.12, [0.48, 1.27], 0.003, 13., [0.72, 0.81, 0.77], true),
+        (636, 9, "Dry leaves", "fallen_leaves", 2.02, [0.4, 1.19], 0.0014, 12., [0.76, 0.82, 0.69], true),
+        (637, 21, "Hazel fall", "fallen_leaves", 15.6, [0.53, 1.29], 0.003, 13., [1.09, 0.92, 0.81], true),
         (638, 2, "Verge cones", "pine_cones", 1.91, [0.61, 1.1], -0.002, 12., [0.93, 0.89, 0.85], true),
         (639, 1, "Loose cones", "pine_cones", 0.37, [0.63, 1.22], -0.001, 12., [1.; 3], true),
         (640, 2, "Lateral roots", "surface_roots", 0.66, [0.76, 1.28], -0.011, 23., [0.77, 0.85, 0.72], true),
@@ -1822,6 +1822,49 @@ fn main() -> Result<()> {
             fade,
             gain: 1.,
         });
+    }
+    // Wind carries fine needles further from the high redwood crowns.
+    // The lower, broader hazel leaves cluster against the banks.
+    let root = path.parent().unwrap();
+    for (id, name, source, slot, drift, spread, response, noise, input, coverage, tint) in [
+        (20, "Needle fall", 1, "Needles", [0.052, -0.042], 0.048, 0.28, 0., 9, 0.26, [0.90, 0.81, 0.68]),
+        (
+            21,
+            "Under hazel",
+            2,
+            "tree_small_02_leaves",
+            [0.126, -0.043],
+            0.094,
+            1.52,
+            0.29,
+            2,
+            0.51,
+            [1., 0.92, 0.76],
+        ),
+    ] {
+        let projection = Projection {
+            source,
+            parts: Intercept::Material,
+            material: slot.into(),
+            drift: drift.into(),
+            spread,
+            ..Default::default()
+        };
+        scene.terrain.as_mut().unwrap().biomes.push(Biome {
+            id,
+            name: name.into(),
+            domain: Domain::Canopy,
+            input,
+            noise,
+            cover: Cover { projection, response, ..Default::default() },
+            material: Some(0),
+            coverage,
+            tint: tint.into(),
+            ..Default::default()
+        });
+        let fall = dreamlight::canopy::capture(&scene, id, root)?;
+        fall.apply(&mut scene, root)?;
+        println!("{name}  {} crowns  {:.1} m²", fall.instances, fall.deposited_m2);
     }
     // Rebuilding the authored scene can reuse a matching static lighting cache.
     if let Ok(old) = Scene::load(&path)

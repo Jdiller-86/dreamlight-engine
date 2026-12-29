@@ -26,6 +26,26 @@ For a cut bank with fine gravel, open **Material layers** and try these steps.
 
 Under **Tracks**, choose a sole or animal print. Click once, or drag with alternating feet enabled. Hold **Ctrl** to erase. In the viewport's **Lit** menu, **Pressure** shows the contact response and **GroundBlend** shows how nearby props meet the surface. Return to **Lit** to judge the result. After structural changes use **Lighting** to bake a new probe volume, then save the scene.
 
+## Drop leaves and needles from the canopy
+
+In **Biomes**, select **Under hazel** and open **Rules**. The source group includes planted trees and individual trees. The `tree_small_02_leaves` slot picks only the hazel foliage. Its projected area meets the earlier **Needle banks** mask to concentrate dry leaves at the edges of the trail. **Needle fall** uses the redwoods and **Windfall**.
+
+1. For your own scene create a **Canopy** layer after any layers used to place the source trees. Choose a group or mesh under **From**. Use **Leaves** for cutouts and translucent foliage, or **Material** for a named slot.
+2. Choose **Litter** to measure surface area or **Shade** to measure how much area faces the direction of travel. With vertical travel a horizontal leaf contributes fully to both, while an upright leaf casts almost no shade. **Above** sets the minimum distance above ground.
+3. Set **Drift X, Z** in horizontal metres per metre of fall. A leaf 10 m high with X drift of 0.1 travels about a metre east on level ground. **Spread** sets how much the pattern broadens as the fall gets longer.
+4. Click **Project**. Keep working while Studio measures the geometry. A changed source prevents a pending result from replacing your map. If you replace a model, material or texture file in place, project again manually. Save the scene to retain the new map.
+5. Adjust **Density** and **Low, high** without projecting again. Combine the result with another mask, paint corrections, or invert it to select open ground. Set the layer on a scatter population and inspect its coverage preview. Project dependent layers in stack order.
+
+The **Image** domain accepts a grayscale map from your project. White means full coverage. The top left corner corresponds to minimum X and Z. The image spans the full terrain.
+
+From the Studio folder try these commands. The first two write raw 16-bit measurements. The last updates the saved layer and its project asset.
+
+```powershell
+.\Dreamlight.exe canopy --layer 21 -o hazel.png
+.\Dreamlight.exe canopy --layer 22 --source 1 --mode Shade --drift 0.3 -0.2 --spread 0.03 -o shade.png
+.\Dreamlight.exe canopy --layer 21 --apply
+```
+
 ## Move soil with rainfall
 
 Press **B** and select **Trail wash** in Canopy. In **Surface**, toggle **Preview sediment**. Amber shows material that left a cell, blue shows deposits. Turn on **Bare ground** to remove scattered objects while inspecting the shape. Shift-click a patch in the viewport to read the change in millimetres.

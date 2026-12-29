@@ -248,7 +248,26 @@ record!(Stroke {
 });
 // A biome is an ordered field operation. Its scalar mask is both an input to
 // later operations and a placement probability for any number of populations.
-choices!(Domain { Terrain, Trail, Corridor, Anchors, Painted, Runoff, Scour, Deposits });
+choices!(Domain { Terrain, Trail, Corridor, Anchors, Painted, Runoff, Scour, Deposits, Canopy, Image });
+choices!(Intercept { Leaves, Opaque, Everything, Material });
+choices!(Fall { Litter, Shade });
+record!(Projection {
+    source: Id = 0,
+    parts: Intercept = Intercept::Leaves,
+    material: String = String::new(),
+    model: Fall = Fall::Litter,
+    // World xz drift and standard deviation, in metres per metre of fall.
+    drift: Vec2 = Vec2::new(0.052, -0.019),
+    spread: f32 = 0.085,
+    above: f32 = 0.65,
+});
+record!(Cover {
+    image: String = String::new(),
+    projection: Projection = Projection::default(),
+    signature: String = String::new(),
+    response: f32 = 0.95,
+    levels: Vec2 = Vec2::new(0., 1.),
+});
 choices!(Combine { Multiply, Union, Subtract, Difference });
 choices!(Relief { Offset, Level, Terrace, Erode });
 fn unchanged<T: Default + PartialEq>(v: &T) -> bool {
@@ -282,6 +301,8 @@ record!(Biome {
     opacity: f32 = 1.,
     seed: u32 = 17,
     domain: Domain = Domain::Terrain,
+    #[serde(skip_serializing_if="unchanged")]
+    cover: Cover = Cover::default(),
     // Corridor control points are in world XZ. Anchors use an entity or a group.
     points: Vec<Vec2> = Vec::new(),
     anchor: Id = 0,

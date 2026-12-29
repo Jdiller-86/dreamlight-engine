@@ -34,6 +34,20 @@ pub fn validate(t: &Terrain) -> Result<()> {
             "Invalid runoff range on {}",
             b.name
         );
+        let p = &b.cover.projection;
+        ensure!(
+            p.drift.is_finite()
+                && p.drift.abs().max_element() <= 8.
+                && (0.0..=4.).contains(&p.spread)
+                && (0.0..=2000.).contains(&p.above)
+                && (0.001..=200.).contains(&b.cover.response)
+                && b.cover.levels.is_finite()
+                && b.cover.levels.x >= 0.
+                && b.cover.levels.y <= 1.
+                && b.cover.levels.x <= b.cover.levels.y,
+            "Invalid projection on {}",
+            b.name
+        );
         let e = &b.erosion;
         ensure!(
             (1..=64).contains(&e.cycles)
@@ -216,6 +230,7 @@ impl Field {
             return Mask { id: b.id, data, transport: None, mean: 0. };
         }
         let input = self.mask(b.input);
+        let image = self.images.get(&b.cover.image);
         let distances =
             if b.domain == Domain::Runoff { self.runoff(b.drainage.travel) } else { self.proximity(b) };
         let filtered = b.slope.x > 0. || b.slope.y < 90.;
@@ -228,6 +243,22 @@ impl Field {
             let p = pos.xz();
             let mut k = match b.domain {
                 Domain::Painted => 0.,
+                Domain::Canopy | Domain::Image => {
+                    if let Some(data) = image {
+                        let mut value = data[i];
+                        if b.domain == Domain::Canopy {
+                            // Decode projected leaf area per ground area before
+                            // applying the artist's optical density response.
+                            let mass = value / (1. - value).max(1. / 65535.);
+                            value = 1. - (-mass * b.cover.response).exp();
+                        }
+                        let range = b.cover.levels;
+                        let v = ((value - range.x) / (range.y - range.x).max(1. / 65535.)).clamp(0., 1.);
+                        if b.outside { 1. - v } else { v }
+                    } else {
+                        0.
+                    }
+                }
                 Domain::Terrain => 1.,
                 Domain::Scour | Domain::Deposits => {
                     let signal = if b.domain == Domain::Scour {

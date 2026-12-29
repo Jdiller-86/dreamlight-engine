@@ -3,6 +3,7 @@ mod bake;
 mod biomes;
 mod chrome;
 mod cook;
+mod cover;
 mod drawer;
 mod fracture;
 mod gallery;
@@ -241,6 +242,7 @@ pub struct Editor {
     pub show_probes: bool,
     pub show_reflections: bool,
     bake: Option<bake::BakeJob>,
+    canopy_job: Option<cover::Job>,
     movie: record::MoviePanel,
     study: study::Panel,
     grading: grading::Panel,
@@ -339,6 +341,7 @@ impl Editor {
             show_probes: false,
             show_reflections: false,
             bake: None,
+            canopy_job: None,
             movie: Default::default(),
             study: Default::default(),
             grading: Default::default(),
@@ -1082,6 +1085,7 @@ impl Editor {
         self.last_action.clear();
         if !self.history.drag {
             self.poll_bake();
+            self.poll_canopy();
         }
         self.shortcuts(ui);
         if !self.maximized {

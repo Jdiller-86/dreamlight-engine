@@ -149,6 +149,7 @@ pub struct Field {
     pub masks: Vec<crate::ecology::Mask>,
     pub anchors: Vec<crate::ecology::Stamp>,
     pub(super) bare: Vec<Sample>,
+    pub(crate) images: HashMap<String, std::sync::Arc<Vec<f32>>>,
 }
 impl Field {
     pub fn load(t: &Terrain, root: &Path) -> Result<Self> {
@@ -182,7 +183,8 @@ impl Field {
                 generated_height(t, p)
             };
         });
-        let mut f = Self { spec: t.clone(), cells, stride, step, anchors, masks: vec![], bare: vec![] };
+        let images = crate::canopy::read_maps(t, root)?;
+        let mut f = Self { spec: t.clone(), cells, stride, step, anchors, masks: vec![], bare: vec![], images };
         f.spec.strokes.clear();
         f.relayer(0, n, 0, n);
         for s in &t.strokes {

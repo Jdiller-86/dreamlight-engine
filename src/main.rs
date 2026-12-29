@@ -18,6 +18,41 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Measure projected foliage area or shade for a terrain biome.
+    Canopy {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        /// Existing canopy layer id, or an unused id with --source.
+        #[arg(long)]
+        layer: Id,
+        /// A source object or group, including terrain populations.
+        #[arg(long)]
+        source: Option<Id>,
+        /// Litter weighs leaf area. Shade weighs projected area.
+        #[arg(long)]
+        mode: Option<String>,
+        /// Leaves, Opaque, Everything or Material.
+        #[arg(long)]
+        parts: Option<String>,
+        /// Select a single material slot.
+        #[arg(long)]
+        material: Option<String>,
+        /// Horizontal metres along X and Z per metre of fall.
+        #[arg(long, num_args = 2, allow_negative_numbers = true)]
+        drift: Vec<f32>,
+        /// Lateral spreading per metre above terrain.
+        #[arg(long)]
+        spread: Option<f32>,
+        /// Minimum height above ground in metres.
+        #[arg(long)]
+        above: Option<f32>,
+        /// Write the raw area map in 16-bit PNG format.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Install the capture and save the scene.
+        #[arg(long)]
+        apply: bool,
+    },
     /// Bake triangle coverage into an antialiased texture for leaf and cutout meshes.
     Silhouette {
         model: PathBuf,
@@ -353,6 +388,69 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Canopy {
+            scene,
+            layer,
+            source,
+            mode,
+            parts,
+            material,
+            drift,
+            spread,
+            above,
+            output,
+            apply,
+        }) => {
+            use dreamlight::canopy;
+            let path = bundled(&scene);
+            let root = root_of(&path);
+            let mut world = Scene::load(&path)?;
+            let land = world.terrain.as_mut().ok_or_else(|| anyhow::anyhow!("Scene needs terrain"))?;
+            if !land.biomes.iter().any(|b| b.id == layer) {
+                ensure!(source.is_some() && layer != 0, "Set --source when creating a new canopy layer");
+                land.biomes.push(Biome {
+                    id: layer,
+                    name: format!("Canopy {layer}"),
+                    domain: Domain::Canopy,
+                    ..Default::default()
+                });
+            }
+            let b = land.biomes.iter_mut().find(|b| b.id == layer).unwrap();
+            ensure!(b.domain == Domain::Canopy, "Layer {layer} already has a different source");
+            let p = &mut b.cover.projection;
+            if let Some(value) = source {
+                p.source = value;
+            }
+            if let Some(mode) = mode {
+                p.model = serde_json::from_value(mode.into())?;
+            }
+            if let Some(parts) = parts {
+                p.parts = serde_json::from_value(parts.into())?;
+            }
+            if let Some(slot) = material {
+                p.parts = Intercept::Material;
+                p.material = slot;
+            }
+            if !drift.is_empty() {
+                p.drift = glam::Vec2::from_slice(&drift);
+            }
+            if let Some(v) = spread {
+                p.spread = v;
+            }
+            if let Some(v) = above {
+                p.above = v;
+            }
+            let data = canopy::capture(&world, layer, root)?;
+            if let Some(file) = output {
+                ensure!(project::ext(&file.to_string_lossy()) == "png", "Use a .png output path");
+                atomic_write(&file, &data.encode()?)?;
+            }
+            if apply {
+                data.apply(&mut world, root)?;
+                world.save(&path)?;
+            }
+            println!("{}", serde_json::to_string_pretty(&data)?);
+        }
         Some(Command::Silhouette { model, material, uv, size, output }) => {
             ensure!(project::ext(&output.to_string_lossy()) == "png", "Choose a PNG file for coverage");
             let mask = dreamlight::assets::coverage::silhouette(&model, &material, uv, size)?;
