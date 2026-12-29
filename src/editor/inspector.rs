@@ -412,6 +412,27 @@ fn scatter(ui: &mut Ui, s: &mut Scatter) {
     s.variants = s.variants.max(1);
     value(ui, "Cull distance", &mut s.distance, 1.0..=65536., 0.5);
 }
+fn mist(ui: &mut Ui, v: &mut Mist) {
+    combo(ui, "Shape", &mut v.shape, FogShape::ALL);
+    ui.small("Scale gives the full size in metres. Rotate and move the volume with its transform.");
+    let mut clear = v.clear > 0.;
+    if ui.checkbox(&mut clear, "Clear existing fog").changed() {
+        v.clear = if clear { 1. } else { 0. };
+    }
+    if clear {
+        slider(ui, "Removal", &mut v.clear, 0.001..=1.);
+    } else {
+        rgb(ui, "Tint", &mut v.tint);
+        value(ui, "Density / m", &mut v.density, 0.0..=4., 0.0005);
+    }
+    slider(ui, "Feather", &mut v.feather, 0.001..=1.);
+    slider(ui, "Variation", &mut v.detail, 0.0..=1.);
+    if v.detail > 0. {
+        value(ui, "Scale (m)", &mut v.scale, 0.01..=500., 0.02);
+        vector(ui, "Drift (m/s)", &mut v.velocity, 0.01);
+    }
+}
+
 fn emitter(ui: &mut Ui, e: &mut Emitter) {
     ui.checkbox(&mut e.enabled, "Enabled");
     combo(ui, "Preset", &mut e.effect, Effect::ALL);
@@ -567,6 +588,27 @@ impl Editor {
             slider(ui, "Anisotropy", &mut w.anisotropy, 0.0..=0.92);
             slider(ui, "Light shafts", &mut w.shafts, 0.0..=4.);
             slider(ui, "Wind", &mut w.wind, 0.0..=3.);
+        });
+        section(ui, ic::CLOUD_SUN, "Volumetric light", false, |ui| {
+            let a = &mut w.air;
+            ui.checkbox(&mut a.enabled, "Light fog in 3D");
+            ui.small("Mist volumes also enable this pass. View Scattering to isolate the light in the air.");
+            value(ui, "Range (m)", &mut a.range, 1.0..=2000., 0.2);
+            slider(ui, "Local lights", &mut a.lights, 0.0..=20.);
+            slider(ui, "History", &mut a.history, 0.0..=0.98);
+            slider(ui, "Variation", &mut a.detail, 0.0..=1.);
+            if a.detail > 0. {
+                value(ui, "Scale (m)", &mut a.scale, 0.01..=500., 0.05);
+                value(ui, "Drift X (m/s)", &mut a.drift.x, -100.0..=100., 0.01);
+                value(ui, "Drift Z (m/s)", &mut a.drift.y, -100.0..=100., 0.01);
+            }
+            if ui.selectable_label(self.options.view == ViewMode::Scattering, "Isolate scattering").clicked() {
+                self.options.view = if self.options.view == ViewMode::Scattering {
+                    ViewMode::Lit
+                } else {
+                    ViewMode::Scattering
+                };
+            }
         });
         section(ui, ic::CLOUD_RAIN, "Weather", false, |ui| {
             slider(ui, "Wetness", &mut w.wetness, 0.0..=1.);
@@ -1189,6 +1231,7 @@ impl Editor {
                     ui.colored_label(WARM, "Add a rigid body for impact detection.");
                 }
             });
+            component(ui,ic::CLOUD,"Mist volume",true,&mut e.mist,mist);
             component(ui, ic::SPARKLE, "Emitter", true, &mut e.emitter, |ui, b| {
                 emitter(ui, b);
                 if ui.button("Preview burst").clicked() {
@@ -1288,6 +1331,7 @@ impl Editor {
                 add!(scatter, "Scatter");
                 add!(animation, "Animation");
                 add!(agent, "Agent");
+                add!(mist,"Mist volume");
                 add!(emitter, "Emitter");
                 add!(sound, "Audio");
                 if ui.button("Event rule").clicked() {

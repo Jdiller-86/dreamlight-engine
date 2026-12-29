@@ -59,6 +59,7 @@ pub fn run(
                 gpu_ms.push(t.total);
                 totals.shadows += t.shadows;
                 totals.geometry += t.geometry;
+                totals.volume += t.volume;
                 totals.lighting += t.lighting;
                 totals.post += t.post;
                 totals.total += t.total;
@@ -72,7 +73,7 @@ pub fn run(
     } else {
         json!({
             "shadows":totals.shadows/n, "geometry":totals.geometry/n,
-            "lighting":totals.lighting/n, "post":totals.post/n, "total":totals.total/n,
+            "volume":totals.volume/n, "lighting":totals.lighting/n, "post":totals.post/n, "total":totals.total/n,
             "p50":percentile(&gpu_ms,0.5),"p95":percentile(&gpu_ms,0.95)
         })
     };
@@ -83,7 +84,8 @@ pub fn run(
         "wall_ms":{"mean":mean,"p50":percentile(&times,0.5),"p95":percentile(&times,0.95),"p99":percentile(&times,0.99)},
         "equivalent_fps":1000./mean, "cpu_encode_mean_ms":cpu.iter().sum::<f32>()/n, "gpu_ms":gpu,
         "mean_geometry_triangles":(visible/frames as f64) as u64,"mean_shadow_triangles":(shadows/frames as f64) as u64,
-        "mean_draws":draws/frames as f64,"material_bytes":renderer.stats.textures,"geometry_bytes":renderer.stats.meshes
+        "mean_draws":draws/frames as f64,"material_bytes":renderer.stats.textures,"geometry_bytes":renderer.stats.meshes,
+        "volume_bytes":renderer.stats.voxel_bytes,"mist_volumes":renderer.stats.mist
     }))
 }
 

@@ -146,9 +146,33 @@ choices!(ViewMode {
     TerrainLayers,
     Reflections,
     ScreenBounce,
-    Sediment
+    Sediment,
+    Scattering
+});
+record!(Air {
+    enabled: bool = false,
+    range: f32 = 102.,
+    detail: f32 = 0.,
+    scale: f32 = 11.,
+    drift: Vec2 = Vec2::new(0.12, 0.05),
+    lights: f32 = 1.,
+    history: f32 = 0.82,
+});
+choices!(FogShape { Ellipsoid, Box });
+record!(Mist {
+    shape: FogShape = FogShape::Ellipsoid,
+    tint: Vec3 = Vec3::ONE,
+    density: f32 = 0.05,
+    feather: f32 = 0.55,
+    detail: f32 = 0.48,
+    scale: f32 = 2.6,
+    velocity: Vec3 = Vec3::new(0.12, 0., 0.05),
+    // A nonzero clearing strength removes fog instead of adding it.
+    clear: f32 = 0.,
 });
 record!(Environment {
+    #[serde(skip_serializing_if = "unchanged")]
+    air: Air = Air::default(),
     sun_azimuth: f32 = -36.,
     sun_altitude: f32 = 34.,
     sun_color: Vec3 = Vec3::new(1., 0.86, 0.66),
@@ -952,6 +976,8 @@ record!(Entity {
     body: Option<Body> = None,
     breakable: Option<Breakable> = None,
     emitter: Option<Emitter> = None,
+    #[serde(skip_serializing_if="Option::is_none")]
+    mist: Option<Mist> = None,
     sound: Option<Sound> = None,
     animation: Option<Animation> = None,
     agent: Option<Agent> = None,
@@ -1220,6 +1246,32 @@ impl Scene {
         Ok(())
     }
     pub fn validate(&self) -> Result<()> {
+        let air = &self.environment.air;
+        ensure!(
+            (1.0..=2000.).contains(&air.range)
+                && (0.0..=1.).contains(&air.detail)
+                && (0.01..=500.).contains(&air.scale)
+                && air.drift.is_finite()
+                && (0.0..=20.).contains(&air.lights)
+                && (0.0..=0.98).contains(&air.history),
+            "Invalid volumetric lighting settings"
+        );
+        for e in &self.entities {
+            if let Some(v) = &e.mist {
+                ensure!(
+                    (0.0..=4.).contains(&v.density)
+                        && (0.001..=1.).contains(&v.feather)
+                        && (0.0..=1.).contains(&v.detail)
+                        && (0.0..=1.).contains(&v.clear)
+                        && (0.01..=500.).contains(&v.scale)
+                        && v.tint.is_finite()
+                        && v.tint.min_element() >= 0.
+                        && v.velocity.is_finite(),
+                    "Invalid fog volume on {}",
+                    e.name
+                );
+            }
+        }
         self.post.grade.validate()?;
         let c = &self.post.contact_light;
         ensure!(

@@ -1141,6 +1141,16 @@ impl Editor {
                     );
                     quiet(ui, format!("Meshes     {:.1} MiB", stats.meshes as f64 / 1048576.));
                     quiet(ui, format!("Textures     {:.1} MiB", stats.textures as f64 / 1048576.));
+                    if stats.voxel_bytes > 0 {
+                        quiet(
+                            ui,
+                            format!(
+                                "Air     {:.1} MiB  ·  {} volumes",
+                                stats.voxel_bytes as f64 / 1048576.,
+                                stats.mist
+                            ),
+                        );
+                    }
                     if stats.stain_bytes > 0 {
                         quiet(ui, format!("Surface marks     {:.2} MiB", stats.stain_bytes as f64 / 1048576.));
                     }
@@ -1161,6 +1171,7 @@ impl Editor {
                         for (label, v, color) in [
                             ("Shadows", t.shadows, WARM),
                             ("Geometry", t.geometry, SKY),
+                            ("Volume", t.volume, Color::from_rgb(143, 189, 240)),
                             ("Lighting", t.lighting, MINT),
                             ("Post", t.post, Color::from_rgb(207, 170, 255)),
                         ] {

@@ -8,6 +8,7 @@ use wgpu as w;
 pub struct GpuTimes {
     pub shadows: f32,
     pub geometry: f32,
+    pub volume: f32,
     pub lighting: f32,
     pub post: f32,
     pub total: f32,
@@ -17,7 +18,7 @@ pub(crate) struct Timer {
     resolve: w::Buffer,
     readback: w::Buffer,
 }
-const COUNT: u32 = 5;
+const COUNT: u32 = 6;
 impl Timer {
     pub fn new(gpu: &Gpu) -> Option<Self> {
         if !gpu.device.features().contains(w::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS) {
@@ -44,7 +45,7 @@ impl Timer {
         encoder.write_timestamp(&self.set, index);
     }
     pub fn end(&self, encoder: &mut w::CommandEncoder) {
-        self.mark(encoder, 4);
+        self.mark(encoder, 5);
         encoder.resolve_query_set(&self.set, 0..COUNT, &self.resolve, 0);
         encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.readback, 0, COUNT as u64 * 8);
     }
@@ -56,9 +57,10 @@ impl Timer {
         Ok(GpuTimes {
             shadows: ms(0, 1),
             geometry: ms(1, 2),
-            lighting: ms(2, 3),
-            post: ms(3, 4),
-            total: ms(0, 4),
+            volume: ms(2, 3),
+            lighting: ms(3, 4),
+            post: ms(4, 5),
+            total: ms(0, 5),
         })
     }
 }

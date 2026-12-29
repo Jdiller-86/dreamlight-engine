@@ -56,6 +56,18 @@ Choose **High** or **Ultra** and go to **Environment → Rendering → Screen-sp
 
 The effect uses surfaces visible to the camera. Keep a diffuse probe bake for offscreen surfaces. Low and Balanced use a simpler occlusion pass. Turning the effect off preserves the sliders.
 
+## Shape light in the air
+
+In **Environment → Volumetric light**, enable **Light fog in 3D**. Set **Range** to cover the region you can see. In **Atmosphere**, adjust the overall density, clear distance and falloff. Try a low sun angle and increase **Light shafts** to make openings between the trees visible. In Canopy the large valley bank sits behind the tram, keeping the cabin clear. **Isolate scattering** shows the contribution from the air at each visible surface.
+
+Use **Create → Mist volume** or search for it with **Ctrl+P**. Placing a volume turns on 3D lighting even if the environment switch is off. You can also add the component to an existing entity.
+
+1. Choose an ellipsoid or box. Scale sets its full size in metres. Move or rotate the wireframe to cover a gap, a hollow or the space around a light.
+2. Set the tint, density and feather. Variation gives the volume uneven density. Scale controls the size of the patches and drift sets their speed in world coordinates.
+3. To open a clear path, add a second volume and enable **Clear existing fog**. A removal value of one clears the center. Clearings affect all overlapping fog regardless of their order in the hierarchy.
+
+Press **F2** to check the volume pass and grid memory. Low and Balanced reduce grid resolution. A high history weight smooths moving shafts but may leave a trail after fast lighting changes. Local lights can illuminate fog even on the far side of a wall.
+
 ## Capture reflections
 
 Open **Lighting → Local reflections**. Fly the camera to an open space near a reflective object and choose **Add at camera**. Enable **Show influence boxes** to see which surfaces use that capture. Adjust the half size to match the distance to nearby walls, trees or rock faces. Overlap neighboring boxes along a moving object’s path. **Fade** is the width of the transition inside each box, in metres.

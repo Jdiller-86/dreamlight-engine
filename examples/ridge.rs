@@ -68,19 +68,27 @@ fn main() -> Result<()> {
         soil,
         environment: Environment {
             sky: "assets/sky/rocky_ridge_puresky.hdr".into(),
-            sun_azimuth: 49.15,
-            sun_altitude: 35.77,
+            sun_azimuth: 56.74,
+            sun_altitude: 40.68,
             sun_radius: 0.37,
             sun_color: Vec3::new(1., 0.859, 0.697),
-            sun_strength: 34.,
-            sky_light: 0.575,
+            sun_strength: 36.6,
+            sky_light: 0.526,
             sky_brightness: 1.2,
-            fog_density: 0.0205,
-            fog_falloff: 0.04,
-            fog_color: Vec3::new(0.185, 0.201, 0.223),
-            shafts: 0.353,
-            fog_start: 7.9,
-            anisotropy: 0.49,
+            air: Air {
+                enabled: true,
+                detail: 0.36,
+                scale: 8.75,
+                lights: 0.65,
+                range: 104.,
+                ..Default::default()
+            },
+            fog_density: 0.0078,
+            fog_falloff: 0.047,
+            fog_color: Vec3::new(0.17, 0.20, 0.238),
+            shafts: 0.414,
+            fog_start: 6.3,
+            anisotropy: 0.56,
             ground_color: Vec3::new(0.39, 0.31, 0.225),
             wind: 0.45,
             shadow_distance: 102.,
@@ -173,7 +181,15 @@ fn main() -> Result<()> {
         e.transform.rotation = Vec3::new(0., yaw, lean);
         let m = e.mesh.as_mut().unwrap();
         m.part = part;
-        m.surface.tint = tint.into();
+        m.surface.tint = match id {
+            109 => Vec3::new(1.24, 1.01, 0.85),
+            132 => Vec3::new(1.24, 0.88, 0.62),
+            133 => Vec3::new(1.21, 0.94, 0.68),
+            200 => Vec3::new(0.475, 0.50, 0.205),
+            201 => Vec3::new(0.465, 0.437, 0.195),
+            204 => Vec3::new(0.43, 0.46, 0.255),
+            _ => tint.into(),
+        };
         if key == "redwood" {
             m.surface.normal = 1.15;
         }
@@ -190,19 +206,19 @@ fn main() -> Result<()> {
     plant(103, "redwood", -15.6, -14., 2, 1.8, 63., 1.);
     plant(104, "redwood", -6.5, -24., 0, 0.73, 172., -4.);
     plant(105, "redwood", -0.55, -25., 1, 1.25, 166., -4.);
-    plant(106, "redwood", -1.75, -16.87, 3, 0.365, 137., -2.7);
+    plant(106, "redwood", -1.44, -16.81, 3, 0.425, 137., -2.7);
     plant(107, "redwood", 2.26, -23.71, 0, 0.36, 195., -2.);
     plant(108, "redwood", 13.89, -10.67, 2, 0.83, 59., 2.2);
     plant(109, "redwood", 6.33, -14.83, 1, 0.501, 101., 3.7);
-    plant(110, "redwood", 18.02, -15.71, 0, 0.91, 168., 1.);
+    plant(110, "redwood", 9.69, -12.79, 0, 0.8, 168., 1.);
     plant(111, "redwood", 8.76, -7.24, 3, 0.49, 216., 3.);
     plant(112, "redwood", -5.2, 4.5, 2, 0.71, 113., 2.);
     plant(113, "redwood", 8.5, 6., 1, 1.26, 34., -2.);
     plant(130, "snag", -3.4, -15.3, 1, 1.45, 74., -7.);
     plant(131, "snag", 6.18, -14.52, 0, 0.79, 139., 4.6);
-    plant(132, "snag", 6.82, -9.33, 3, 0.91, 95., 2.2);
-    plant(133, "snag", 7.7, -10.27, 1, 0.83, 102., -2.);
-    plant(134, "snag", 5.5, -6.7, 0, 0.71, 238., 2.3);
+    plant(132, "snag", 5.82, -9.35, 3, 0.91, 246., 1.7);
+    plant(133, "snag", 6.87, -10.57, 1, 0.83, 147., -1.5);
+    plant(134, "snag", 5.96, -6.7, 0, 0.71, 238., 2.3);
     plant(135, "snag", -2.586, -2.435, 1, 0.91, 254., -10.2);
     plant(136, "snag", -8., -4., 3, 1.2, 352., 13.);
     plant(137, "snag", 10.5, -27.6, 2, 1.07, 203., 1.);
@@ -222,7 +238,7 @@ fn main() -> Result<()> {
     plant(170, "hazel_tree", -3.8, -6.7, -1, 1.1, 348., -9.);
     plant(171, "hazel_tree", -3.12, -12.8, -1, 0.96, 187., -2.);
     plant(172, "hazel_tree", -8.3, -15., -1, 1.79, 196., 2.);
-    plant(173, "hazel_tree", 6.02, -8.6, -1, 0.69, 187., -5.);
+    plant(173, "hazel_tree", 5.59, -8.29, -1, 0.69, 187., -5.);
     plant(174, "hazel_tree", 6.72, -15., -1, 0.96, 144., 1.);
     plant(175, "hazel_tree", -4., -3.8, -1, 1.21, 166., -13.8);
     plant(176, "hazel_tree", 0.08, -19.9, -1, 1.3, 83., -3.);
@@ -1757,6 +1773,7 @@ fn main() -> Result<()> {
         }
     }
     dress_supports(&mut scene);
+    valley_air(&mut scene);
     if let Some(q) = finished.mask(17).and_then(|m| m.transport) {
         println!(
             "Rainfall  {:.5} m³ removed  {:.5} m³ settled  {:.1} mm cut  {:.1} mm fill",
@@ -1843,6 +1860,77 @@ fn footpath(scene: &Scene, root: &std::path::Path, land: &Field) -> Result<Seque
     let take = game.finish_walk_take("Boot tracks").unwrap();
     anyhow::ensure!(take.contacts.len() >= 5, "The trail is blocked");
     Ok(take)
+}
+
+fn valley_air(scene: &mut Scene) {
+    // Scattering and clearings share a physical scale with the terrain. A
+    // thin, moving layer near the trail sits in front of the denser valley.
+    let mut bank = |id,
+                    name: &str,
+                    position: [f32; 3],
+                    size: [f32; 3],
+                    tint: [f32; 3],
+                    density,
+                    feather,
+                    detail,
+                    scale| {
+        let mut e = Entity::new(id, name, position.into());
+        e.parent = 6;
+        e.transform.scale = size.into();
+        e.mist = Some(Mist { density, tint: tint.into(), feather, detail, scale, ..Default::default() });
+        scene.entities.push(e);
+    };
+    bank(830, "Silver veil", [8., 9., -34.5], [46., 29., 22.], [0.825, 0.945, 1.165], 0.037, 0.69, 0.56, 5.8);
+    bank(
+        831,
+        "Through the branches",
+        [-6.7, 6.9, -18.],
+        [12.4, 12., 17.],
+        [0.84, 0.93, 1.12],
+        0.057,
+        0.93,
+        0.61,
+        3.8,
+    );
+    bank(832, "Creek valley", [33., 1., -12.], [26., 23., 104.], [0.76, 0.896, 1.19], 0.043, 0.82, 0.6, 7.6);
+    bank(
+        833,
+        "Low crossing",
+        [-1.45, 3.15, -8.35],
+        [7.7, 2.3, 7.1],
+        [0.85, 0.945, 1.12],
+        0.014,
+        0.85,
+        0.38,
+        3.2,
+    );
+    bank(834, "Hollow", [4.7, 6.1, -21.46], [23., 6.4, 9.45], [0.83, 0.959, 1.23], 0.068, 0.9, 0.35, 3.7);
+    bank(835, "Lee side", [5.1, 5.6, -11.4], [8.92, 11.3, 15.4], [1.; 3], 0., 0.68, 0.14, 3.4);
+    bank(
+        836,
+        "Gap in the woods",
+        [-2.85, 6.95, -12.08],
+        [6.53, 10.45, 8.23],
+        [0.82, 0.93, 1.2],
+        0.042,
+        0.73,
+        0.59,
+        2.35,
+    );
+    bank(
+        837,
+        "Gully mist",
+        [11.24, 3.3, -12.28],
+        [7.66, 13.91, 17.3],
+        [0.81, 0.96, 1.2],
+        0.042,
+        0.78,
+        0.62,
+        2.45,
+    );
+    scene.get_mut(833).unwrap().transform.rotation = Vec3::new(0., 16., -3.5);
+    scene.get_mut(834).unwrap().transform.rotation = Vec3::new(-12., -3.1, 2.75);
+    scene.get_mut(835).unwrap().mist.as_mut().unwrap().clear = 0.79;
 }
 
 fn dress_supports(scene: &mut Scene) {

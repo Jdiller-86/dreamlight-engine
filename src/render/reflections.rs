@@ -273,10 +273,20 @@ pub(super) struct Bindings {
     pub group: w::BindGroup,
     uniform: w::Buffer,
     atlas: Option<Atlas>,
+    grid: w::TextureView,
+    view: w::TextureView,
+    sampler: w::Sampler,
     current: Settings,
 }
 impl Bindings {
-    fn upload(gpu: &Gpu, layout: &w::BindGroupLayout, sky: &Sky, atlas: Option<&Atlas>, bytes: &[u8]) -> Self {
+    fn upload(
+        gpu: &Gpu,
+        layout: &w::BindGroupLayout,
+        sky: &Sky,
+        grid: &w::TextureView,
+        atlas: Option<&Atlas>,
+        bytes: &[u8],
+    ) -> Self {
         let size = atlas.map_or(1, |a| a.size);
         let count = atlas.map_or(1, |a| a.centers.len() as u32);
         let texture = gpu.device.create_texture_with_data(
@@ -309,21 +319,37 @@ impl Bindings {
         let current = Settings::zeroed();
         let uniform =
             gpu.buffer("Reflection volumes", w::BufferUsages::UNIFORM | w::BufferUsages::COPY_DST, &[current]);
-        let group = gpu::bind(
+        let group = Self::bind(gpu, layout, sky, grid, &uniform, &view, &sampler);
+        Self { group, uniform, grid: grid.clone(), atlas: atlas.cloned(), current, view, sampler }
+    }
+    pub fn set_air(&mut self, gpu: &Gpu, layout: &w::BindGroupLayout, sky: &Sky, grid: &w::TextureView) {
+        self.grid = grid.clone();
+        self.group = Self::bind(gpu, layout, sky, grid, &self.uniform, &self.view, &self.sampler);
+    }
+    fn bind(
+        gpu: &Gpu,
+        layout: &w::BindGroupLayout,
+        sky: &Sky,
+        grid: &w::TextureView,
+        uniform: &w::Buffer,
+        view: &w::TextureView,
+        sampler: &w::Sampler,
+    ) -> w::BindGroup {
+        gpu::bind(
             gpu,
             "Reflections",
             layout,
             &[
                 uniform.as_entire_binding(),
-                w::BindingResource::TextureView(&view),
-                w::BindingResource::Sampler(&sampler),
+                w::BindingResource::TextureView(view),
+                w::BindingResource::Sampler(sampler),
                 w::BindingResource::TextureView(&sky.view),
+                w::BindingResource::TextureView(grid),
             ],
-        );
-        Self { group, uniform, atlas: atlas.cloned(), current }
+        )
     }
-    pub fn empty(gpu: &Gpu, layout: &w::BindGroupLayout, sky: &Sky) -> Self {
-        Self::upload(gpu, layout, sky, None, &[0; 48])
+    pub fn empty(gpu: &Gpu, layout: &w::BindGroupLayout, sky: &Sky, grid: &w::TextureView) -> Self {
+        Self::upload(gpu, layout, sky, grid, None, &[0; 48])
     }
     pub fn update(
         &mut self,
@@ -338,9 +364,9 @@ impl Bindings {
         if changed {
             *self = if let Some(atlas) = next {
                 let bytes = atlas.read(root)?;
-                Self::upload(gpu, layout, sky, Some(atlas), &bytes)
+                Self::upload(gpu, layout, sky, &self.grid, Some(atlas), &bytes)
             } else {
-                Self::empty(gpu, layout, sky)
+                Self::empty(gpu, layout, sky, &self.grid)
             };
         }
         let Some(atlas) = &self.atlas else { return Ok(changed) };

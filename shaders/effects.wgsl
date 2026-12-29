@@ -1,4 +1,6 @@
 @group(1) @binding(4) var scene_depth:texture_depth_2d;
+@group(2) @binding(2) var sprite_filter:sampler;
+@group(2) @binding(4) var air_field:texture_3d<f32>;
 struct ParticleVertex {
     @builtin(position) clip:vec4f,
     @location(0) tint:vec4f,
@@ -29,10 +31,15 @@ struct ParticleVertex {
     let age=v.tint.a;
     var alpha=shape*shape*(1.-age)*soft;
     if kind==2u || kind==3u || kind==6u {alpha*=smoothstep(0.,0.21,age);}
+    var air=vec4f(0.,0.,0.,1.);
+    if frame.air.x>0.{
+        let coord=air_coordinate(v.clip.xy*frame.resolution.zw,1./v.clip.w,vec3f(textureDimensions(air_field)));
+        air=textureSampleLevel(air_field,sprite_filter,coord,0.);
+    }
     if kind==2u {
         alpha*=0.63*(0.56+noise(v.uv*4.+age));
-        return vec4f(v.tint.rgb*alpha,alpha);
+        return vec4f((v.tint.rgb*air.a+air.rgb)*alpha,alpha);
     }
     if kind==5u {alpha*=0.50;}
-    return vec4f(v.tint.rgb*alpha,0.);
+    return vec4f(v.tint.rgb*(air.a*alpha),0.);
 }

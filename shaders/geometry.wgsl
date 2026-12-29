@@ -1065,6 +1065,10 @@ fn forward_layer(v:Raster,front:bool)->vec4f {
         color=base*a;
     }
     if a<=0.001{discard;}
+    if frame.air.x>0.{
+        let air=integrated_air(v.pos.xy*frame.resolution.zw,v.world);
+        return vec4f(air.rgb*opacity+(color+g.light.rgb*a)*air.a,opacity);
+    }
     return vec4f(mix(haze*opacity,color+g.light.rgb*a,fog),opacity);
 }
 @fragment fn glass_fs(v:Raster,@builtin(front_facing) front:bool)->@location(0) vec4f {

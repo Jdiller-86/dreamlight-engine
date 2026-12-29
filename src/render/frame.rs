@@ -107,6 +107,7 @@ pub struct Uniform {
     pages: [[u32; 4]; 16],
     contact: V,
     grade: V,
+    pub(super) air: V,
 }
 impl Uniform {
     pub(super) fn set_volume(&mut self, light: &Illumination, grid: &ProbeGrid) {
@@ -221,6 +222,7 @@ impl Uniform {
             prev_vp: vp.to_cols_array_2d(),
             prev_eye: camera.position.extend(options.time).into(),
             temporal: [0., 0., 0., -1.],
+            air: [0.; 4],
             atmosphere: [
                 env.fog_start.max(0.),
                 env.anisotropy.clamp(-0.85, 0.95),
@@ -488,6 +490,8 @@ pub struct Pipelines {
     pub material: w::BindGroupLayout,
     pub screen: w::BindGroupLayout,
     pub reflections: w::BindGroupLayout,
+    pub(super) air: super::air::Pipelines,
+    grade_inputs: w::BindGroupLayout,
     grade: w::BindGroupLayout,
     inputs: w::BindGroupLayout,
     pub shadows: [[w::RenderPipeline; 4]; 3],
@@ -518,8 +522,10 @@ impl Pipelines {
             "Geometry and sky",
             &[Float, Float, Float, Uint, Depth, Shadow, Float, Comparison, Sampler, Sampler, Float],
         );
-        let reflections = layout(gpu, "Reflection captures", &[Uniform, Cubes, Sampler, Float]);
-        let inputs = layout(gpu, "Pass inputs", &[Float, Float, Float, Float, Float]);
+        let reflections = layout(gpu, "Reflection captures", &[Uniform, Cubes, Sampler, Float, Volume]);
+        let inputs = layout(gpu, "Pass inputs", &[Float, Float]);
+        let grade_inputs = layout(gpu, "Tone inputs", &[Float; 5]);
+        let air = super::air::Pipelines::new(gpu, &frame);
         let mesh_src = concat!(
             include_str!("../../shaders/common.wgsl"),
             "\n",
@@ -623,7 +629,7 @@ impl Pipelines {
         let grade = super::grade::layout(gpu);
         let tone = Pipeline {
             module: &light,
-            layouts: &[&frame, &screen, &inputs, &grade],
+            layouts: &[&frame, &screen, &grade_inputs, &grade],
             vertices: &[],
             colors: &[HDR],
             depth: None,
@@ -637,6 +643,8 @@ impl Pipelines {
             material,
             screen,
             reflections,
+            air,
+            grade_inputs,
             grade,
             inputs,
             shadows,
@@ -665,6 +673,7 @@ pub struct Targets {
     shadows: [w::TextureView; 3],
     pub screen: w::BindGroup,
     pub(super) reflections: super::reflections::Bindings,
+    pub(super) air: super::air::Grid,
     pub(super) grade: super::grade::Bindings,
     ambient: Target,
     bounce: Target,
@@ -746,22 +755,24 @@ impl Targets {
         let history = std::array::from_fn(|_| Target::new(gpu, "Temporal history", size, HDR));
         let output = Target::new(gpu, "Viewport", size, OUTPUT);
         let coc = Target::new(gpu, "Near defocus", smaller(8), F::R16Float);
+        let air = super::air::Grid::new(gpu, size, quality, cascades, shadow);
         let bind_input =
-            |sources: [&Target; 5]| bind(gpu, "Screen inputs", &pipes.inputs, &sources.map(|t| T(&t.view)));
-        let input = |[a, b, c, d]: [&Target; 4]| bind_input([a, b, c, d, a]);
+            |sources: [&Target; 5]| bind(gpu, "Tone inputs", &pipes.grade_inputs, &sources.map(|t| T(&t.view)));
+        let input =
+            |sources: [&Target; 2]| bind(gpu, "Screen inputs", &pipes.inputs, &sources.map(|t| T(&t.view)));
         let inputs = [
-            input([&colors[0]; 4]),
-            input([&ambient, &bounce, &ambient, &ambient]),
-            input([&lit; 4]),
-            input([&composite; 4]),
-            input([&bloom[0]; 4]),
-            input([&bloom[1]; 4]),
+            input([&colors[0]; 2]),
+            input([&ambient, &bounce]),
+            input([&lit; 2]),
+            input([&composite; 2]),
+            input([&bloom[0]; 2]),
+            input([&bloom[1]; 2]),
             bind_input([&composite, &bloom[0], &bloom[1], &bloom[2], &coc]),
-            input([&graded; 4]),
-            input([&graded, &history[1], &graded, &graded]),
-            input([&graded, &history[0], &graded, &graded]),
-            input([&history[0]; 4]),
-            input([&history[1]; 4]),
+            input([&graded; 2]),
+            input([&graded, &history[1]]),
+            input([&graded, &history[0]]),
+            input([&history[0]; 2]),
+            input([&history[1]; 2]),
         ];
         Self {
             size,
@@ -771,7 +782,8 @@ impl Targets {
             depth,
             shadows,
             screen,
-            reflections: super::reflections::Bindings::empty(gpu, &pipes.reflections, sky),
+            reflections: super::reflections::Bindings::empty(gpu, &pipes.reflections, sky, &air.integral),
+            air,
             grade: super::grade::Bindings::new(gpu, &pipes.grade),
             ambient,
             bounce,

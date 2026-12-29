@@ -48,6 +48,14 @@ The engine tests at most 1.4 million candidates per layer. The inspector reports
 2. The [pressure rasterizer](../src/terrain/pressure.rs) only touches nearby texels. Pages cover one square metre at 256 samples per axis. Border samples agree in world space. A [sparse cache](../src/render/impressions.rs) updates changed pages and drops distant ones. The original marks remain available to reconstruct them.
 3. The shader displaces the soil, compresses the existing grain and changes the surface response. **Pressure** shows the pressure, depression and displaced rim. Scrubbing a take backward restores earlier ground states.
 
+## Volumetric light
+
+The [air pass](../shaders/air.wgsl) uses a perspective grid, following the shared participating medium approach in [Hillaire’s SIGGRAPH presentation](https://advances.realtimerendering.com/s2015/). Slices are quadratic in forward depth. The near slices are shorter, and the integration scales the physical path length for oblique rays. The [renderer](../src/render/air.rs) allocates three RGBA16F volumes only while the effect is in use. At 1920 × 1080 High, two 240 × 135 × 72 scattering grids and a 240 × 135 × 73 integrated grid use about 53.6 MiB.
+
+Each cell accumulates extinction and tinted in-scattering from the global height profile and overlapping local shapes. A multiplicative clearing applies after the additive layers. Sunlight uses the cascaded maps and an anisotropic phase function. Point and spot lights have finite ranges and no shadow maps. Trilinear, world-space noise drifts in metres per second. Temporal filtering reprojects the previous cell center and reduces history weight when density changes. Camera cuts, changes to local shapes and changes to the sky and fog settings invalidate reuse.
+
+A second compute pass walks each column once and accumulates scattered light and transmittance at the slice boundaries. One lookup at the surface depth resolves the contribution to opaque geometry, sky, glass, water and particles. The grid ends at the specified range and uses up to 32 nearby volumes. Small sharp lights, dense animated volumes and fine shadow gaps can alias. With 3D lighting off and no active mist, the renderer uses analytic height fog and screen-space sun shafts. Diffuse and reflection bakes skip the grid.
+
 ## Light and motion
 
 The renderer uses a deferred material pass, direct sun, three cascaded shadow maps, local lights, image-based lighting and [atmospheric scattering](../shaders/lighting.wgsl). For indirect lighting the [baker](../src/render/volume.rs) renders six HDR faces per probe. Low-order directional coefficients store one diffuse bounce separately from sky visibility. Bakes are files referenced by the scene. Rebake after material, structure or lighting changes. Very narrow spaces can still exhibit light leaks.

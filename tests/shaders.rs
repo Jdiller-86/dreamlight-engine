@@ -26,6 +26,10 @@ fn effects_stages() {
     ));
 }
 #[test]
+fn atmospheric_scattering() {
+    validate(format!("{}\n{}", include_str!("../shaders/common.wgsl"), include_str!("../shaders/air.wgsl")));
+}
+#[test]
 fn screen_stages() {
     validate(format!(
         "{}\n{}\n{}",

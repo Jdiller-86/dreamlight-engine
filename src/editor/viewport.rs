@@ -686,6 +686,40 @@ impl Editor {
                 p.circle(pt, size, color, Pen::new(0.9, VOID));
             }
         }
+        for e in &self.scene.entities {
+            let Some(mist) = e.mist.as_ref().filter(|_| self.show_bounds || e.id == self.selection.id()) else {
+                continue;
+            };
+            let Some(pose) = poses.get(&e.id).filter(|p| p.active && p.visible) else { continue };
+            let world = |pt: Vec3| pose.model.transform_point3(pt * 0.5);
+            let tint = if mist.clear > 0. { WARM } else { SKY };
+            match mist.shape {
+                FogShape::Box => {
+                    let corner = |i: usize| {
+                        let sign = |flag| if i & flag == 0 { -1. } else { 1. };
+                        world(Vec3::new(sign(1), sign(2), sign(4)))
+                    };
+                    for i in 0..8 {
+                        for mask in [1, 2, 4] {
+                            if i & mask == 0 {
+                                view.line(p, corner(i), corner(i | mask), tint);
+                            }
+                        }
+                    }
+                }
+                FogShape::Ellipsoid => {
+                    for (u, v) in [(Vec3::X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::Z, Vec3::X)] {
+                        let arc = |i: usize| {
+                            let (s, c) = (std::f32::consts::TAU * i as f32 / 48.).sin_cos();
+                            world(s * u + c * v)
+                        };
+                        for i in 0..48 {
+                            view.line(p, arc(i), arc(i + 1), tint);
+                        }
+                    }
+                }
+            }
+        }
         if self.show_bounds || self.show_icons {
             for e in &self.scene.entities {
                 let Some(pose) = poses.get(&e.id).filter(|p| p.active) else { continue };
@@ -698,6 +732,8 @@ impl Editor {
                         ic::LIGHTBULB
                     } else if e.sound.is_some() {
                         ic::WAVEFORM
+                    } else if e.mist.is_some() {
+                        ic::CLOUD
                     } else if e.emitter.is_some() {
                         ic::SPARKLE
                     } else if !e.rules.is_empty() {

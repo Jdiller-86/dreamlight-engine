@@ -13,6 +13,7 @@ pub(super) const ADD: &[&str] = &[
     "torus",
     "point light",
     "spot light",
+    "mist volume",
     "particles",
     "sound",
     "trigger",
@@ -36,6 +37,8 @@ fn item(ui: &mut Ui, label: &str, keys: &str) -> bool {
 fn entity_icon(e: &Entity) -> (&'static str, Color) {
     if e.light.is_some() {
         (ic::LIGHTBULB, WARM)
+    } else if e.mist.is_some() {
+        (ic::CLOUD, SKY)
     } else if e.emitter.is_some() {
         (ic::SPARKLE, Color::from_rgb(211, 164, 255))
     } else if e.agent.is_some() {
@@ -152,7 +155,7 @@ impl Editor {
     pub(super) fn create_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(144.);
         for (i, &kind) in ADD.iter().enumerate() {
-            if [1, 8, 13, 16].contains(&i) {
+            if [1, 8, 14, 17].contains(&i) {
                 ui.separator();
             }
             let mut title = kind.to_string();

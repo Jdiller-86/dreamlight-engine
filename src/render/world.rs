@@ -55,6 +55,8 @@ pub struct RenderStats {
     pub objects: [u32; 3],
     pub textures: u64,
     pub meshes: u64,
+    pub mist: u32,
+    pub voxel_bytes: u64,
     pub particles: u32,
     pub cpu_ms: f32,
     pub size: [u32; 2],

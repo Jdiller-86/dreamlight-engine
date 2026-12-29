@@ -32,6 +32,7 @@ struct Frame {
     pages: array<vec4u,16>,
     contact:vec4f, // world radius, solid thickness, bounce gain, unused
     grade:vec4f, // display look amount, ungraded fraction
+    air:vec4f, // range (zero for analytic fog), variation, inverse scale, local lights
 
 }
 struct Object {
@@ -112,6 +113,19 @@ struct ReflectionData { dims:vec4u, boxes:array<ReflectionBox,8> }
 @group(3) @binding(1) var local_env:texture_cube_array<f32>;
 @group(3) @binding(2) var local_filter:sampler;
 @group(3) @binding(3) var panorama:texture_2d<f32>;
+@group(3) @binding(4) var air_grid:texture_3d<f32>;
+
+fn air_coordinate(uv:vec2f,distance_z:f32,size:vec3f)->vec3f{
+    let edge=vec2f(0.5)/size.xy;
+    let screen=clamp(uv-frame.temporal.xy,edge,vec2f(1.)-edge);
+    let z=sqrt(clamp(distance_z/frame.air.x,0.,1.));
+    return vec3f(screen,(z*(size.z-1.)+0.5)/size.z);
+}
+fn integrated_air(uv:vec2f,p:vec3f)->vec4f{
+    let distance_z=-(frame.view*vec4f(p,1.)).z;
+    let coord=air_coordinate(uv,distance_z,vec3f(textureDimensions(air_grid)));
+    return textureSampleLevel(air_grid,local_filter,coord,0.);
+}
 fn local_radiance(p:vec3f,ray:vec3f,rough:f32,fallback:vec3f)->vec3f {
     if captures.dims.x==0u {return fallback;}
     let inv=1./max(abs(ray),vec3f(1.e-6));

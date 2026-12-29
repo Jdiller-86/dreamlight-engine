@@ -179,12 +179,13 @@ pub enum Slot {
     Depth,
     Array,
     Cubes,
+    Volume,
     Shadow,
     Sampler,
     Comparison,
 }
 impl Slot {
-    fn binding(self) -> w::BindingType {
+    pub(super) fn binding(self) -> w::BindingType {
         use w::{BindingType as B, TextureSampleType as Sample, TextureViewDimension as View};
         let tex = |sample_type, view_dimension| B::Texture { sample_type, view_dimension, multisampled: false };
         let buffer = |ty| B::Buffer { ty, has_dynamic_offset: false, min_binding_size: None };
@@ -195,6 +196,7 @@ impl Slot {
             Self::Uint => tex(Sample::Uint, View::D2),
             Self::Depth => tex(Sample::Depth, View::D2),
             Self::Array => tex(Sample::Float { filterable: true }, View::D2Array),
+            Self::Volume => tex(Sample::Float { filterable: true }, View::D3),
             Self::Cubes => tex(Sample::Float { filterable: true }, View::CubeArray),
             Self::Shadow => tex(Sample::Depth, View::D2Array),
             Self::Sampler => B::Sampler(w::SamplerBindingType::Filtering),
@@ -208,7 +210,7 @@ pub fn layout(gpu: &Gpu, name: &str, slots: &[Slot]) -> w::BindGroupLayout {
         .enumerate()
         .map(|(i, &slot)| w::BindGroupLayoutEntry {
             binding: i as u32,
-            visibility: w::ShaderStages::VERTEX_FRAGMENT,
+            visibility: w::ShaderStages::VERTEX_FRAGMENT | w::ShaderStages::COMPUTE,
             ty: slot.binding(),
             count: None,
         })

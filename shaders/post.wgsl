@@ -60,6 +60,10 @@ fn water_surface(p:vec3f,v:vec3f,d:f32,scene_p:vec3f,uv:vec2f)->vec3f {
     let highlight=pow(max(0.,dot(reflection,frame.sun.xyz)),540.)*frame.sun.w*frame.sun_color.rgb*sun_vis*7.;
     let foam=(1.-smoothstep(0.,0.13,thick))*smoothstep(0.72,0.98,h)*noise(p.xz*32.)*0.56;
     let surface=mix(body,reflected,min(1.,fresnel))+highlight+foam*vec3f(0.25,0.29,0.27);
+    if frame.air.x>0. {
+        let air=integrated_air(uv,p);
+        return surface*air.a+air.rgb;
+    }
     return mix(frame.fog.rgb*frame.sun_color.w,surface,transmittance(frame.eye.xyz,p));
 }
 @fragment fn surface_fs(s:Screen)->@location(0) vec4f {
@@ -209,7 +213,7 @@ fn focal_sample(uv:vec2f)->vec3f {
     let defocus=smoothstep(0.6,1.5,radius);
     return mix(center,mix(b,c,alpha),defocus);
 }
-@group(3) @binding(4) var grade_table:texture_3d<f32>;
+@group(3) @binding(5) var grade_table:texture_3d<f32>;
 @fragment fn tone_fs(s:Screen)->@location(0) vec4f {
     let uv=s.uv;
     if frame.modes.x!=0u && frame.modes.x!=8u {

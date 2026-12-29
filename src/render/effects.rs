@@ -55,7 +55,7 @@ impl Effects {
         };
         let pipeline = Pipeline {
             module: &shader,
-            layouts: &[&p.frame, &p.screen],
+            layouts: &[&p.frame, &p.screen, &p.reflections],
             vertices: &[Some(vertex)],
             colors: &[HDR],
             depth: None,
@@ -231,6 +231,7 @@ impl Effects {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(1, &targets.screen, &[]);
+        pass.set_bind_group(2, &targets.reflections.group, &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         pass.draw(0..6, 0..self.upload.len() as u32);
     }

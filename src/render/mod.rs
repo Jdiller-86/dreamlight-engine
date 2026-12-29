@@ -1,4 +1,5 @@
 //! Native deferred rendering, shared by editor, game and offline capture.
+mod air;
 mod effects;
 mod gpu;
 mod grade;
@@ -203,6 +204,26 @@ impl Renderer {
         {
             self.history.reset();
         }
+        let air = &scene.environment.air;
+        let volumetric = !options.baking
+            && !options.capture
+            && (air.enabled || scene.entities.iter().any(|e| e.mist.is_some()));
+        let (volumes, changed) =
+            self.targets.air.update(&self.gpu, &self.pipes.air, scene, camera.position, &poses, volumetric);
+        if changed {
+            self.targets.reflections.set_air(
+                &self.gpu,
+                &self.pipes.reflections,
+                &self.sky,
+                &self.targets.air.integral,
+            );
+            self.history.reset();
+        }
+        queue.stats.mist = volumes as u32;
+        queue.stats.voxel_bytes = self.targets.air.bytes();
+        if queue.stats.voxel_bytes > 0 {
+            uniform.air = [air.range, air.detail, 1. / air.scale.max(0.01), air.lights];
+        }
         let phase = self.history.sample(scene, camera, options, &mut uniform);
         self.inverse_view = glam::Mat4::from_cols_array_2d(&uniform.inv_vp);
         queue.buckets = std::mem::take(&mut self.batches);
@@ -230,6 +251,10 @@ impl Renderer {
             self.targets.bake(encoder, &self.pipes, group);
             return Ok(());
         }
+        self.targets.air.dispatch(encoder, &self.pipes.air, group);
+        if let Some(t) = &self.timer {
+            t.mark(encoder, 3);
+        }
         self.targets.lighting(encoder, &self.pipes, group);
         if options.capture {
             return Ok(());
@@ -244,7 +269,7 @@ impl Renderer {
             self.targets.transparent(encoder, &self.pipes, group, &self.resources, &sub);
         }
         if let Some(t) = &self.timer {
-            t.mark(encoder, 3);
+            t.mark(encoder, 4);
         }
         self.targets.post(encoder, &self.pipes, group, phase);
         if let Some(t) = &self.timer {

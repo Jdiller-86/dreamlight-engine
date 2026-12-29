@@ -15,7 +15,7 @@ pub(super) fn layout(gpu: &Gpu) -> w::BindGroupLayout {
     gpu.device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
         label: Some("Display color table"),
         entries: &[w::BindGroupLayoutEntry {
-            binding: 4,
+            binding: 5,
             visibility: w::ShaderStages::FRAGMENT,
             ty: w::BindingType::Texture {
                 sample_type: w::TextureSampleType::Float { filterable: true },
@@ -49,7 +49,7 @@ impl Bindings {
         let group = gpu.device.create_bind_group(&w::BindGroupDescriptor {
             label: Some("Creative grade"),
             layout,
-            entries: &[w::BindGroupEntry { binding: 4, resource: w::BindingResource::TextureView(&view) }],
+            entries: &[w::BindGroupEntry { binding: 5, resource: w::BindingResource::TextureView(&view) }],
         });
         Self { texture, group, source: None, previous: ColorGrade::default(), split: false }
     }

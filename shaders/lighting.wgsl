@@ -279,7 +279,7 @@ struct Ambient {
     let start=frame.atmosphere.x;
     let end=max(start,min(dist,frame.splits.z));
     var lit=0.;
-    if frame.water_color.w>0. && frame.fog.w>0. && frame.sun.w>0. {
+    if frame.air.x<=0. && frame.water_color.w>0. && frame.fog.w>0. && frame.sun.w>0. {
         let steps=select(select(select(36,56,frame.counts.y==3u),18,frame.counts.y==1u),10,frame.counts.y==0u);
         let ds=(end-start)/f32(steps);
         for(var i=0;i<steps;i++) {
@@ -311,7 +311,11 @@ fn occlusion_and_shafts(uv:vec2f,dist:f32)->Nearby {
     let inv=1./max(sum.z,0.000001);
     return Nearby(sum.xy*inv,gathered*inv);
 }
-fn fogged(color:vec3f,p:vec3f,dir:vec3f,shafts:f32)->vec3f {
+fn fogged(uv:vec2f,color:vec3f,p:vec3f,dir:vec3f,shafts:f32)->vec3f {
+    if frame.air.x>0.{
+        let air=integrated_air(uv,p);
+        return color*air.a+air.rgb;
+    }
     let trans=transmittance(frame.eye.xyz,p);
     let mu=dot(frame.sun.xyz,dir);
     let haze=frame.fog.rgb*(0.22+frame.sun_color.w*0.73);
@@ -427,12 +431,17 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
         contact=nearby.color;
     }
     let mode=frame.modes.x;
+    if mode==21u {
+        if frame.air.x<=0.{return vec4f(0.,0.,0.,1.);}
+        let scatter=integrated_air(s.uv,p).rgb;
+        return vec4f(sqrt(1.-exp(-3.*scatter)),1.);
+    }
     if depth_value>=1. {
         if baking{return vec4f(0.,0.,0.,-1.);}
         if frame.counts.w==2u{return vec4f(radiance(-v,0.)*frame.sun_color.w,1.);}
         if mode!=0u && mode!=8u { return vec4f(0.032,0.038,0.046,1.); }
         let end=frame.eye.xyz-v*min(110.,dist);
-        return vec4f(fogged(sky_color(-v),end,-v,ambient.y),1.);
+        return vec4f(fogged(s.uv,sky_color(-v),select(end,p,frame.air.x>0.),-v,ambient.y),1.);
     }
     let base=textureLoad(g_color,pix,0);
     let nr=textureLoad(g_normal,pix,0);
@@ -529,5 +538,5 @@ fn indirect_light(p:vec3f,n:vec3f)->vec4f {
     if unlit { color=albedo; }
     color+=max(extra.rgb,vec3f(0.));
     if baking{return vec4f(color,dist);}
-    return vec4f(fogged(color,p,-v,ambient.y),1.);
+    return vec4f(fogged(s.uv,color,p,-v,ambient.y),1.);
 }

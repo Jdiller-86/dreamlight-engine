@@ -628,6 +628,11 @@ impl Editor {
                 e.light = Some(Light { kind: LightKind::Spot, ..Default::default() });
                 e.transform.rotation.x = -48.;
             }
+            "mist volume" => {
+                e.mist = Some(Mist::default());
+                e.transform.scale = Vec3::new(7., 3., 7.);
+                e.transform.position.y += 1.;
+            }
             "particles" => e.emitter = Some(Emitter::default()),
             "sound" => {
                 e.sound =
