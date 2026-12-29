@@ -277,6 +277,8 @@ Projects, packaged games and offline movies use the built-in renderer. To ship y
 
 ## Check occlusion
 
+In **F2 → Profiler**, compare **Depth-first terrain** with direct shading. Stand among ferns and then face an open field. The first setting submits the ground twice. On the first draw it records the distance to the surface. On the second draw, leaves and rocks have covered some of that ground, so only exposed pixels need the full material. The profiler includes the extra triangles in the total. The Low preset always shades directly.
+
 Open **F2 → Profiler** and toggle **Cull hidden detail** while facing a wall, ridge or dense group of trees. Compare CPU, geometry and total time. The hidden count estimates how many objects the GPU omits after drawing solid surfaces. This option is off by default. Skipping distant objects can help in sheltered areas, while the extra depth pass can take longer than drawing them in open country.
 
 ## Grow a conifer

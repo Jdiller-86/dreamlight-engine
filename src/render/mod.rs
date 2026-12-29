@@ -249,7 +249,10 @@ impl Renderer {
         queue.buckets = std::mem::take(&mut self.batches);
         self.resources.queue(scene, &poses, &mut queue, options.time, phase.map(|_| &self.history));
         self.soil.submit(&mut queue);
-        let sub = queue.flatten(&self.resources)?;
+        let mut sub = queue.flatten(&self.resources)?;
+        if options.terrain_prepass && !options.baking && !options.capture && options.quality != Quality::Low {
+            sub.depth_first(&self.resources, &mut queue.stats);
+        }
         self.batches = std::mem::take(&mut queue.buckets);
         if let Some(costs) = &mut self.geometry_costs {
             *costs = sub.breakdown(&self.resources, &queue, scene);

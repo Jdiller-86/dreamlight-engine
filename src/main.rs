@@ -270,6 +270,9 @@ enum Command {
         /// Use same-frame GPU depth bounds to skip hidden instances.
         #[arg(long)]
         occlusion: bool,
+        /// Shade terrain immediately to compare the cost of depth-first terrain.
+        #[arg(long)]
+        direct_terrain: bool,
         /// Use a trusted folder of editable WGSL stages for this run.
         #[arg(long)]
         shaders: Option<PathBuf>,
@@ -331,6 +334,9 @@ enum Command {
         /// Measure same-frame GPU hidden-instance rejection.
         #[arg(long)]
         occlusion: bool,
+        /// Shade terrain immediately to compare the cost of depth-first terrain.
+        #[arg(long)]
+        direct_terrain: bool,
         /// Use a trusted folder of editable WGSL stages for this run.
         #[arg(long)]
         shaders: Option<PathBuf>,
@@ -827,6 +833,7 @@ fn main() -> Result<()> {
             grade_split,
             originals,
             occlusion,
+            direct_terrain,
             shaders,
             textures,
             breakdown,
@@ -879,6 +886,7 @@ fn main() -> Result<()> {
                         quality,
                         grade_split,
                         occlusion,
+                        terrain_prepass: !direct_terrain,
                         passage: sequence.and_then(|i| world.sequences[i].passage(time)),
                         ..Default::default()
                     },
@@ -966,16 +974,16 @@ fn main() -> Result<()> {
             sequence,
             output,
             occlusion,
+            direct_terrain,
             shaders,
         }) => {
             let quality = serde_json::from_value(quality.into())?;
-            let value = dreamlight::benchmark::run(
+            let value = dreamlight::benchmark::measure(
                 &bundled(&scene),
                 [width, height],
-                quality,
                 frames,
                 sequence,
-                occlusion,
+                Options { quality, occlusion, terrain_prepass: !direct_terrain, ..Default::default() },
                 shaders.as_deref(),
             )?;
             let text = serde_json::to_string_pretty(&value)?;

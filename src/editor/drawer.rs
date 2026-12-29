@@ -1228,6 +1228,11 @@ impl Editor {
                             });
                         }
                         ui.colored_label(MINT, format!("GPU     {:.2} ms", t.total));
+                        ui.add_enabled(self.options.quality!=Quality::Low,eg::Checkbox::new(&mut self.options.terrain_prepass,"Depth-first terrain"))
+                            .on_hover_text("Fill depth first so plants and rocks hide expensive soil shading. Low quality always draws directly.");
+                        if stats.terrain_prepass_triangles>0{
+                            quiet(ui,format!("Depth pass     {:.2} M triangles",stats.terrain_prepass_triangles as f64*1e-6));
+                        }
                         ui.checkbox(&mut self.options.occlusion, "Cull hidden detail").on_hover_text("Check GPU timing with this on and off. The extra pass helps when opaque objects hide many meshes.");
                         if self.options.occlusion {
                             quiet(

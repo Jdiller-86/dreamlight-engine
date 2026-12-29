@@ -15,7 +15,7 @@ struct Input {
     @builtin(instance_index) instance:u32,
 }
 struct Raster {
-    @builtin(position) pos:vec4f,
+    @invariant @builtin(position) pos:vec4f,
     @location(0) world:vec3f,
     @location(1) normal:vec3f,
     @location(2) tangent:vec4f,

@@ -57,3 +57,66 @@ fn foreground_masks_mixed_runs_without_losing_ids_or_using_stale_depth() -> Resu
     }
     Ok(())
 }
+
+// An opaque plane is coplanar with the flat ground. Depth ties must
+// pick the same owner in both paths, including with the GPU depth pyramid.
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn terrain_prepass_preserves_contacts_and_exact_depth_ties() -> Result<()> {
+    let mut scene = Scene {
+        terrain: Some(Terrain {
+            resolution: 64,
+            size: 16.,
+            tint: Vec3::new(0.12, 0.5, 0.12),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    scene.camera.position = Vec3::new(0., 4.5, 3.);
+    scene.camera.aim(Vec3::ZERO);
+    scene.post.temporal = false;
+    scene.environment.wind = 0.;
+    let mut flat = Entity::new(1, "Sheet", Vec3::ZERO).with_mesh("plane");
+    flat.transform.scale = Vec3::splat(4.);
+    flat.mesh.as_mut().unwrap().surface.tint = Vec3::new(1., 0.1, 0.1);
+    scene.entities.push(flat);
+    let mut tufts = Entity::new(2, "Ground cover", Vec3::ZERO).with_mesh("cube");
+    tufts.mesh.as_mut().unwrap().surface.coverage = Coverage::Cutout;
+    tufts.scatter =
+        Some(Scatter { count: 981, radius: 2.1, scale: glam::Vec2::splat(0.075), ..Default::default() });
+    scene.entities.push(tufts);
+    let mut renderer = Renderer::new(Gpu::headless()?, Path::new("."), [601, 361], Quality::High, "")?;
+    renderer.geometry_costs = Some(Vec::new());
+    for adaptive in [false, true] {
+        let terrain = scene.terrain.as_mut().unwrap();
+        terrain.detail.geometry = adaptive;
+        if adaptive {
+            terrain.detail.grain = 0.75;
+            terrain.detail.clods = [0.01; 4];
+            scene.entities[1].scatter.as_mut().unwrap().contact = Contact::Drape;
+            renderer.resize([575, 375], Quality::High, "")?;
+        }
+        for view in [ViewMode::ObjectId, ViewMode::BaseColor, ViewMode::Normals, ViewMode::Lit] {
+            let mut opt = Options { view, terrain_prepass: false, ..Default::default() };
+            renderer.render(&scene, &scene.camera, &opt)?;
+            let before = renderer.capture()?;
+            let total = renderer.stats.triangles;
+            assert_eq!(renderer.stats.terrain_prepass_triangles, 0);
+            for hzb in [false, true] {
+                opt.occlusion = hzb;
+                opt.terrain_prepass = true;
+                renderer.render(&scene, &scene.camera, &opt)?;
+                let after = renderer.capture()?;
+                let cost = renderer.stats.terrain_prepass_triangles;
+                assert!(cost > 0 && renderer.stats.triangles == total + cost);
+                assert_eq!(
+                    renderer.geometry_costs.as_ref().unwrap().iter().map(|m| m.triangles()).sum::<u64>(),
+                    total + cost
+                );
+                let changed = before.pixels().zip(after.pixels()).filter(|(a, b)| a != b).count();
+                assert_eq!(changed, 0, "{view:?} adaptive={adaptive} HZB={hzb}");
+            }
+        }
+    }
+    Ok(())
+}

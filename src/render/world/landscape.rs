@@ -202,7 +202,7 @@ impl TerrainMesh {
                     list.stats.objects[2 - level.min(2)] += 1;
                     list.stats.terrain_triangles += triangles;
                 }
-                let path = if pass == 0 { 1 } else { 3 };
+                let path = if pass == 0 { 0 } else { 3 };
                 list.buckets[pass].push((path, mat, geometry), 0, idx);
             }
             list.stats.submitted += 1;

@@ -70,6 +70,7 @@ pub struct RenderStats {
     pub culled_cells: u32,
     pub frame_bytes: u64,
     pub terrain_triangles: u64,
+    pub terrain_prepass_triangles: u64,
 }
 // Keep position and UV at full precision for both material and depth passes.
 // Rigid meshes share an all-zero second stream instead of storing twenty-four
@@ -1065,7 +1066,8 @@ impl Instance {
     }
     fn paths(&self) -> Paths {
         if self.flags[1] == 1 {
-            return Paths { geometry: 1, shadow: 3 };
+            // Path zero wins depth ties for both direct and depth-first terrain.
+            return Paths { geometry: 0, shadow: 3 };
         }
         if self.surface[3] < 0. {
             return Paths { geometry: 6, shadow: 0 };
@@ -1075,7 +1077,7 @@ impl Instance {
         let cutout = self.surface[3] > 0.;
         Paths {
             geometry: match (cutout, draped, coated) {
-                (false, false, false) => 0,
+                (false, false, false) => 1,
                 (false, false, true) => 2,
                 (false, true, _) => 3,
                 (true, false, false) => 5,
@@ -1182,6 +1184,7 @@ pub struct Submission {
     pub update: [bool; 3],
     pub indices: Vec<u32>,
     pub batches: [Vec<Batch>; 4],
+    pub prepass: usize,
     pub transparent: Vec<Batch>,
 }
 type BatchKey = (usize, usize, usize);
@@ -1505,6 +1508,22 @@ impl GeometryCost {
 }
 
 impl Submission {
+    // Camera batches are sorted by path. The first run already names all
+    // visible terrain tiles, so both phases can share one instance range.
+    pub(super) fn depth_first(&mut self, res: &Resources, stats: &mut RenderStats) {
+        let batches = &self.batches[0];
+        let n = batches.partition_point(|b| b.path == 0);
+        if n == 0 || n == batches.len() {
+            return;
+        }
+        self.prepass = n;
+        stats.terrain_prepass_triangles = batches[..n]
+            .iter()
+            .map(|b| (res.meshes[b.geo].ranges[b.lod].len() / 3) as u64 * b.instances.len() as u64)
+            .sum();
+        stats.draws += n as u32;
+        stats.triangles += stats.terrain_prepass_triangles;
+    }
     pub(super) fn breakdown(&self, res: &Resources, queue: &DrawList, scene: &Scene) -> Vec<GeometryCost> {
         let mut index = HashMap::<Id, GeometryCost>::new();
         for (pass, batches) in self.batches.iter().enumerate().chain(std::iter::once((4, &self.transparent))) {
@@ -1522,7 +1541,14 @@ impl Submission {
                     });
                     if pass == 0 || pass == 4 {
                         row.instances += 1;
-                        row.lod[b.lod] += count * if pass == 4 { 3 } else { 1 };
+                        let passes = if pass == 4 {
+                            3
+                        } else if b.path == 0 && self.prepass > 0 {
+                            2
+                        } else {
+                            1
+                        };
+                        row.lod[b.lod] += count * passes;
                     } else {
                         row.shadows[pass - 1] += count;
                     }

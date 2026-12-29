@@ -29,6 +29,8 @@ pub struct Options {
     pub grid: bool,
     pub grade_split: bool,
     pub occlusion: bool,
+    /// Draw displaced terrain depth first, then shade visible ground after other geometry.
+    pub terrain_prepass: bool,
     pub time: f32,
     pub passage: Option<crate::passage::Passage>,
 }
@@ -41,6 +43,7 @@ impl Default for Options {
             grid: false,
             grade_split: false,
             occlusion: false,
+            terrain_prepass: true,
             time: 0.,
             passage: None,
             preview_mask: 0,
@@ -559,6 +562,8 @@ pub struct Pipelines {
     inputs: w::BindGroupLayout,
     pub shadows: [[w::RenderPipeline; 4]; 3],
     pub geometry: [w::RenderPipeline; 6],
+    terrain_prepass: w::RenderPipeline,
+    terrain_resolve: w::RenderPipeline,
     transparency: [w::RenderPipeline; 2],
     transparent_depth: w::RenderPipeline,
     ambient: w::RenderPipeline,
@@ -627,14 +632,32 @@ impl Pipelines {
             blend: None,
         };
         let geometry = [
-            ("rigid_vs", "solid_fs"),
             ("land_vs", "land_fs"),
+            ("rigid_vs", "solid_fs"),
             ("rigid_vs", "coated_fs"),
             ("geometry_vs", "coated_fs"),
             ("geometry_vs", "geometry_fs"),
             ("rigid_vs", "cutout_fs"),
         ]
-        .map(|(vs, fs)| geo.build(gpu, vs, Some(fs)));
+        // A height field has one exposed side. At grazing angles the front
+        // and back faces of a crest can quantize to the same depth. Keep
+        // the upper surface and its normal for both draws.
+        .map(|(vs, fs)| geo.build_culled(gpu, vs, Some(fs), (vs == "land_vs").then_some(w::Face::Back)));
+        let terrain_prepass = Pipeline { colors: &[], depth: depth_state(false), ..geo }.build_culled(
+            gpu,
+            "land_vs",
+            None,
+            Some(w::Face::Back),
+        );
+        let mut equal = depth_state(false).unwrap();
+        equal.depth_compare = Some(w::CompareFunction::Equal);
+        equal.depth_write_enabled = Some(false);
+        let terrain_resolve = Pipeline { depth: Some(equal), ..geo }.build_culled(
+            gpu,
+            "land_vs",
+            Some("land_fs"),
+            Some(w::Face::Back),
+        );
         let transparent_depth = geo.build(gpu, "geometry_vs", Some("glass_depth"));
         let mut read_only = depth_state(false);
         read_only.as_mut().unwrap().depth_write_enabled = Some(false);
@@ -720,6 +743,8 @@ impl Pipelines {
             inputs,
             shadows,
             geometry,
+            terrain_prepass,
+            terrain_resolve,
             transparency,
             transparent_depth,
             ambient,
@@ -893,6 +918,21 @@ impl Targets {
         if let Some(t) = timer {
             t.mark(encoder, 1);
         }
+        let items = &sub.batches[0];
+        let hzb = visible.filter(|v| v.active());
+        let (terrain, rest) = items.split_at(sub.prepass);
+        // Exact same invariant vertex shader and tile set for depth and
+        // shading. Hidden detail can also test against this frame's ground.
+        if !terrain.is_empty() {
+            let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
+                label: Some("Terrain coverage"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(depth(&self.depth.view, true)),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, frame, &[]);
+            res.draw(&mut pass, terrain, std::slice::from_ref(&pipes.terrain_prepass));
+        }
         let surfaces = |encoder: &mut w::CommandEncoder,
                         items: &[Batch],
                         schedule: Option<&super::visibility::Visibility>| {
@@ -901,19 +941,22 @@ impl Targets {
             let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
                 label: Some(if clear { "Opaque and terrain" } else { "Visible detail" }),
                 color_attachments: &attachments,
-                depth_stencil_attachment: Some(depth(&self.depth.view, clear)),
+                depth_stencil_attachment: Some(depth(&self.depth.view, clear && terrain.is_empty())),
                 ..Default::default()
             });
             pass.set_bind_group(0, frame, &[]);
             res.submit(&mut pass, items, &pipes.geometry, schedule);
+            if !terrain.is_empty() && (hzb.is_none() || !clear) {
+                res.draw(&mut pass, terrain, std::slice::from_ref(&pipes.terrain_resolve));
+            }
         };
-        if let Some(schedule) = visible.filter(|v| v.active()) {
-            let (opaque, detail) = sub.batches[0].split_at(schedule.split);
+        if let Some(schedule) = hzb {
+            let (opaque, detail) = rest.split_at(schedule.split - sub.prepass);
             surfaces(encoder, opaque, None);
             schedule.dispatch(encoder, pipes.visibility.as_ref().unwrap(), timer.is_some());
             surfaces(encoder, detail, Some(schedule));
         } else {
-            surfaces(encoder, &sub.batches[0], None);
+            surfaces(encoder, rest, None);
         }
     }
     pub(super) fn transparent(
