@@ -26,6 +26,7 @@ pub struct Options {
     pub capture: bool,
     pub grid: bool,
     pub grade_split: bool,
+    pub occlusion: bool,
     pub time: f32,
 }
 impl Default for Options {
@@ -36,6 +37,7 @@ impl Default for Options {
             selected: 0,
             grid: false,
             grade_split: false,
+            occlusion: false,
             time: 0.,
             preview_mask: 0,
             hide_scatter: false,
@@ -325,14 +327,14 @@ impl ShadowCache {
 }
 
 pub struct FrameBuffers {
-    uniform: w::Buffer,
-    instances: w::Buffer,
+    pub(super) uniform: w::Buffer,
+    pub(super) instances: w::Buffer,
     joints: w::Buffer,
     lights: w::Buffer,
-    visible: w::Buffer,
+    pub(super) visible: w::Buffer,
     cached: std::sync::Weak<Vec<Instance>>,
     impressions: Option<w::TextureView>,
-    ground: w::Buffer,
+    pub(super) ground: w::Buffer,
     stains: Option<w::Buffer>,
     blank_stains: w::Buffer,
     fallback: w::TextureView,
@@ -491,11 +493,12 @@ pub struct Pipelines {
     pub screen: w::BindGroupLayout,
     pub reflections: w::BindGroupLayout,
     pub(super) air: super::air::Pipelines,
+    pub(super) visibility: Option<super::visibility::Kernels>,
     grade_inputs: w::BindGroupLayout,
     grade: w::BindGroupLayout,
     inputs: w::BindGroupLayout,
     pub shadows: [[w::RenderPipeline; 4]; 3],
-    pub geometry: [w::RenderPipeline; 4],
+    pub geometry: [w::RenderPipeline; 6],
     transparency: [w::RenderPipeline; 2],
     transparent_depth: w::RenderPipeline,
     ambient: w::RenderPipeline,
@@ -574,6 +577,8 @@ impl Pipelines {
         let geometry = [
             ("rigid_vs", "solid_fs"),
             ("land_vs", "land_fs"),
+            ("rigid_vs", "coated_fs"),
+            ("geometry_vs", "coated_fs"),
             ("geometry_vs", "geometry_fs"),
             ("rigid_vs", "cutout_fs"),
         ]
@@ -644,6 +649,7 @@ impl Pipelines {
             screen,
             reflections,
             air,
+            visibility: super::visibility::Kernels::new(gpu),
             grade_inputs,
             grade,
             inputs,
@@ -796,14 +802,14 @@ impl Targets {
             inputs,
         }
     }
-    pub(crate) fn geometry(
+    pub(super) fn geometry(
         &self,
         encoder: &mut w::CommandEncoder,
         pipes: &Pipelines,
         frame: &w::BindGroup,
         res: &Resources,
         sub: &Submission,
-        timer: Option<&super::timing::Timer>,
+        (timer, visible): (Option<&super::timing::Timer>, Option<&super::visibility::Visibility>),
     ) {
         for i in 0..3 {
             if !sub.update[i] {
@@ -821,15 +827,28 @@ impl Targets {
         if let Some(t) = timer {
             t.mark(encoder, 1);
         }
-        let attachments = self.colors.each_ref().map(|t| t.color(true));
-        let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
-            label: Some("Opaque and cutout surfaces"),
-            color_attachments: &attachments,
-            depth_stencil_attachment: Some(depth(&self.depth.view, true)),
-            ..Default::default()
-        });
-        pass.set_bind_group(0, frame, &[]);
-        res.draw(&mut pass, &sub.batches[0], &pipes.geometry);
+        let surfaces = |encoder: &mut w::CommandEncoder,
+                        items: &[Batch],
+                        schedule: Option<&super::visibility::Visibility>| {
+            let clear = schedule.is_none();
+            let attachments = self.colors.each_ref().map(|t| t.color(clear));
+            let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
+                label: Some(if clear { "Opaque and terrain" } else { "Visible detail" }),
+                color_attachments: &attachments,
+                depth_stencil_attachment: Some(depth(&self.depth.view, clear)),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, frame, &[]);
+            res.submit(&mut pass, items, &pipes.geometry, schedule);
+        };
+        if let Some(schedule) = visible.filter(|v| v.active()) {
+            let (opaque, detail) = sub.batches[0].split_at(schedule.split);
+            surfaces(encoder, opaque, None);
+            schedule.dispatch(encoder, pipes.visibility.as_ref().unwrap(), timer.is_some());
+            surfaces(encoder, detail, Some(schedule));
+        } else {
+            surfaces(encoder, &sub.batches[0], None);
+        }
     }
     pub(super) fn transparent(
         &self,

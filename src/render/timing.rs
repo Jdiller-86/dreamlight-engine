@@ -12,6 +12,8 @@ pub struct GpuTimes {
     pub lighting: f32,
     pub post: f32,
     pub total: f32,
+    pub hidden: u32,
+    pub hidden_triangles: u64,
 }
 pub(crate) struct Timer {
     set: w::QuerySet,
@@ -61,6 +63,8 @@ impl Timer {
             lighting: ms(3, 4),
             post: ms(4, 5),
             total: ms(0, 5),
+            hidden: 0,
+            hidden_triangles: 0,
         })
     }
 }

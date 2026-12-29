@@ -18,6 +18,7 @@ pub fn run(
     quality: Quality,
     frames: usize,
     sequence: Option<usize>,
+    occlusion: bool,
 ) -> Result<Value> {
     ensure!((1..=100000).contains(&frames), "Choose 1 to 100000 frames");
     ensure!(size.iter().all(|&v| (1..=8192).contains(&v)), "Invalid render size");
@@ -27,12 +28,14 @@ pub fn run(
     let authored = world.impressions.len();
     let gpu = Gpu::headless()?;
     let mut renderer = Renderer::new(gpu, scene.parent().unwrap(), size, quality, &world.environment.sky)?;
-    let mut opts = Options { quality, ..Default::default() };
+    let mut opts = Options { quality, occlusion, ..Default::default() };
     renderer.profile(true);
     let mut times = vec![];
     let mut gpu_ms = vec![];
     let mut cpu = vec![];
     let mut totals = GpuTimes::default();
+    let mut hidden = 0u64;
+    let mut hidden_tris = 0u64;
     let mut visible = 0f64;
     let mut shadows = 0f64;
     let mut draws = 0.;
@@ -60,6 +63,8 @@ pub fn run(
                 totals.shadows += t.shadows;
                 totals.geometry += t.geometry;
                 totals.volume += t.volume;
+                hidden += t.hidden as u64;
+                hidden_tris += t.hidden_triangles;
                 totals.lighting += t.lighting;
                 totals.post += t.post;
                 totals.total += t.total;
@@ -83,6 +88,7 @@ pub fn run(
         "warmup":warmup,"frames":frames,"mode":"offscreen, synchronized per frame, rendering only",
         "wall_ms":{"mean":mean,"p50":percentile(&times,0.5),"p95":percentile(&times,0.95),"p99":percentile(&times,0.99)},
         "equivalent_fps":1000./mean, "cpu_encode_mean_ms":cpu.iter().sum::<f32>()/n, "gpu_ms":gpu,
+        "occlusion_requested":occlusion,"mean_hidden_instances":hidden/frames as u64,"mean_hidden_triangles":hidden_tris/frames as u64,
         "mean_geometry_triangles":(visible/frames as f64) as u64,"mean_shadow_triangles":(shadows/frames as f64) as u64,
         "mean_draws":draws/frames as f64,"material_bytes":renderer.stats.textures,"geometry_bytes":renderer.stats.meshes,
         "volume_bytes":renderer.stats.voxel_bytes,"mist_volumes":renderer.stats.mist

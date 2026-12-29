@@ -1197,6 +1197,17 @@ impl Editor {
                             });
                         }
                         ui.colored_label(MINT, format!("GPU     {:.2} ms", t.total));
+                        ui.checkbox(&mut self.options.occlusion, "Cull hidden detail").on_hover_text("Check GPU timing with this on and off. The extra pass helps when opaque objects hide many meshes.");
+                        if self.options.occlusion {
+                            quiet(
+                                ui,
+                                format!(
+                                    "{} hidden · {:.2}M triangles",
+                                    t.hidden,
+                                    t.hidden_triangles as f32 / 1e6
+                                ),
+                            );
+                        }
                     } else {
                         quiet(ui, "Waiting for GPU timestamps");
                     }

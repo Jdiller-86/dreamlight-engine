@@ -9,6 +9,7 @@ pub mod reflections;
 mod temporal;
 mod thumbnail;
 mod timing;
+mod visibility;
 pub mod volume;
 pub use timing::GpuTimes;
 mod frame;
@@ -34,6 +35,7 @@ pub struct Renderer {
     pub generation: u64,
     pipes: Pipelines,
     frame: FrameBuffers,
+    visibility: visibility::Visibility,
     batches: [world::Buckets; 4],
     sky: Sky,
     targets: Targets,
@@ -69,6 +71,7 @@ impl Renderer {
             effects,
             pipes,
             frame,
+            visibility: Default::default(),
             batches: Default::default(),
             sky,
             targets,
@@ -99,6 +102,7 @@ impl Renderer {
         self.shadows.invalidate();
         self.history.reset();
         self.effects.clear();
+        self.visibility = Default::default();
         self.sky.key = "*".into();
         self.volume = None;
     }
@@ -117,6 +121,7 @@ impl Renderer {
             self.resources.use_blocks = blocks;
         }
         if new_sky || self.targets.size != size || self.targets.quality != quality {
+            self.visibility = Default::default();
             self.targets = Targets::new(&self.gpu, &self.pipes, &self.sky, size, quality);
             self.shadows.invalidate();
             self.history.reset();
@@ -135,7 +140,14 @@ impl Renderer {
         self.timer = if enabled { timing::Timer::new(&self.gpu) } else { None };
     }
     pub fn read_profile(&self) -> Result<Option<GpuTimes>> {
-        self.timer.as_ref().map(|t| t.read(&self.gpu)).transpose()
+        self.timer
+            .as_ref()
+            .map(|t| {
+                let mut times = t.read(&self.gpu)?;
+                self.visibility.counters(&self.gpu, &mut times)?;
+                Ok(times)
+            })
+            .transpose()
     }
     pub fn size(&self) -> [u32; 2] {
         self.targets.size
@@ -239,11 +251,36 @@ impl Renderer {
             self.hits.material_view = options.view == ViewMode::TerrainLayers;
         }
         self.frame.write(&self.gpu, &self.pipes, uniform, &queue, &sub)?;
+        self.visibility.reset();
+        if options.occlusion
+            && !options.baking
+            && !options.capture
+            && let Some(k) = &self.pipes.visibility
+        {
+            self.visibility.prepare(
+                &self.gpu,
+                k,
+                &self.frame,
+                &self.targets.depth,
+                &self.resources,
+                &sub.batches[0],
+            );
+            if self.timer.is_some() {
+                self.visibility.profile(&self.gpu);
+            }
+        }
         let group = &self.frame.group;
         if let Some(t) = &self.timer {
             t.mark(encoder, 0);
         }
-        self.targets.geometry(encoder, &self.pipes, group, &self.resources, &sub, self.timer.as_ref());
+        self.targets.geometry(
+            encoder,
+            &self.pipes,
+            group,
+            &self.resources,
+            &sub,
+            (self.timer.as_ref(), Some(&self.visibility)),
+        );
         if let Some(t) = &self.timer {
             t.mark(encoder, 2);
         }

@@ -177,6 +177,10 @@ For a denser check, run the CLI from the Studio folder. This example saves a new
 
 The check samples track poses against static triangle geometry. It can miss contacts between samples, wind motion and moving obstacles. Review the animation and replay gameplay after editing.
 
+## Check occlusion
+
+Open **F2 → Profiler** and toggle **Cull hidden detail** while facing a wall, ridge or dense group of trees. Compare CPU, geometry and total time. The hidden count estimates how many objects the GPU omits after drawing solid surfaces. This option is off by default. Skipping distant objects can help in sheltered areas, while the extra depth pass can take longer than drawing them in open country.
+
 ## Fit textures into graphics memory
 
 Press **F2** and select **Textures**. The largest material arrays appear first. Each line includes the dimensions, layer count, mip levels and memory used on the GPU. Hover the bar to see how large the full-precision version would be. Drag the drawer edge to see more rows.

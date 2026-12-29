@@ -93,7 +93,7 @@ pub struct GpuMesh {
     skin: Option<w::Buffer>,
     index: w::Buffer,
     format: w::IndexFormat,
-    ranges: [Range<u32>; 3],
+    pub(super) ranges: [Range<u32>; 3],
     pub bounds: Bounds,
 }
 impl GpuMesh {
@@ -255,7 +255,7 @@ pub struct Resources {
     pub field: Option<Arc<Field>>,
     patches: Patches,
     models: HashMap<String, Loaded>,
-    meshes: Vec<GpuMesh>,
+    pub(super) meshes: Vec<GpuMesh>,
     rigid: w::Buffer,
     groups: Vec<w::BindGroup>,
     textures: HashMap<Vec<Maps>, (usize, MaterialViews)>,
@@ -888,6 +888,15 @@ impl Resources {
         list.stats.lights = list.lights.len() as u32;
     }
     pub fn draw(&self, pass: &mut w::RenderPass<'_>, set: &[Batch], pipes: &[w::RenderPipeline]) {
+        self.submit(pass, set, pipes, None)
+    }
+    pub(super) fn submit(
+        &self,
+        pass: &mut w::RenderPass<'_>,
+        set: &[Batch],
+        pipes: &[w::RenderPipeline],
+        visible: Option<&super::visibility::Visibility>,
+    ) {
         let Some(first) = set.first() else { return };
         // Rebind the terrain's existing material as a second read-only set.
         // All objects share its exact layers, mip chains and sampler.
@@ -898,7 +907,7 @@ impl Resources {
         let mut pipeline = None;
         let mut skinned = false;
         pass.set_vertex_buffer(1, self.rigid.slice(..));
-        for b in set {
+        for (i, b) in set.iter().enumerate() {
             if pipeline != Some(b.path) {
                 pass.set_pipeline(&pipes[b.path]);
                 pipeline = Some(b.path);
@@ -917,7 +926,12 @@ impl Resources {
                 pass.set_index_buffer(m.index.slice(..), m.format);
                 bound = Some(b.geo);
             }
-            pass.draw_indexed(m.ranges[b.lod].clone(), 0, b.instances.clone());
+            if let Some(schedule) = visible {
+                let (args, offset) = schedule.indirect(i);
+                pass.draw_indexed_indirect(args, offset);
+            } else {
+                pass.draw_indexed(m.ranges[b.lod].clone(), 0, b.instances.clone());
+            }
         }
     }
 }
@@ -934,18 +948,18 @@ impl Instance {
             return Paths { geometry: 1, shadow: 3 };
         }
         if self.surface[3] < 0. {
-            return Paths { geometry: 4, shadow: 0 };
+            return Paths { geometry: 6, shadow: 0 };
         }
         let draped = (self.flags[3] & (3 << 18)) != 0;
         let coated = self.flags[3] >> 25 != 0;
         let cutout = self.surface[3] > 0.;
         Paths {
-            geometry: if draped || coated {
-                2
-            } else if cutout {
-                3
-            } else {
-                0
+            geometry: match (cutout, draped, coated) {
+                (false, false, false) => 0,
+                (false, false, true) => 2,
+                (false, true, _) => 3,
+                (true, false, false) => 5,
+                (true, _, _) => 4,
             },
             shadow: if draped {
                 1
@@ -1028,11 +1042,11 @@ impl Instance {
 }
 
 pub struct Batch {
-    path: usize,
-    geo: usize,
+    pub(super) path: usize,
+    pub(super) geo: usize,
     mat: usize,
-    lod: usize,
-    instances: Range<u32>,
+    pub(super) lod: usize,
+    pub(super) instances: Range<u32>,
 }
 #[derive(Default)]
 pub struct Submission {
@@ -1238,12 +1252,12 @@ impl DrawList {
                 self.stats.visible += 1;
                 self.stats.objects[lod] += 1;
             }
-            if paths.geometry == 4 {
+            if paths.geometry == 6 {
                 if i == 0 {
                     if self.shade_transparency {
                         self.transparent.push((d, mat, geo, lod, idx));
                     } else {
-                        self.buckets[0].push((2, mat, geo), lod, idx);
+                        self.buckets[0].push((3, mat, geo), lod, idx);
                     }
                 }
                 break;

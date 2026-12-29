@@ -825,6 +825,7 @@ struct GBuffer {
 // Literal paths let the driver remove unneeded terrain and alpha work.
 @fragment fn solid_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {return shade(v,front,0u);}
 @fragment fn land_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {return shade(v,front,1u);}
+@fragment fn coated_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {return shade(v,front,4u);}
 @fragment fn geometry_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {return shade(v,front,2u);}
 @fragment fn cutout_fs(v:Raster,@builtin(front_facing) front:bool)->GBuffer {return shade(v,front,3u);}
 fn shade(v:Raster,front:bool,path:u32)->GBuffer {
@@ -835,7 +836,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     var point=v;
     var coat=select(0.,1.,is_land);
     let width=1.5*sq(f32(o.flags.w>>25u)/127.);
-    if path==2u && width>0. && frame.land.w!=0u {
+    if (path==2u || path==4u) && width>0. && frame.land.w!=0u {
         substrate=objects[frame.land.x];
         let grid=substrate.model[0];
         let p=v.world;
@@ -918,6 +919,9 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     // at distance instead of sampling frequencies above the pixel footprint.
     let wear=select(f32((o.flags.w>>1u)&255u)/255.,0.,is_land);
     let footprint=max(length(dpdx(v.local)),length(dpdy(v.local)));
+    // Only alpha-tested paths can discard. Keep derivatives together before
+    // rejecting fragments so opaque materials retain early depth rejection.
+    if (path==2u || path==3u) && base.a<o.surface.w {discard;}
     if wear>0. && o.emission.w==0. && luma(o.emission.rgb)<0.01 && rough>0.22 {
         let p=v.local;
         let q=vec2f(p.x-p.z*0.73,p.y+0.13*p.z);
@@ -970,7 +974,6 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         rough=mix(rough,0.7,amount);
     }
     let bits=(u32(clamp(o.emission.w,0.,1.)*127.)<<24u)|select(o.flags.w<<31u,0u,is_land);
-    if path>=2u && base.a<o.surface.w {discard;}
     let old_uv=v.last.xy/max(v.last.w,0.0001)*vec2f(0.5,-0.5)+0.5;
     let motion=v.pos.xy*frame.resolution.zw-frame.temporal.xy-old_uv;
     var glow=select(o.emission.rgb*s.glow,s.glow,o.flags.y==1u);

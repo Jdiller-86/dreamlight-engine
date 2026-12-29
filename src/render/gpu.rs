@@ -29,7 +29,8 @@ impl Gpu {
         let features = adapter.features()
             & (w::Features::TIMESTAMP_QUERY
                 | w::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
-                | w::Features::TEXTURE_COMPRESSION_BC);
+                | w::Features::TEXTURE_COMPRESSION_BC
+                | w::Features::INDIRECT_FIRST_INSTANCE);
         let limits = w::Limits::default().using_resolution(adapter.limits());
         let (device, queue) = adapter
             .request_device(&w::DeviceDescriptor {

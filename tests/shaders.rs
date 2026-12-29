@@ -26,6 +26,14 @@ fn effects_stages() {
     ));
 }
 #[test]
+fn compact_visible_indices() {
+    validate(format!(
+        "{}\n{}",
+        include_str!("../shaders/common.wgsl"),
+        include_str!("../shaders/visibility.wgsl")
+    ));
+}
+#[test]
 fn atmospheric_scattering() {
     validate(format!("{}\n{}", include_str!("../shaders/common.wgsl"), include_str!("../shaders/air.wgsl")));
 }

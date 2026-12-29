@@ -158,6 +158,9 @@ enum Command {
         /// Compare the original on the left and the color grade on the right.
         #[arg(long)]
         grade_split: bool,
+        /// Use same-frame GPU depth bounds to skip hidden instances.
+        #[arg(long)]
+        occlusion: bool,
         /// Bypass cooked arrays for a side-by-side quality check.
         #[arg(long)]
         originals: bool,
@@ -213,6 +216,9 @@ enum Command {
         height: u32,
         #[arg(long, default_value_t = 120)]
         frames: usize,
+        /// Measure same-frame GPU hidden-instance rejection.
+        #[arg(long)]
+        occlusion: bool,
         #[arg(long, default_value = "High")]
         quality: String,
         #[arg(long)]
@@ -500,6 +506,7 @@ fn main() -> Result<()> {
             diffuse,
             grade_split,
             originals,
+            occlusion,
             textures,
             breakdown,
             sequence,
@@ -542,7 +549,7 @@ fn main() -> Result<()> {
                 renderer.render(
                     &world,
                     &world.camera,
-                    &Options { time, view, quality, grade_split, ..Default::default() },
+                    &Options { time, view, quality, grade_split, occlusion, ..Default::default() },
                 )?;
                 if sample == 0
                     && let Some(path) = &textures
@@ -618,10 +625,16 @@ fn main() -> Result<()> {
             capture::record(&world, root_of(&path), &settings, &Default::default())?;
             println!("Saved {} in {:.2}s", settings.output.display(), clock.elapsed().as_secs_f32());
         }
-        Some(Command::Bench { scene, width, height, frames, quality, sequence, output }) => {
+        Some(Command::Bench { scene, width, height, frames, quality, sequence, output, occlusion }) => {
             let quality = serde_json::from_value(quality.into())?;
-            let value =
-                dreamlight::benchmark::run(&bundled(&scene), [width, height], quality, frames, sequence)?;
+            let value = dreamlight::benchmark::run(
+                &bundled(&scene),
+                [width, height],
+                quality,
+                frames,
+                sequence,
+                occlusion,
+            )?;
             let text = serde_json::to_string_pretty(&value)?;
             println!("{text}");
             if let Some(path) = output {

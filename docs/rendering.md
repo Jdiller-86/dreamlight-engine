@@ -72,6 +72,14 @@ The forward pass blends translucent shells in linear light. It sorts instances b
 
 Temporal accumulation uses subpixel camera jitter, previous transforms and a history reset on cuts. A still defaults to 16 samples when temporal filtering is active. Movie export and interactive rendering advance time. Pass `--samples 1` to look at the first, unaccumulated frame. Do not estimate play speed from a still capture, which includes loading and image encoding.
 
+## Visibility
+
+Frustum culling, spatial cells, level of detail and shadow caster rejection run by default. Opaque rock and bark have a separate rendering path so the GPU can discard covered fragments before material evaluation. Transparent and cutout surfaces still use coverage tests.
+
+Enable **Cull hidden detail** in the profiler or pass `--occlusion` to `bench` or `render` to test the [optional depth pass](../shaders/visibility.wgsl). It builds a hierarchy from the **current** view of the terrain and solid occluders. The GPU computes the farthest depth in 4 × 4 and 32 × 32 pixel blocks. Every overlapping block must be nearer than the conservative object bounds to reject a draw instance. Bounds include wind, ground contact and footprint displacement. The pass preserves instance order, material identity and the original depth tie rules. Cameras can cut or resize without invalidating a previous view. The design draws on [hierarchical depth culling](https://advances.realtimerendering.com/s2021/Karis_Nanite_SIGGRAPH_Advances_2021_final.pdf#page=77).
+
+Small batches, unsupported GPUs, thumbnails and lighting bakes use direct draws. The depth pass can cost more than the skipped geometry in open views. Compare the same route and settings with both configurations before enabling it. Geometry counts are pre-occlusion. Where GPU profiling is supported, hidden instance and triangle counters describe the savings separately.
+
 ## Reproduce the measurements
 
 Run in the extracted Studio distribution. The CLI in a source build is `target/release/dreamlight.exe`.

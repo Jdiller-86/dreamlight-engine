@@ -97,7 +97,7 @@ impl Renderer {
         stage.frame.write(&self.gpu, &self.pipes, uniform, &draw, &sub)?;
         let mut encoder = self.gpu.encoder();
         let t = &stage.targets;
-        t.geometry(&mut encoder, &self.pipes, &stage.frame.group, &self.resources, &sub, None);
+        t.geometry(&mut encoder, &self.pipes, &stage.frame.group, &self.resources, &sub, (None, None));
         t.lighting(&mut encoder, &self.pipes, &stage.frame.group);
         t.transparent(&mut encoder, &self.pipes, &stage.frame.group, &self.resources, &sub);
         t.post(&mut encoder, &self.pipes, &stage.frame.group, None);
