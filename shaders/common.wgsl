@@ -31,6 +31,7 @@ struct Frame {
     land: vec4u,
     pages: array<vec4u,16>,
     contact:vec4f, // world radius, solid thickness, bounce gain, unused
+    grade:vec4f, // display look amount, ungraded fraction
 
 }
 struct Object {

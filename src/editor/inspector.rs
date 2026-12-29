@@ -473,6 +473,11 @@ impl Editor {
         });
         let post = &mut self.scene.post;
         section(ui, ic::APERTURE, "Film & exposure", true, |ui| {
+            if ui.button("Edit color curves…").clicked() {
+                self.grading.open = true;
+                self.grading.sample = true;
+                self.options.view = ViewMode::Lit;
+            }
             combo(ui, "Tone map", &mut post.tonemap, Tone::ALL);
             slider(ui, "Exposure", &mut post.exposure, -5.0..=5.);
             slider(ui, "Contrast", &mut post.contrast, 0.25..=2.);

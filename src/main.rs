@@ -80,6 +80,9 @@ enum Command {
         movie: bool,
         #[arg(long, conflicts_with = "play")]
         study: bool,
+        /// Show the color curves and sample the current viewport histogram.
+        #[arg(long, conflicts_with_all=["play","study"])]
+        grade: bool,
     },
     /// Compress the assets reachable from this scene.
     Pack {
@@ -124,6 +127,13 @@ enum Command {
         #[arg(long, default_value_t = 1.2)]
         time: f32,
     },
+    /// Save the display curves, creative LUT and mix as a 33³ .cube file.
+    Look {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        #[arg(short, long, default_value = "artifacts/Look.cube")]
+        output: PathBuf,
+    },
     /// Render a scene through the same GPU path as the editor.
     Render {
         #[arg(default_value=SAMPLE)]
@@ -142,6 +152,9 @@ enum Command {
         view: String,
         #[arg(long)]
         diffuse: Option<String>,
+        /// Compare the original on the left and the color grade on the right.
+        #[arg(long)]
+        grade_split: bool,
         /// Write triangle counts by object, LOD and cascade to a JSON file.
         #[arg(long)]
         breakdown: Option<PathBuf>,
@@ -302,6 +315,7 @@ fn main() -> Result<()> {
             time,
             movie,
             study,
+            grade,
         }) => {
             let path = bundled(&scene);
             let package = if project::ext(&path.to_string_lossy()) == "dlpak" {
@@ -356,6 +370,10 @@ fn main() -> Result<()> {
             }
             let mut app = Offscreen::new(e, [width, height])?;
             app.run(frames.max(1))?;
+            if grade {
+                app.studio.editor.show_grading();
+                app.run(12)?;
+            }
             if study {
                 app.studio.editor.start_study()?;
                 let start = Instant::now();
@@ -424,6 +442,11 @@ fn main() -> Result<()> {
                 output.with_extension("json").display()
             );
         }
+        Some(Command::Look { scene, output }) => {
+            let path = bundled(&scene);
+            Scene::load(&path)?.post.grade.export(root_of(&path), &output)?;
+            println!("Exported {}", output.display());
+        }
         Some(Command::Render {
             scene,
             output,
@@ -433,6 +456,7 @@ fn main() -> Result<()> {
             quality,
             view,
             diffuse,
+            grade_split,
             breakdown,
             sequence,
             samples,
@@ -469,7 +493,7 @@ fn main() -> Result<()> {
                 renderer.render(
                     &world,
                     &world.camera,
-                    &Options { time, view, quality, ..Default::default() },
+                    &Options { time, view, quality, grade_split, ..Default::default() },
                 )?;
                 if sample == 0
                     && let Some(path) = &breakdown

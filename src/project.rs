@@ -67,7 +67,7 @@ pub fn scan(root: &Path) -> Result<Vec<String>> {
                 && (is_model(&name)
                     || is_image(&name)
                     || is_audio(&name)
-                    || matches!(ext(&name).as_str(), "dream" | "prefab" | "material" | "rhai" | "hdr"))
+                    || matches!(ext(&name).as_str(), "dream" | "prefab" | "material" | "rhai" | "hdr" | "cube"))
             {
                 out.push(relative(root, &e.path())?);
             }
@@ -141,9 +141,12 @@ pub fn import(root: &Path, source: &Path) -> Result<String> {
         is_model(name)
             || is_audio(name)
             || is_image(name)
-            || matches!(ext(name).as_str(), "hdr" | "rhai" | "material" | "prefab"),
+            || matches!(ext(name).as_str(), "hdr" | "cube" | "rhai" | "material" | "prefab"),
         "Unsupported import format"
     );
+    if ext(name) == "cube" {
+        crate::grade::Cube::load(root_of(&file), name)?;
+    }
     if file.starts_with(&base) {
         return relative(&base, &file);
     }
@@ -314,6 +317,10 @@ impl Dependencies {
         let scene = Scene::load(&resolve(&self.root, key)?)?;
         Scripts::load(&self.root, &scene)?;
         self.file(&scene.environment.sky)?;
+        if !scene.post.grade.lut.is_empty() {
+            self.file(&scene.post.grade.lut)?;
+            crate::grade::Cube::load(&self.root, &scene.post.grade.lut)?;
+        }
         if !scene.illumination.file.is_empty() {
             self.file(&scene.illumination.file)?;
             let volume = crate::render::volume::Volume::load(&self.root, &scene.illumination.file)?;

@@ -87,6 +87,29 @@ fn main() -> Result<()> {
             ..Default::default()
         },
         post: Post {
+            grade: ColorGrade {
+                curves: [
+                    vec![
+                        Vec2::new(0., 0.010),
+                        Vec2::new(0.098, 0.114),
+                        Vec2::new(0.245, 0.235),
+                        Vec2::new(0.5, 0.482),
+                        Vec2::new(0.71, 0.691),
+                        Vec2::new(0.88, 0.892),
+                        Vec2::ONE,
+                    ],
+                    vec![Vec2::new(0., 0.011), Vec2::new(0.26, 0.272), Vec2::new(0.70, 0.707), Vec2::ONE],
+                    vec![Vec2::new(0., 0.004), Vec2::new(0.26, 0.264), Vec2::new(0.7, 0.698), Vec2::ONE],
+                    vec![
+                        Vec2::ZERO,
+                        Vec2::new(0.26, 0.242),
+                        Vec2::new(0.65, 0.642),
+                        Vec2::new(0.86, 0.858),
+                        Vec2::ONE,
+                    ],
+                ],
+                ..Default::default()
+            },
             exposure: 0.74,
             contrast: 1.106,
             bloom: 0.043,

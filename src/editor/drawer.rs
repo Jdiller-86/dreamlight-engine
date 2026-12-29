@@ -85,6 +85,14 @@ fn symbol(k: Kind) -> (&'static str, Color) {
 fn thumb(r: &mut Renderer, key: &str) -> Result<eg::ColorImage> {
     let img = match kind(key) {
         Kind::Models => r.thumbnail(Mesh { source: key.into(), ..Default::default() })?,
+        Kind::Materials if project::ext(key) == "cube" => {
+            let lut = crate::grade::Cube::load(&r.resources.root, key)?;
+            image::RgbaImage::from_fn(180, 116, |x, y| {
+                let ramp = glam::Vec3::splat(x as f32 / 179.);
+                let channel = [glam::Vec3::ONE, glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z][(y / 29) as usize];
+                image::Rgba((lut.sample(ramp * channel).extend(1.) * 255.).to_array().map(|v| v.round() as u8))
+            })
+        }
         Kind::Materials => {
             let mut m = Mesh { source: "sphere".into(), ..Default::default() };
             if project::ext(key) == "material" {

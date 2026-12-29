@@ -221,6 +221,9 @@ impl Editor {
                 ui.checkbox(&mut self.show_stats, "Viewport statistics");
                 ui.checkbox(&mut self.show_nav, "Walkable surface");
                 ui.checkbox(&mut self.options.grid, "Metre grid");
+                if item(ui, "Color curves…", "") {
+                    self.show_grading();
+                }
                 ui.checkbox(&mut self.audio_enabled, "Play audio");
                 ui.separator();
                 if item(ui, "Maximize viewport", "F11") {
@@ -588,6 +591,7 @@ impl Editor {
         if self.game.is_none() {
             self.sample_panel(ui);
             self.study_panel(ui);
+            self.grade_panel(ui, r);
         }
         if self.help {
             eg::Window::new("Studio controls")

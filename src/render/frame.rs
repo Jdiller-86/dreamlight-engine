@@ -25,6 +25,7 @@ pub struct Options {
     pub baking: bool,
     pub capture: bool,
     pub grid: bool,
+    pub grade_split: bool,
     pub time: f32,
 }
 impl Default for Options {
@@ -34,6 +35,7 @@ impl Default for Options {
             view: ViewMode::Lit,
             selected: 0,
             grid: false,
+            grade_split: false,
             time: 0.,
             preview_mask: 0,
             hide_scatter: false,
@@ -104,6 +106,7 @@ pub struct Uniform {
     land: [u32; 4],
     pages: [[u32; 4]; 16],
     contact: V,
+    grade: V,
 }
 impl Uniform {
     pub(super) fn set_volume(&mut self, light: &Illumination, grid: &ProbeGrid) {
@@ -202,6 +205,12 @@ impl Uniform {
                 },
                 post.contact_light.thickness,
                 post.contact_light.strength,
+                0.,
+            ],
+            grade: [
+                if post.grade.active() { post.grade.amount } else { 0. },
+                if options.grade_split { 0.5 } else { 0. },
+                0.,
                 0.,
             ],
             gi_origin: [0.; 4],
@@ -469,6 +478,7 @@ pub struct Pipelines {
     pub material: w::BindGroupLayout,
     pub screen: w::BindGroupLayout,
     pub reflections: w::BindGroupLayout,
+    grade: w::BindGroupLayout,
     inputs: w::BindGroupLayout,
     pub shadows: [[w::RenderPipeline; 4]; 3],
     pub geometry: [w::RenderPipeline; 4],
@@ -592,7 +602,16 @@ impl Pipelines {
         let lens = fullscreen("lens_fs", F::R16Float);
         let prefilter = fullscreen("bright_fs", HDR);
         let down = fullscreen("down_fs", HDR);
-        let tone = fullscreen("tone_fs", HDR);
+        let grade = super::grade::layout(gpu);
+        let tone = Pipeline {
+            module: &light,
+            layouts: &[&frame, &screen, &inputs, &grade],
+            vertices: &[],
+            colors: &[HDR],
+            depth: None,
+            blend: None,
+        }
+        .build(gpu, "screen_vs", Some("tone_fs"));
         let temporal = fullscreen("temporal_fs", HDR);
         let finish = fullscreen("final_fs", OUTPUT);
         Self {
@@ -600,6 +619,7 @@ impl Pipelines {
             material,
             screen,
             reflections,
+            grade,
             inputs,
             shadows,
             geometry,
@@ -627,6 +647,7 @@ pub struct Targets {
     shadows: [w::TextureView; 3],
     pub screen: w::BindGroup,
     pub(super) reflections: super::reflections::Bindings,
+    pub(super) grade: super::grade::Bindings,
     ambient: Target,
     bounce: Target,
     pub(super) lit: Target,
@@ -733,6 +754,7 @@ impl Targets {
             shadows,
             screen,
             reflections: super::reflections::Bindings::empty(gpu, &pipes.reflections, sky),
+            grade: super::grade::Bindings::new(gpu, &pipes.grade),
             ambient,
             bounce,
             lit,
@@ -850,7 +872,8 @@ impl Targets {
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(1, &self.screen, &[]);
         pass.set_bind_group(2, &self.inputs[i], &[]);
-        pass.set_bind_group(3, &self.reflections.group, &[]);
+        let look = if i == 6 { &self.grade.group } else { &self.reflections.group };
+        pass.set_bind_group(3, look, &[]);
         pass.draw(0..3, 0..1);
     }
     pub fn bake(&self, encoder: &mut w::CommandEncoder, p: &Pipelines, frame: &w::BindGroup) {

@@ -44,6 +44,17 @@ Choose **Bake light** or **Rebake**. The editor keeps working while it captures 
 
 A scene can have up to eight captures. Begin at 128 or 256 pixels per face. A 256-pixel capture costs about 4 MiB with all mip levels. Size, fade and gain changes take effect immediately. Moving a capture temporarily disables it until rebaking. Rebuild after changing geometry, source textures or lighting. The game pack includes the local reflection atlas linked from the light field.
 
+## Match color across scenes
+
+Choose **View → Color curves**. The graph starts with a snapshot of the viewport. Click to insert a point, drag to reshape the curve or edit **In** and **Out** numerically. The two endpoints control black and white. The curved arrow resets just the selected channel. Use **RGB** for a common transform or work on Red, Green and Blue individually. **Sample levels** updates the background histogram after a change in lighting or framing.
+
+**Compare** leaves the left half of the viewport ungraded. The split only appears in Studio. **Amount** mixes the original image with the result. Import a display-referred `.cube` table for a finishing look. The **LUT** menu lists project tables. Double-click a table under **Assets → Materials** to use it. **Export .cube** saves the curves, the imported table and the amount as a single 33 × 33 × 33 table. When you apply this export to a fresh scene, leave its curves at identity and its amount at one. Set exposure and tone mapping separately.
+
+```powershell
+.\dreamlight-cli.exe look -o Canopy.cube
+.\dreamlight-cli.exe render --sequence 2 --time 7.7 --grade-split -o Split.png
+```
+
 ## Compare two settings
 
 Choose **Environment → Sun & sky → Compare settings**, or open the same control under **Terrain → Materials**. The columns vary one setting and the rows vary the other. A step is the difference between neighbors. **Render 9 views** freezes the current camera and time, including a sequence preview. It runs a separate renderer in the background. Choose a tile and press **Apply pair**. Ctrl+Z undoes both values in one edit. When you change the controls, press **Render again** to take another snapshot.

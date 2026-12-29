@@ -9,6 +9,7 @@ pub mod desktop;
 pub mod ecology;
 pub mod editor;
 pub mod geometry;
+pub mod grade;
 pub mod navigation;
 pub mod physics;
 pub mod project;

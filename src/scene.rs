@@ -183,8 +183,15 @@ impl Environment {
         Vec3::new(x * h, y, -z * h)
     }
 }
+record!(ColorGrade {
+    amount:f32=1.,
+    lut:String=String::new(),
+    curves:[Vec<Vec2>;4]=std::array::from_fn(|_|vec![Vec2::ZERO,Vec2::ONE]),
+});
 record!(ContactLight { enabled: bool = false, radius: f32 = 0.68, thickness: f32 = 0.11, strength: f32 = 1. });
 record!(Post {
+    #[serde(skip_serializing_if = "unchanged")]
+    grade: ColorGrade = ColorGrade::default(),
     #[serde(skip_serializing_if = "unchanged")]
     contact_light: ContactLight = ContactLight::default(),
     exposure: f32 = 0.,
@@ -1093,6 +1100,7 @@ impl Scene {
         Ok(())
     }
     pub fn validate(&self) -> Result<()> {
+        self.post.grade.validate()?;
         let c = &self.post.contact_light;
         ensure!(
             (0.01..=5.).contains(&c.radius)

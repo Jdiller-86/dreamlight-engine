@@ -40,6 +40,8 @@ For glossy reflections each [local capture](../src/render/reflections.rs) stores
 
 The forward pass blends translucent shells in linear light. It sorts instances back to front, draws both sides in order, and resolves the nearest visible layer for motion vectors, depth of field and picking. The glass shader uses angle-dependent Fresnel reflection, tint, absorption and weathering. The implementation has no refractive ray tracing, caustics or transparent shadowing. Intersecting or concave surfaces can produce sorting errors.
 
+[Color grading](../src/grade.rs) operates on sRGB display values after tone mapping, color balance and vignetting. The master curve runs on each channel, then the channel curves run independently. A shape-preserving cubic interpolant passes through the handles. Imported tables follow [Adobe Cube LUT 1.0](https://kono.phpage.fr/images/a/a1/Adobe-cube-lut-specification-1.0.pdf#page=13) with red changing fastest. Studio accepts one 1D table with up to 65,536 rows or one 3D table up to 65 samples per side, including input domains. The renderer combines these operations into a 33³ half-float volume on edit, then performs one trilinear lookup per pixel. Very narrow transitions can soften at this resolution. The renderer bypasses grading for diagnostics and light captures.
+
 Temporal accumulation uses subpixel camera jitter, previous transforms and a history reset on cuts. A still defaults to 16 samples when temporal filtering is active. Movie export and interactive rendering advance time. Pass `--samples 1` to look at the first, unaccumulated frame. Do not estimate play speed from a still capture, which includes loading and image encoding.
 
 ## Reproduce the measurements

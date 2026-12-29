@@ -3,6 +3,7 @@ mod bake;
 mod biomes;
 mod chrome;
 mod drawer;
+mod grading;
 mod inspector;
 mod record;
 mod sampler;
@@ -219,6 +220,7 @@ pub struct Editor {
     bake: Option<bake::BakeJob>,
     movie: record::MoviePanel,
     study: study::Panel,
+    grading: grading::Panel,
     pixel: Option<crate::render::inspect::Pixel>,
     probing: bool,
     listening: bool,
@@ -310,6 +312,7 @@ impl Editor {
             bake: None,
             movie: Default::default(),
             study: Default::default(),
+            grading: Default::default(),
             pixel: None,
             probing: false,
             listening: false,
@@ -658,6 +661,12 @@ impl Editor {
         } else if project::is_audio(key) || crate::audio::SYNTH.contains(&key) {
             let id = self.create("sound", r)?;
             self.scene.get_mut(id).unwrap().sound.as_mut().unwrap().clip = key.to_owned();
+        } else if project::ext(key) == "cube" {
+            crate::grade::Cube::load(self.root(), key)?;
+            self.scene.post.grade.lut = key.into();
+            self.show_grading();
+            self.select(Selection::World);
+            self.inspector_open = true;
         } else if project::ext(key) == "hdr" {
             self.scene.environment.sky = key.into();
             self.select(Selection::World);
@@ -792,7 +801,7 @@ impl Editor {
                         "Assets",
                         &[
                             "gltf", "glb", "tree", "png", "jpg", "jpeg", "webp", "tga", "hdr", "wav", "ogg",
-                            "mp3", "flac", "rhai", "prefab", "material",
+                            "mp3", "flac", "rhai", "prefab", "material", "cube",
                         ],
                     )
                     .pick_files()
@@ -808,7 +817,7 @@ impl Editor {
                     self.assets = project::scan(self.root())?;
                     self.open_drawer(Drawer::Assets);
                     self.log(format!("Imported {key}"));
-                    if project::is_model(&key) || project::is_audio(&key) {
+                    if project::is_model(&key) || project::is_audio(&key) || project::ext(&key) == "cube" {
                         self.use_asset(&key, r)?;
                     }
                 }
@@ -1119,6 +1128,7 @@ impl Editor {
         options.time = self.clock;
         let (scene, cam) = if let Some(g) = &self.game {
             options.grid = false;
+            options.grade_split = false;
             options.view = ViewMode::Lit;
             options.selected = 0;
             options.time = g.time;

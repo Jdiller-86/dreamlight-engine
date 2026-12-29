@@ -1,6 +1,7 @@
 //! Native deferred rendering, shared by editor, game and offline capture.
 mod effects;
 mod gpu;
+mod grade;
 mod impressions;
 pub mod inspect;
 pub mod reflections;
@@ -178,6 +179,17 @@ impl Renderer {
             captures,
             &light.reflections,
         )? {
+            self.history.reset();
+        }
+        if !options.baking
+            && !options.capture
+            && self.targets.grade.update(
+                &self.gpu,
+                &self.resources.root,
+                &scene.post.grade,
+                options.grade_split,
+            )?
+        {
             self.history.reset();
         }
         let phase = self.history.sample(scene, camera, options, &mut uniform);

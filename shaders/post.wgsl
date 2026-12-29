@@ -209,6 +209,7 @@ fn focal_sample(uv:vec2f)->vec3f {
     let defocus=smoothstep(0.6,1.5,radius);
     return mix(center,mix(b,c,alpha),defocus);
 }
+@group(3) @binding(4) var grade_table:texture_3d<f32>;
 @fragment fn tone_fs(s:Screen)->@location(0) vec4f {
     let uv=s.uv;
     if frame.modes.x!=0u && frame.modes.x!=8u {
@@ -227,7 +228,14 @@ fn focal_sample(uv:vec2f)->vec3f {
     }
     let r=uv-vec2f(0.5);
     color*=1.-frame.effects.z*smoothstep(0.07,0.54,dot(r,r));
-    return vec4f(gamma_encode(color),1.);
+    let ungraded=gamma_encode(color);
+    if frame.grade.x<=0. || uv.x<frame.grade.y {return vec4f(ungraded,1.);}
+    let input=clamp(ungraded,vec3f(0.),vec3f(1.));
+    // Sample the centers of the first and last cells at black and white.
+    let size=vec3f(textureDimensions(grade_table));
+    let coords=(input*(size-1.)+0.5)/size;
+    let graded=textureSampleLevel(grade_table,bilinear,coords,0.).rgb;
+    return vec4f(mix(input,graded,frame.grade.x),1.);
 }
 // Resolve in display space before overlays. The history alpha stores distance to the
 // previous eye. Velocity accounts for camera, skinning, rigid bodies and foliage wind.
