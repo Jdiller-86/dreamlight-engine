@@ -33,7 +33,40 @@ fn idle(v: &Input) -> bool {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct Driver {
+    pub id: Id,
+    pub position: Vec3,
+    pub forward: Vec3,
+    pub support: u64,
+    pub guide: Option<Id>,
+}
+impl Driver {
+    fn sample(game: &Game) -> Option<Self> {
+        let id = game.pilot()?;
+        let frame = game.scene.get(id)?.walker.as_ref()?.live.as_ref()?;
+        let support = frame.feet.iter().enumerate().fold(0, |mask, (i, f)| mask | (u64::from(f.planted) << i));
+        Some(Self {
+            id,
+            position: frame.model.w_axis.truncate(),
+            forward: -frame.model.z_axis.truncate().normalize_or_zero(),
+            support,
+            guide: game.guide.map(|g| g.0),
+        })
+    }
+    fn matches(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.support == other.support
+            && self.guide == other.guide
+            && self.position.distance(other.position) <= 0.025
+            && self.forward.dot(other.forward) >= 0.999
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Checkpoint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<Driver>,
     pub name: String,
     pub score: u32,
     pub won: bool,
@@ -47,6 +80,7 @@ impl Checkpoint {
     pub fn sample(name: impl Into<String>, game: &Game) -> Self {
         Self {
             name: name.into(),
+            driver: Driver::sample(game),
             score: game.score,
             won: game.won,
             position: game.camera.position,
@@ -59,6 +93,11 @@ impl Checkpoint {
         let found = Self::sample(&self.name, game);
         ensure!(
             self.position.distance(found.position) <= 0.12
+                && match (&self.driver, &found.driver) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => a.matches(b),
+                    _ => false,
+                }
                 && self.score == found.score
                 && self.won == found.won
                 && self.focused == found.focused
@@ -109,7 +148,11 @@ impl Tape {
                     && i.look.abs().max_element() <= 65536.
                     && i.keys.len() <= 128
                     && i.keys.iter().all(|key| key.len() <= 128)
-                    && span.check.as_ref().is_none_or(|c| c.position.is_finite() && c.name.len() <= 512),
+                    && span.check.as_ref().is_none_or(|c| c.position.is_finite()
+                        && c.name.len() <= 512
+                        && c.driver
+                            .as_ref()
+                            .is_none_or(|d| d.position.is_finite() && d.forward.is_finite() && d.id != 0)),
                 "Invalid input or checkpoint in recording"
             );
         }

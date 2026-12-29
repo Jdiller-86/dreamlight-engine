@@ -295,7 +295,7 @@ Read `time`, `dt`, `score`, `player_x`, `player_y`, `player_z`, `hit` or `intera
 
 ## Animate a walking rig
 
-Open `projects/Stillwater/Sedge.dream`, expand **Field service**, select **Read Sedge's survey** and open the **Motion** drawer. Drag across the timeline to preview a landing. Click a row label or an ankle to edit that foot. The green spans show support. Amber arcs show swing. **Follow** moves the view with the character. **F** frames the current pose. Turn off **Joints** for a clean view.
+Open `projects/Stillwater/Sedge.dream`, expand **Field service**, select **Pilot Sedge** and open the **Motion** drawer. Drag across the timeline to preview a landing. Click a row label or an ankle to edit that foot. The green spans show support. Amber arcs show swing. **Follow** moves the view with the character. **F** frames the current pose. Turn off **Joints** for a clean view.
 
 ![An articulated machine on the trail with its six contact tracks below the viewport](motion.png)
 
@@ -303,7 +303,8 @@ Open `projects/Stillwater/Sedge.dream`, expand **Field service**, select **Read 
 2. **Feet** binds a glTF tip to its two parents. Select the tip of a chain such as hip, knee and ankle. **Fit to rest pose** reads the foot position and bend plane from the model. Set the pad radius to the physical support width divided by two. Stagger the phases so the body has support throughout a stride.
 3. **Route** uses the object as the first waypoint. Click **Place on terrain** to add points. Drag a numbered point to move it or edit X and Z in local metres. Undo and redo work for both. Two or more distinct waypoints beyond the start allow a closed route.
 4. **Contact** sets the print shape, pressure and sound. Pressure zero leaves the ground unchanged. The ground material supplies the step sound if footsteps are enabled. Each landing can also choose a clip from the rig, such as a mechanical latch.
-5. **Logic** can start, pause and restart a walk with **FollowPath**, **PausePath** and **RestartPath**. **Footfall** accepts a tip joint name or an empty name for all feet. Use **Arrive** to start the next action at the end of an open path.
+5. **Drive** sets acceleration, turning rate, climb limit, the steering cylinder and the chase camera. Arm length is the distance from the view pivot to the lens. Wall clearance sets the radius of the sphere swept along the arm. Ground clearance lifts the view over banks and undergrowth.
+6. **Logic** can start, pause and restart a walk with **FollowPath**, **PausePath** and **RestartPath**. **Footfall** accepts a tip joint name or an empty name for all feet. Use **Arrive** to start the next action at the end of an open path.
 
 To author another walker, import a complete uniformly scaled glTF hierarchy, select it and use **Add component → Walking rig**. Give each tip a unique name. A collision body is optional and must be kinematic. Keep scatter and navigation agents on separate objects. A regular **Animation** can drive other parts of the model at the same time. The sample plays a four-second scan on a separate joint above the chassis.
 
@@ -314,6 +315,16 @@ dreamlight-cli gait projects/Stillwater/Sedge.dream --object 900 --fps 120 --tol
 dreamlight-cli snapshot projects/Stillwater/Sedge.dream --panel Motion --select 900 --time 5.48 -o footing.png
 dreamlight-cli replay projects/Stillwater/Sedge.dlplay projects/Stillwater/Sedge.dream -o encounter.json
 ```
+
+### Give the player control
+
+1. Use **Logic** on a walker. Set the event to **Start** to drive immediately, or **Interact** to let the player approach on foot. Choose **Pilot** with target **Self**. A rule on another object can target the walker instead. Sedge uses **Arrive** to make the action available after the descent.
+2. **WASD** moves relative to the camera. Use the mouse to orbit, **Shift** to accelerate and **R** to reset the machine to the pose at connection. A standing turn cycles the legs even when forward travel is zero. Releasing the movement keys lets each foot settle.
+3. Use **Objective** to replace the prompt. **Guide** points at the target object with a vertical lift in metres. The distance, **Enter** and **Leave** events, navigation targets and script player position follow the machine. The screen marker moves to the edge if you turn away. Use **ClearGuide** at the final destination.
+4. **Disconnect** returns to the operator. The machine parks where you left it. **RestartPath** hands it back to the authored route.
+5. Add a static **Rigid body** to a scatter layer to block the player or the camera. For rocks, try **Hull**. Use **Triangles** when a hollow must stay open. The collision cooker selects the same source variant as the renderer, bakes its topology once and shares identical sizes. Dynamic foliage bending and vertex-level drape do not change static colliders.
+
+The Sedge recording includes the climb and all three loop crossings. While connected, each checkpoint saves the machine position, facing, planted feet and current guide. To regenerate it after editing the level, run `cargo run --release --example field_test` from the source checkout. This overwrites `projects/Stillwater/Sedge.dlplay`.
 
 ## Make plants react to a passing player
 

@@ -620,8 +620,11 @@ fn emitter_sound(ui: &mut Ui, s: &mut Sound, assets: &[String]) {
         ui.checkbox(&mut s.spatial, "Spatial");
     });
 }
-fn body(ui: &mut Ui, b: &mut Body, parent: Id) {
-    if parent == 0 {
+fn body(ui: &mut Ui, b: &mut Body, parent: Id, scatter: bool) {
+    if scatter {
+        b.motion = MotionType::Static;
+        quiet(ui, "Static collision for each generated instance.");
+    } else if parent == 0 {
         combo(ui, "Motion", &mut b.motion, MotionType::ALL);
     } else {
         combo(ui, "Motion", &mut b.motion, &[MotionType::Static, MotionType::Kinematic]);
@@ -1409,8 +1412,8 @@ impl Editor {
                 slider(ui, "Flicker", &mut l.flicker, 0.0..=1.);
             });
             component(ui, ic::BOUNDING_BOX, "Rigid body", true, &mut e.body, |ui, b| {
-                body(ui, b, e.parent);
-                if let Some(bounds) = e.mesh.as_ref().and_then(|m| r.resources.bounds(m))
+                body(ui, b, e.parent,e.scatter.is_some());
+                if !matches!(b.shape,Collider::Triangles|Collider::Hull) && let Some(bounds) = e.mesh.as_ref().and_then(|m| r.resources.bounds(m))
                     && flat(ui, "Fit collider to mesh", false).clicked()
                 {
                     b.extents = bounds.half().max(Vec3::splat(0.005));

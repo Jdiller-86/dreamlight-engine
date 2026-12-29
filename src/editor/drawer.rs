@@ -939,6 +939,9 @@ impl Editor {
                             | Action::Message
                             | Action::Win
                             | Action::Respawn
+                            | Action::Objective
+                            | Action::ClearGuide
+                            | Action::Disconnect
                             | Action::LoadScene
                             | Action::Sequence
                     ) {
@@ -964,12 +967,14 @@ impl Editor {
                             vector(ui, "Vector", &mut link.vector, 0.05)
                         }
                         Action::Message
+                        | Action::Objective
                         | Action::Collect
                         | Action::Score
                         | Action::Win
                         | Action::AddVariable
                         | Action::SetVariable
                         | Action::Signal => text(ui, "Text / ID", &mut link.text),
+                        Action::Guide => value(ui, "Lift (m)", &mut link.value, -25.0..=200., 0.05),
                         Action::LoadScene => file(
                             ui,
                             "Level",

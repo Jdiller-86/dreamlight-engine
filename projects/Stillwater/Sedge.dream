@@ -6311,6 +6311,30 @@
       }
     },
     {
+      "body": {
+        "bounce": 0.15000000596046448,
+        "ccd": false,
+        "density": 1.0,
+        "extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "friction": 0.6499999761581421,
+        "motion": "Static",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "sensor": false,
+        "shape": "Hull",
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
       "id": 17,
       "mesh": {
         "cast_shadows": true,
@@ -10769,6 +10793,30 @@
       }
     },
     {
+      "body": {
+        "bounce": 0.15000000596046448,
+        "ccd": false,
+        "density": 1.0,
+        "extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "friction": 0.6499999761581421,
+        "motion": "Static",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "sensor": false,
+        "shape": "Hull",
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
       "id": 623,
       "mesh": {
         "cast_shadows": true,
@@ -14560,7 +14608,7 @@
           "wind": 0.0
         }
       },
-      "name": "Read Sedge's survey",
+      "name": "Pilot Sedge",
       "parent": 5,
       "plant_volume": {
         "height": 0.9900000095367432,
@@ -14612,7 +14660,26 @@
           "when": "Arrive"
         },
         {
-          "action": "Score",
+          "action": "Guide",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 0.0,
+          "once": false,
+          "radius": 3.0,
+          "target": 0,
+          "text": "",
+          "value": 1.7300000190734863,
+          "variable": "",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Arrive"
+        },
+        {
+          "action": "Pilot",
           "delay": 0.0,
           "event": "",
           "interval": 2.0,
@@ -14620,7 +14687,102 @@
           "once": true,
           "radius": 3.0,
           "target": 0,
-          "text": "Field survey received",
+          "text": "",
+          "value": 1.0,
+          "variable": "ready",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Interact"
+        },
+        {
+          "action": "SetVariable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 3.0,
+          "target": 0,
+          "text": "loops",
+          "value": 1.0,
+          "variable": "ready",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Interact"
+        },
+        {
+          "action": "Objective",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 3.0,
+          "target": 0,
+          "text": "Drive across the survey loops",
+          "value": 1.0,
+          "variable": "ready",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Interact"
+        },
+        {
+          "action": "Enable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 3.0,
+          "target": 911,
+          "text": "",
+          "value": 1.0,
+          "variable": "ready",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Interact"
+        },
+        {
+          "action": "Guide",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 3.0,
+          "target": 910,
+          "text": "",
+          "value": 1.1200000047683716,
+          "variable": "ready",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Interact"
+        },
+        {
+          "action": "PlaySound",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 3.0,
+          "target": 0,
+          "text": "switch",
           "value": 1.0,
           "variable": "ready",
           "vector": [
@@ -14851,6 +15013,908 @@
           1.0
         ]
       }
+    },
+    {
+      "emitter": {
+        "color": [
+          0.12999999523162842,
+          0.949999988079071,
+          0.6629999876022339
+        ],
+        "effect": "Sparks",
+        "enabled": false,
+        "gravity": -0.5299999713897705,
+        "life": 0.75,
+        "radius": 0.3499999940395355,
+        "rate": 35.0,
+        "size": 0.01600000075995922,
+        "speed": 0.7599999904632568,
+        "spread": 0.5600000023841858,
+        "strength": 3.0
+      },
+      "id": 910,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/induction.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ground_blend": 0.07500000298023224,
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.5400000214576721,
+          "wind": 0.0
+        }
+      },
+      "name": "Ground loop 01",
+      "parent": 5,
+      "rules": [
+        {
+          "action": "Score",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "Sample 01 logged",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "AddVariable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "loops",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Emit",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "",
+          "value": 36.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Disable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 911,
+          "text": "",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Enable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 912,
+          "text": "",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Enable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 921,
+          "text": "",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Guide",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 1.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 920,
+          "text": "",
+          "value": 1.1200000047683716,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        }
+      ],
+      "transform": {
+        "position": [
+          -0.39500001072883606,
+          0.9963162541389465,
+          -5.909999847412109
+        ],
+        "rotation": [
+          15.490060806274414,
+          1.6450083255767822,
+          12.051346778869629
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": false,
+      "id": 911,
+      "light": {
+        "angle": 42.0,
+        "color": [
+          1.0,
+          0.4359999895095825,
+          0.052000001072883606
+        ],
+        "flicker": 0.14000000059604645,
+        "intensity": 0.6899999976158142,
+        "kind": "Point",
+        "range": 1.850000023841858
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/induction_lights.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            5.0,
+            2.179999828338623,
+            0.25999999046325684
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            0.4359999895095825,
+            0.052000001072883606
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Scanning",
+      "parent": 910
+    },
+    {
+      "active": false,
+      "id": 912,
+      "light": {
+        "angle": 42.0,
+        "color": [
+          0.04500000178813934,
+          1.0,
+          0.6119999885559082
+        ],
+        "flicker": 0.0,
+        "intensity": 0.6899999976158142,
+        "kind": "Point",
+        "range": 1.850000023841858
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/induction_lights.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.22500000894069672,
+            5.0,
+            3.059999942779541
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.04500000178813934,
+            1.0,
+            0.6119999885559082
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Logged",
+      "parent": 910
+    },
+    {
+      "emitter": {
+        "color": [
+          0.12999999523162842,
+          0.949999988079071,
+          0.6629999876022339
+        ],
+        "effect": "Sparks",
+        "enabled": false,
+        "gravity": -0.5299999713897705,
+        "life": 0.75,
+        "radius": 0.3499999940395355,
+        "rate": 35.0,
+        "size": 0.01600000075995922,
+        "speed": 0.7599999904632568,
+        "spread": 0.5600000023841858,
+        "strength": 3.0
+      },
+      "id": 920,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/induction.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ground_blend": 0.07500000298023224,
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.5400000214576721,
+          "wind": 0.0
+        }
+      },
+      "name": "Ground loop 02",
+      "parent": 5,
+      "rules": [
+        {
+          "action": "Score",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 2.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "Sample 02 logged",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "AddVariable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 2.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "loops",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Emit",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 2.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "",
+          "value": 36.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Disable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 2.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 921,
+          "text": "",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Enable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 2.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 922,
+          "text": "",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Enable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 2.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 931,
+          "text": "",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Guide",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 2.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 930,
+          "text": "",
+          "value": 1.1200000047683716,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        }
+      ],
+      "transform": {
+        "position": [
+          -0.9480000138282776,
+          1.8385541439056396,
+          -10.039999961853027
+        ],
+        "rotation": [
+          17.39813995361328,
+          -1.1675434112548828,
+          -7.619771957397461
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": false,
+      "id": 921,
+      "light": {
+        "angle": 42.0,
+        "color": [
+          1.0,
+          0.4359999895095825,
+          0.052000001072883606
+        ],
+        "flicker": 0.14000000059604645,
+        "intensity": 0.6899999976158142,
+        "kind": "Point",
+        "range": 1.850000023841858
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/induction_lights.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            5.0,
+            2.179999828338623,
+            0.25999999046325684
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            0.4359999895095825,
+            0.052000001072883606
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Scanning",
+      "parent": 920
+    },
+    {
+      "active": false,
+      "id": 922,
+      "light": {
+        "angle": 42.0,
+        "color": [
+          0.04500000178813934,
+          1.0,
+          0.6119999885559082
+        ],
+        "flicker": 0.0,
+        "intensity": 0.6899999976158142,
+        "kind": "Point",
+        "range": 1.850000023841858
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/induction_lights.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.22500000894069672,
+            5.0,
+            3.059999942779541
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.04500000178813934,
+            1.0,
+            0.6119999885559082
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Logged",
+      "parent": 920
+    },
+    {
+      "emitter": {
+        "color": [
+          0.12999999523162842,
+          0.949999988079071,
+          0.6629999876022339
+        ],
+        "effect": "Sparks",
+        "enabled": false,
+        "gravity": -0.5299999713897705,
+        "life": 0.75,
+        "radius": 0.3499999940395355,
+        "rate": 35.0,
+        "size": 0.01600000075995922,
+        "speed": 0.7599999904632568,
+        "spread": 0.5600000023841858,
+        "strength": 3.0
+      },
+      "id": 930,
+      "mesh": {
+        "cast_shadows": true,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/induction.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ground_blend": 0.07500000298023224,
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.5400000214576721,
+          "wind": 0.0
+        }
+      },
+      "name": "Ground loop 03",
+      "parent": 5,
+      "rules": [
+        {
+          "action": "Score",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 3.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "Transect complete",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "AddVariable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 3.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "loops",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Emit",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 3.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "",
+          "value": 36.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Disable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 3.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 931,
+          "text": "",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "Enable",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 3.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 932,
+          "text": "",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        },
+        {
+          "action": "ClearGuide",
+          "delay": 0.0,
+          "event": "",
+          "interval": 2.0,
+          "minimum": 3.0,
+          "once": true,
+          "radius": 1.3270000219345093,
+          "target": 0,
+          "text": "",
+          "value": 1.0,
+          "variable": "loops",
+          "vector": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "when": "Enter"
+        }
+      ],
+      "transform": {
+        "position": [
+          1.659999966621399,
+          2.9046995639801025,
+          -15.489999771118164
+        ],
+        "rotation": [
+          20.361234664916992,
+          3.1115102767944336,
+          17.200580596923828
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": false,
+      "id": 931,
+      "light": {
+        "angle": 42.0,
+        "color": [
+          1.0,
+          0.4359999895095825,
+          0.052000001072883606
+        ],
+        "flicker": 0.14000000059604645,
+        "intensity": 0.6899999976158142,
+        "kind": "Point",
+        "range": 1.850000023841858
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/induction_lights.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            5.0,
+            2.179999828338623,
+            0.25999999046325684
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            0.4359999895095825,
+            0.052000001072883606
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Scanning",
+      "parent": 930
+    },
+    {
+      "active": false,
+      "id": 932,
+      "light": {
+        "angle": 42.0,
+        "color": [
+          0.04500000178813934,
+          1.0,
+          0.6119999885559082
+        ],
+        "flicker": 0.0,
+        "intensity": 0.6899999976158142,
+        "kind": "Point",
+        "range": 1.850000023841858
+      },
+      "mesh": {
+        "cast_shadows": false,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/induction_lights.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.22500000894069672,
+            5.0,
+            3.059999942779541
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            0.04500000178813934,
+            1.0,
+            0.6119999885559082
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.0,
+          "wind": 0.0
+        }
+      },
+      "name": "Logged",
+      "parent": 930
     }
   ],
   "environment": {
@@ -15012,12 +16076,12 @@
   },
   "name": "Sedge",
   "player": {
-    "allow_flight": true,
+    "allow_flight": false,
     "autofocus": 12.5,
-    "damage": 12.0,
+    "damage": 0.0,
     "eye_height": 1.649999976158142,
     "fly": false,
-    "goal": 1,
+    "goal": 3,
     "gravity": 14.0,
     "jump": 5.5,
     "objective": "Meet Sedge at the foot of the trail",

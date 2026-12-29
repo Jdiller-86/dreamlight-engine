@@ -230,7 +230,8 @@ pub fn replay(
                 image.save(folder.join(format!("tick-{tick:06}.png")))?;
             }
             checkpoints.push(json!({"tick":tick,"name":point.name,"score":game.score,"won":game.won,
-                "marks":game.scene.impressions.len(),"position":game.camera.position,"sequence":game.playing_sequence}));
+                "marks":game.scene.impressions.len(),"position":game.camera.position,"sequence":game.playing_sequence,
+                "pilot":game.pilot(),"player":game.player_position(),"guide":game.guide.map(|a|a.0)}));
         }
         if let Some(movie) = &mut writer
             && let Some(image) = &image

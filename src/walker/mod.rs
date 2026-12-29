@@ -3,7 +3,9 @@
 //! footprints and the rendered skeleton share the same placement.
 mod contacts;
 mod course;
+mod drive;
 pub use contacts::{Landing, preview_landings};
+pub use drive::{Drive, Motor};
 mod report;
 pub use report::{ContactReport, Report};
 mod ik;
@@ -41,6 +43,8 @@ pub struct Walker {
     pub playing: bool,
     pub offset: f32,
     pub speed: f32,
+    #[serde(skip_serializing_if = "Drive::standard")]
+    pub drive: Drive,
     pub ramp: f32,
     pub stride: f32,
     pub stance: f32,
@@ -67,6 +71,7 @@ impl Default for Walker {
             playing: true,
             offset: 0.,
             speed: 1.2,
+            drive: Drive::default(),
             ramp: 0.52,
             stride: 1.04,
             stance: 0.584,
@@ -122,7 +127,8 @@ impl Walker {
             e.name
         );
         ensure!(
-            self.route.len() <= 256
+            self.drive.valid()
+                && self.route.len() <= 256
                 && self.route.iter().all(|p| p.is_finite() && p.abs().max_element() <= 1e5)
                 && (-1e5..=1e5).contains(&self.offset)
                 && (0.01..=100.).contains(&self.speed)
@@ -173,30 +179,30 @@ impl Walker {
         let stride = course.stride(self);
         let step = distance / stride;
         let station = course.at(distance);
-        let mut pos = station.point;
-        let scale = course.scale;
         let sample = Surface { field, floor: course.floor };
-        let (ground, up) = sample.support(pos, self.balance * scale, true);
-        let turn = facing(station.forward);
-        let tilt = Quat::from_rotation_arc(Vec3::Y, up);
-        let rotation = Quat::IDENTITY.slerp(tilt, self.pitch) * turn;
         let gain = if course.closed {
             1.
         } else {
             (distance.min(course.length - distance) * 4. / stride).clamp(0., 1.)
         };
-        let cycle = step * TAU;
-        pos += station.forward.perp() * (gain * self.sway * scale * cycle.cos());
-        let elevation = ground + scale * (self.height + gain * self.bounce * (2. * cycle).cos());
-        let model = Mat4::from_scale_rotation_translation(Vec3::splat(scale), rotation, at(pos, elevation));
+        let model = self.chassis(station, course.scale, &sample, gain, step);
         let feet = self.legs.iter().map(|leg| self.foot(leg, course, &sample, step, stride)).collect();
         Frame { model, time, distance, feet, arrived: !course.closed && time >= course.duration(self) }
     }
 
+    fn chassis(&self, station: Station, scale: f32, sample: &Surface<'_>, gain: f32, step: f32) -> Mat4 {
+        let mut pos = station.point;
+        let (ground, up) = sample.support(pos, self.balance * scale, true);
+        let turn = facing(station.forward);
+        let tilt = Quat::from_rotation_arc(Vec3::Y, up);
+        let rotation = Quat::IDENTITY.slerp(tilt, self.pitch) * turn;
+        let cycle = step * TAU;
+        pos += station.forward.perp() * (gain * self.sway * scale * cycle.cos());
+        let elevation = ground + scale * (self.height + gain * self.bounce * (2. * cycle).cos());
+        Mat4::from_scale_rotation_translation(Vec3::splat(scale), rotation, at(pos, elevation))
+    }
     fn foot(&self, leg: &Leg, course: &Course, ground: &Surface<'_>, step: f32, stride: f32) -> Foot {
         let scale = course.scale;
-        let clearance = leg.plant.y * scale;
-        let radius = leg.radius * scale;
         let anchor = |station: f32| ground.plant(leg, course.at(station * stride), scale);
         if course.length <= 1e-4 {
             return anchor(0.);
@@ -218,20 +224,7 @@ impl Walker {
         let a = anchor(station);
         let b = anchor(station + 1.);
         let u = ((step - start) / (end - start).max(1e-5)).clamp(0., 1.);
-        let t = u * u * u * (10. + u * (6. * u - 15.));
-        let arc = 16. * u * u * (1. - u) * (1. - u);
-        let mut center = a.center.lerp(b.center, t);
-        let rotation = a.rotation.slerp(b.rotation, t);
-        let h = ground.contact(center.xz(), rotation, radius);
-        center.y = center.y.max(h) + scale * self.lift * arc;
-        Foot {
-            center,
-            ankle: center + rotation * Vec3::Y * clearance,
-            rotation,
-            planted: false,
-            station: b.station,
-            swing: u,
-        }
+        ground.swing(leg, &a, &b, u, scale, self.lift)
     }
 }
 
@@ -247,6 +240,24 @@ struct Surface<'a> {
     floor: f32,
 }
 impl Surface<'_> {
+    fn swing(&self, leg: &Leg, a: &Foot, b: &Foot, u: f32, scale: f32, lift: f32) -> Foot {
+        let radius = leg.radius * scale;
+        let clearance = leg.plant.y * scale;
+        let t = u * u * u * (10. + u * (6. * u - 15.));
+        let arc = 16. * u * u * (1. - u) * (1. - u);
+        let mut center = a.center.lerp(b.center, t);
+        let rotation = a.rotation.slerp(b.rotation, t);
+        let h = self.contact(center.xz(), rotation, radius);
+        center.y = center.y.max(h) + scale * lift * arc;
+        Foot {
+            center,
+            ankle: center + rotation * Vec3::Y * clearance,
+            rotation,
+            planted: false,
+            station: b.station,
+            swing: u,
+        }
+    }
     fn plant(&self, leg: &Leg, stop: Station, scale: f32) -> Foot {
         let p = stop.point + stop.forward.perp() * (leg.plant.x * scale) - stop.forward * (leg.plant.z * scale);
         let r = leg.radius * scale;

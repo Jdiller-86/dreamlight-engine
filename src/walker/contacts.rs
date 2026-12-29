@@ -51,20 +51,7 @@ impl Walker {
                 }
                 let stop = course.at(goal * stride);
                 let foot = surface.plant(leg, stop, course.scale);
-                let mark = Imprint {
-                    center: foot.center.xz(),
-                    kind: self.print,
-                    yaw: stop.forward.x.atan2(-stop.forward.y).to_degrees(),
-                    length: (leg.radius * 2.1 * course.scale).clamp(0.025, 1.6),
-                    pressure: self.pressure.clamp(0.01, 4.),
-                };
-                out.push(Landing {
-                    time: t,
-                    leg: i,
-                    position: foot.center,
-                    mark,
-                    seed: hash((k as u32).wrapping_mul(977) ^ i as u32),
-                });
+                out.push(self.landing(&foot, i, course.scale, stop.forward, t, k as u32));
             }
         }
         out.sort_by(|a, b| a.time.total_cmp(&b.time));
@@ -72,6 +59,31 @@ impl Walker {
             out.drain(..out.len() - limit);
         }
         out
+    }
+    pub(super) fn landing(
+        &self,
+        foot: &Foot,
+        i: usize,
+        scale: f32,
+        forward: Vec2,
+        t: f32,
+        serial: u32,
+    ) -> Landing {
+        let leg = &self.legs[i];
+        let mark = Imprint {
+            center: foot.center.xz(),
+            kind: self.print,
+            yaw: forward.x.atan2(-forward.y).to_degrees(),
+            length: (leg.radius * 2.1 * scale).clamp(0.025, 1.6),
+            pressure: self.pressure.clamp(0.01, 4.),
+        };
+        Landing {
+            time: t,
+            leg: i,
+            position: foot.center,
+            mark,
+            seed: hash(serial.wrapping_mul(977) ^ i as u32),
+        }
     }
     pub fn sounds(&self, landing: &Landing, scene: &Scene, field: Option<&Field>) -> Vec<Cue> {
         let mut sounds = Vec::with_capacity(2);

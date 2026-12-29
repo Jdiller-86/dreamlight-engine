@@ -128,6 +128,8 @@ The glTF example can be rebuilt with [Blender](../tools/build_sedge.py). Run `ca
 
 ## Contact with undergrowth
 
+Interactive control uses a [fixed-step motor](../src/walker/drive.rs). Only airborne soles can retarget. Cadence follows both translation and the distance the outside foot travels during a turn. The [camera arm](../src/runtime/pilot.rs) checks the terrain profile and sweeps a sphere through the physics scene, excluding the pilot's own collider. A rapid inward response and a slower return keep the lens out of walls. The body solves terrain height separately from horizontal contact with props. Walking across a freestanding platform requires an authored surface under the feet.
+
 The [player path](../src/passage.rs) retains 0.6 seconds at 60 simulation steps per second. Six samples define a series of swept capsules whose influence fades with age. A seek in either direction reconstructs all six from the eye track. Teleports reset the live path. Nearby objects with a plant volume can also exert pressure. Together these sources use at most twelve zones.
 
 The [stem solver](../src/render/plants.rs) rejects distant cells and evaluates each nearby flexible instance at its root. The response depends on distance, path direction and material flexibility. Each affected instance carries two displacement vectors in the unused bottom rows of its current and previous affine matrices. Unaffected scatter stays in the resident buffer. Picking and material inspection keep the same source IDs for either case.

@@ -11,6 +11,75 @@ use std::path::Path;
 
 const MACHINE: Id = 900;
 const MODEL: &str = "assets/instruments/sedge.glb";
+fn pickup(scene: &mut Scene, field: &Field, id: Id, point: Vec2, number: u32) {
+    let mut e = Entity::new(
+        id,
+        format!("Ground loop {number:02}"),
+        Vec3::new(point.x, field.height(point) + 0.018, point.y),
+    )
+    .with_mesh("assets/instruments/induction.glb");
+    e.parent = 5;
+    e.transform.set_quat(glam::Quat::from_rotation_arc(Vec3::Y, field.normal(point)));
+    let surface = &mut e.mesh.as_mut().unwrap().surface;
+    surface.ground_blend = 0.075;
+    surface.weathering = 0.54;
+    e.emitter = Some(Emitter {
+        enabled: false,
+        radius: 0.35,
+        speed: 0.76,
+        spread: 0.56,
+        size: 0.016,
+        life: 0.75,
+        gravity: -0.53,
+        color: Vec3::new(0.13, 0.95, 0.663),
+        ..Default::default()
+    });
+    let touch = Rule {
+        when: Trigger::Enter,
+        radius: 1.327,
+        variable: "loops".into(),
+        minimum: number as f32,
+        once: true,
+        ..Default::default()
+    };
+    e.rules = vec![
+        Rule {
+            action: Action::Score,
+            text: if number == 3 { "Transect complete".into() } else { format!("Sample {number:02} logged") },
+            ..touch.clone()
+        },
+        Rule { action: Action::AddVariable, text: "loops".into(), ..touch.clone() },
+        Rule { action: Action::Emit, value: 36., ..touch.clone() },
+        Rule { action: Action::Disable, target: id + 1, ..touch.clone() },
+        Rule { action: Action::Enable, target: id + 2, ..touch.clone() },
+    ];
+    if number < 3 {
+        e.rules.push(Rule { action: Action::Enable, target: id + 11, ..touch.clone() });
+        e.rules.push(Rule { action: Action::Guide, target: id + 10, value: 1.12, ..touch });
+    } else {
+        e.rules.push(Rule { action: Action::ClearGuide, ..touch });
+    }
+    scene.entities.push(e);
+    for i in 1..=2 {
+        let mut rail = Entity::new(id + i, if i == 1 { "Scanning" } else { "Logged" }, Vec3::ZERO)
+            .with_mesh("assets/instruments/induction_lights.glb");
+        rail.parent = id;
+        rail.active = false;
+        let hue = if i == 1 { Vec3::new(1., 0.436, 0.052) } else { Vec3::new(0.045, 1., 0.612) };
+        let mesh = rail.mesh.as_mut().unwrap();
+        mesh.cast_shadows = false;
+        mesh.surface.tint = hue;
+        mesh.surface.emission = hue * 5.;
+        rail.light = Some(Light {
+            color: hue,
+            intensity: 0.69,
+            range: 1.85,
+            flicker: if i == 1 { 0.14 } else { 0. },
+            ..Default::default()
+        });
+        scene.entities.push(rail);
+    }
+}
 fn main() -> Result<()> {
     let root = Path::new("projects/Stillwater");
     let mut scene = Scene::load(&root.join("Canopy.dream"))?;
@@ -18,6 +87,9 @@ fn main() -> Result<()> {
     scene.prefabs.clear();
     scene.entities.retain(|e| !(500..=530).contains(&e.id));
     scene.get_mut(5).unwrap().name = "Field service".into();
+    for rock in [17, 623] {
+        scene.get_mut(rock).unwrap().body = Some(Body { shape: Collider::Hull, ..Default::default() });
+    }
     let terrain = scene.terrain.as_ref().unwrap();
     let field = Field::build(terrain, root, ecology::anchors(terrain, &scene, &scene.poses()))?;
     let model = assets::load(root, MODEL)?;
@@ -43,12 +115,9 @@ fn main() -> Result<()> {
         leg.radius = 0.115;
         gait.legs.push(leg);
     }
-    let mut animal = Entity::new(
-        MACHINE,
-        "Read Sedge's survey",
-        Vec3::new(0.04, field.height(Vec2::new(0.04, -14.4)), -14.4),
-    )
-    .with_mesh(MODEL);
+    let mut animal =
+        Entity::new(MACHINE, "Pilot Sedge", Vec3::new(0.04, field.height(Vec2::new(0.04, -14.4)), -14.4))
+            .with_mesh(MODEL);
     animal.parent = 5;
     animal.transform.rotation.y = 180.;
     animal.tag = "Sedge 06".into();
@@ -65,16 +134,23 @@ fn main() -> Result<()> {
     animal.rules = vec![
         Rule { when: Trigger::Arrive, action: Action::SetVariable, text: "ready".into(), ..Default::default() },
         Rule { when: Trigger::Arrive, action: Action::PlaySound, text: "switch".into(), ..Default::default() },
-        Rule {
-            when: Trigger::Interact,
-            variable: "ready".into(),
-            minimum: 1.,
-            action: Action::Score,
-            text: "Field survey received".into(),
-            once: true,
-            ..Default::default()
-        },
+        Rule { when: Trigger::Arrive, action: Action::Guide, value: 1.73, ..Default::default() },
     ];
+    let link = Rule {
+        when: Trigger::Interact,
+        variable: "ready".into(),
+        minimum: 1.,
+        once: true,
+        ..Default::default()
+    };
+    animal.rules.extend([
+        Rule { action: Action::Pilot, ..link.clone() },
+        Rule { action: Action::SetVariable, text: "loops".into(), ..link.clone() },
+        Rule { action: Action::Objective, text: "Drive across the survey loops".into(), ..link.clone() },
+        Rule { action: Action::Enable, target: 911, ..link.clone() },
+        Rule { action: Action::Guide, target: 910, value: 1.12, ..link.clone() },
+        Rule { action: Action::PlaySound, text: "switch".into(), ..link },
+    ]);
     scene.entities.push(animal);
     for (i, side) in [-1., 1.].into_iter().enumerate() {
         let mut light =
@@ -91,6 +167,9 @@ fn main() -> Result<()> {
         });
         scene.entities.push(light);
     }
+    pickup(&mut scene, &field, 910, Vec2::new(-0.395, -5.91), 1);
+    pickup(&mut scene, &field, 920, Vec2::new(-0.948, -10.04), 2);
+    pickup(&mut scene, &field, 930, Vec2::new(1.66, -15.49), 3);
     let mut survey = Track::default();
     // Camera positions are measured on the trail in metres.
     #[allow(clippy::approx_constant)]
@@ -120,7 +199,9 @@ fn main() -> Result<()> {
     scene.spawn =
         Camera { position: Vec3::new(-0.04, 1.9, 0.), yaw: 0., pitch: 4., fov: 59., ..Default::default() };
     scene.player.objective = "Meet Sedge at the foot of the trail".into();
-    scene.player.goal = 1;
+    scene.player.goal = 3;
+    scene.player.damage = 0.;
+    scene.player.allow_flight = false;
     scene.player.reach = 3.7;
     scene.validate()?;
     let walk = scene.get(MACHINE).unwrap().walker.as_ref().unwrap();

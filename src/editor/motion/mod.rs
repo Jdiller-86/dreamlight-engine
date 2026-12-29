@@ -19,6 +19,7 @@ enum Page {
     Rig,
     Route,
     Surface,
+    Drive,
 }
 
 pub(super) struct Desk {

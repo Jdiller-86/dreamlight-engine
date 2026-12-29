@@ -2561,29 +2561,5383 @@
         "interact": true
       },
       "check": {
-        "name": "Survey",
-        "score": 1,
-        "won": true,
+        "driver": {
+          "id": 900,
+          "position": [
+            0.360001,
+            0.36479253,
+            -2.6999998
+          ],
+          "forward": [
+            0.20935251,
+            -0.048220966,
+            0.9766506
+          ],
+          "support": 63,
+          "guide": 910
+        },
+        "name": "Connected",
+        "score": 0,
+        "won": false,
         "position": [
-          0.0043423856,
-          1.993723,
-          -0.0525569
+          -0.10247961,
+          2.2653885,
+          0.80146694
         ],
-        "focused": 900,
+        "focused": null,
         "grounded": true,
         "sequence": null
       }
     },
     {
-      "ticks": 116,
+      "ticks": 38
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -1.8120959,
+          0.21450004
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -3.2022593,
+          0.17910747
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -3.4802701,
+          0.1495547
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -3.1325355,
+          0.12487841
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -2.5361533,
+          0.10427323
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -1.9126605,
+          0.087068215
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -1.3763393,
+          0.0727019
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.96811324,
+          0.060706005
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.6827639,
+          0.050689805
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.49057326,
+          0.042325847
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.35570285,
+          0.035341904
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.24998853,
+          0.029510595
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.1597674,
+          0.024641205
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.08467633,
+          0.020575749
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.03043819,
+          0.01718063
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.00051886286,
+          0.014345699
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.008648338,
+          0.011978746
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.0068334555,
+          0.010002037
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.0016138604,
+          0.008351841
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.009004366,
+          0.0069735576
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.030018313,
+          0.0058232835
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.069906496,
+          0.004862151
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.13404544,
+          0.0040601064
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.21465394,
+          0.003390398
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.28786603,
+          0.0028308393
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
       "check": {
-        "name": "Complete",
+        "driver": {
+          "id": 900,
+          "position": [
+            0.49502516,
+            0.3583223,
+            -2.8224113
+          ],
+          "forward": [
+            0.5198493,
+            0.07674122,
+            -0.8508041
+          ],
+          "support": 61,
+          "guide": 910
+        },
+        "name": "Turn",
+        "score": 0,
+        "won": false,
+        "position": [
+          1.3029691,
+          2.354363,
+          0.6283705
+        ],
+        "focused": null,
+        "grounded": true,
+        "sequence": null
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.32340413,
+          0.0023636485
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.3214215,
+          0.0019737196
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.3107706,
+          0.0016479922
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.3165371,
+          0.0013760806
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.35197917,
+          0.0011490155
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.3827449,
+          0.0009594012
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.3702442,
+          0.0008014155
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.31418246,
+          0.0006689215
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.23980673,
+          0.0005587721
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.19981813,
+          0.0004667187
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.18523854,
+          0.00038945678
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.19412255,
+          0.00032557012
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.24379085,
+          0.00027175428
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.31597206,
+          0.00022659302
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.3708329,
+          0.00018945694
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.3489197,
+          0.00015814306
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.2642394,
+          0.00013202192
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.12677959,
+          0.00011030674
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.0054785144,
+          0.00009189606
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.090908274,
+          0.00007694722
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.13935861,
+          0.000064044005
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.17719547,
+          0.00005365849
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.20515911,
+          0.000044846536
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.20312923,
+          0.000037608148
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.13869368,
+          0.0000313139
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.022658044,
+          0.000025963784
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.13016808,
+          0.000021872522
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.29630947,
+          0.00001809597
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.53644603,
+          0.000015263558
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.7723757,
+          0.000012745858
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.8541237,
+          0.000010857582
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.83491784,
+          0.000008811951
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.7749025,
+          0.0000073957444
+        ],
+        "sprint": true
+      },
+      "check": {
+        "driver": {
+          "id": 900,
+          "position": [
+            -0.050160922,
+            0.8010912,
+            -4.9515276
+          ],
+          "forward": [
+            -0.35092437,
+            0.1906592,
+            -0.9167885
+          ],
+          "support": 42,
+          "guide": 920
+        },
+        "name": "Loop 1",
         "score": 1,
+        "won": false,
+        "position": [
+          1.3249257,
+          2.721888,
+          -1.5838697
+        ],
+        "focused": null,
+        "grounded": true,
+        "sequence": null
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          1.1065378,
+          0.000006294251
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          1.8169186,
+          0.000005192757
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          1.9109246,
+          0.000004091263
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          1.732131,
+          0.0000037765503
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          1.4685197,
+          0.0000031471254
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          1.2013725,
+          0.0000026750565
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.9610053,
+          0.0000020456314
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.7568101,
+          0.0000017309189
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.5687349,
+          0.0000015735627
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.40038323,
+          0.0000012588501
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.27393135,
+          0.0000012588501
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.18173157,
+          9.441376e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.108013,
+          6.294251e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.029738836,
+          6.294251e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.015765904,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.0072128554,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.012250008,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.0087302,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.051199004,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.15900917,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.16060965,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.07680813,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.002646923,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.06710692,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.16812205,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.26155168,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.33797863,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.35185987,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.28791797,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.18259731,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.025081048,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.16308688,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.23864962,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.05793598,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.21652341,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.3618294,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.35394725,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.20826553,
+          3.1471254e-7
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      },
+      "check": {
+        "driver": {
+          "id": 900,
+          "position": [
+            -0.7780228,
+            1.5983157,
+            -8.94172
+          ],
+          "forward": [
+            -0.13186301,
+            0.11279843,
+            -0.98482925
+          ],
+          "support": 21,
+          "guide": 930
+        },
+        "name": "Loop 2",
+        "score": 2,
+        "won": false,
+        "position": [
+          -0.30619645,
+          3.5338333,
+          -5.334346
+        ],
+        "focused": null,
+        "grounded": true,
+        "sequence": null
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          1.0658785,
+          -0.7424997
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          2.874688,
+          -0.61998713
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          3.668712,
+          -0.5176892
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          4.0172696,
+          -0.4322704
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          4.060254,
+          -0.36094585
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          3.5413406,
+          -0.3013898
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          2.8314815,
+          -0.2516605
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          2.1487417,
+          -0.21013655
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          1.5775303,
+          -0.17546403
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          1.1508597,
+          -0.14651254
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.85082877,
+          -0.12233789
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.63298565,
+          -0.10215207
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.45874378,
+          -0.08529701
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.31331125,
+          -0.071223065
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.18898012,
+          -0.059471227
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.09925672,
+          -0.049658492
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.05242802,
+          -0.041464794
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.042539615,
+          -0.0346231
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.04076677,
+          -0.028910281
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.036579378,
+          -0.024140025
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.011552685,
+          -0.020156866
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.035060965,
+          -0.016830985
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.0788927,
+          -0.014053803
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.08490314,
+          -0.011735001
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.06469605,
+          -0.009798733
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.04114755,
+          -0.008181897
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.03122452,
+          -0.006831937
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.008271152,
+          -0.0057046367
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.022820665,
+          -0.0047633317
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.0531184,
+          -0.003977337
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.059830453,
+          -0.003321004
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.054227497,
+          -0.0027730896
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.031864073,
+          -0.0023154975
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.024432456,
+          -0.0019334365
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.090003766,
+          -0.0016144753
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.12438703,
+          -0.0013480711
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.071038984,
+          -0.0011255693
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.025408255,
+          -0.000939889
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.103910394,
+          -0.0007847357
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.12378941,
+          -0.0006552315
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.115654066,
+          -0.0005469704
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.121038206,
+          -0.00045680525
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.16037747,
+          -0.0003814316
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.1958232,
+          -0.0003184891
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.24047509,
+          -0.0002659321
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.31695694,
+          -0.00022202969
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.38862777,
+          -0.00018536569
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.38470107,
+          -0.00015483856
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "sprint": true
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.3606228,
+          -0.00012934685
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.2942615,
+          -0.0001079464
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.20432965,
+          -0.000090165144
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          0.103312306,
+          -0.000075216296
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.032987088,
+          -0.00006278515
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.188249,
+          -0.00005239964
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.33885583,
+          -0.000043745044
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.47058737,
+          -0.000036506655
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.5637192,
+          -0.000030527117
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.58172363,
+          -0.000025491716
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.52192354,
+          -0.000021243097
+        ]
+      }
+    },
+    {
+      "ticks": 2,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "movement": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "look": [
+          -0.4219366,
+          -0.000017781258
+        ]
+      },
+      "check": {
+        "driver": {
+          "id": 900,
+          "position": [
+            1.1160415,
+            2.5132623,
+            -14.345512
+          ],
+          "forward": [
+            0.37011263,
+            -0.005642645,
+            -0.92896974
+          ],
+          "support": 42,
+          "guide": null
+        },
+        "name": "Loop 3",
+        "score": 3,
         "won": true,
         "position": [
-          0.011711445,
-          1.9949359,
-          -0.052947123
+          -0.21977246,
+          4.2167563,
+          -10.947325
+        ],
+        "focused": null,
+        "grounded": true,
+        "sequence": null
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.0064343237,
+          -0.000675604
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.012868232,
+          -0.0013511643
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.019301308,
+          -0.0020266373
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.025733132,
+          -0.0027019787
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.0321633,
+          -0.0033771463
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.03859138,
+          -0.0040520946
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.04501696,
+          -0.0047267806
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.05143963,
+          -0.005401161
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.057858974,
+          -0.0060751922
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.06427459,
+          -0.0067488314
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.070686035,
+          -0.007422033
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.0770929,
+          -0.008094754
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.08349478,
+          -0.008766952
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.08989126,
+          -0.009438583
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.09628194,
+          -0.0101096025
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.10266637,
+          -0.010779968
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.10904419,
+          -0.011449639
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.11541492,
+          -0.012118566
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.121778205,
+          -0.012786711
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.12813361,
+          -0.013454028
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.1344807,
+          -0.0141204735
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.14081912,
+          -0.014786008
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.14714843,
+          -0.015450585
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.15346822,
+          -0.016114162
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.15977806,
+          -0.016776696
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.1660776,
+          -0.017438147
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.17236637,
+          -0.018098468
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.17864399,
+          -0.018757617
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.18491006,
+          -0.019415556
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.19116418,
+          -0.020072239
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.19740592,
+          -0.02072762
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.20363489,
+          -0.021381663
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.20985067,
+          -0.02203432
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.21605292,
+          -0.022685556
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.22224116,
+          -0.023335323
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.22841501,
+          -0.023983575
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.23457411,
+          -0.02463028
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.24071805,
+          -0.025275396
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.24684636,
+          -0.025918867
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.25295877,
+          -0.026560672
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.2590548,
+          -0.027200755
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.26513404,
+          -0.027839072
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.27119616,
+          -0.028475596
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.27724072,
+          -0.029110277
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.28326735,
+          -0.02974307
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.28927565,
+          -0.030373942
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.29526526,
+          -0.031002851
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.30123577,
+          -0.031629752
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.30718675,
+          -0.032254606
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.31311786,
+          -0.032877374
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.31902876,
+          -0.03349802
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.324919,
+          -0.03411649
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.3307882,
+          -0.03473276
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.33663604,
+          -0.035346784
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.3424621,
+          -0.035958517
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.34826598,
+          -0.036567926
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.35404733,
+          -0.03717497
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.3598058,
+          -0.037779607
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.36554098,
+          -0.038381804
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.3712525,
+          -0.038981512
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.37694004,
+          -0.039578702
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.38260317,
+          -0.040173333
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.38824153,
+          -0.04076536
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.39385483,
+          -0.041354753
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.39944264,
+          -0.04194148
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.40500456,
+          -0.042525478
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.4105403,
+          -0.04310673
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.41604954,
+          -0.0436852
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.42153177,
+          -0.044260837
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.42698684,
+          -0.04483362
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.4324142,
+          -0.04540349
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.4378136,
+          -0.04597043
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.44318476,
+          -0.0465344
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.44852716,
+          -0.04709535
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.45384055,
+          -0.047653258
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.45912465,
+          -0.048208088
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.46437904,
+          -0.048759796
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.4696033,
+          -0.049308345
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.47479725,
+          -0.04985371
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.4799605,
+          -0.05039585
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.4850926,
+          -0.05093472
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.49019346,
+          -0.051470313
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.49526253,
+          -0.052002564
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5002996,
+          -0.05253145
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5053043,
+          -0.053056944
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.51027626,
+          -0.053579003
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5152152,
+          -0.054097597
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.52012086,
+          -0.05461269
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5249929,
+          -0.055124253
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5298309,
+          -0.05563224
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5346347,
+          -0.05613664
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.53940386,
+          -0.056637406
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.54413813,
+          -0.057134505
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5488373,
+          -0.057627913
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.55350083,
+          -0.058117587
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.55812865,
+          -0.058603507
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5627203,
+          -0.05908563
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.56727564,
+          -0.05956394
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5717942,
+          -0.060038388
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.57627577,
+          -0.06050895
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5807201,
+          -0.060975607
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5851268,
+          -0.061438315
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5894957,
+          -0.061897047
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.5938265,
+          -0.062351782
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.59811884,
+          -0.06280248
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.60237247,
+          -0.0632491
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6065872,
+          -0.06369165
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6107626,
+          -0.064130075
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.61489856,
+          -0.06456435
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6189947,
+          -0.06499445
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.62305087,
+          -0.06542034
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6270666,
+          -0.065841995
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.63104194,
+          -0.0662594
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6349763,
+          -0.06667251
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.63886964,
+          -0.06708131
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6427217,
+          -0.06748578
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6465322,
+          -0.067885876
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.65030074,
+          -0.068281576
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.65402734,
+          -0.068672866
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.65771157,
+          -0.069059715
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6613533,
+          -0.06944209
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6649522,
+          -0.06981998
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.66850805,
+          -0.07019334
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.67202073,
+          -0.07056218
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6754899,
+          -0.070926435
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6789154,
+          -0.07128611
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.68229693,
+          -0.07164118
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6856344,
+          -0.07199161
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6889275,
+          -0.07233738
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.69217604,
+          -0.07267848
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6953797,
+          -0.07301486
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.6985385,
+          -0.07334653
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.701652,
+          -0.07367346
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.7047202,
+          -0.07399561
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.7077428,
+          -0.07431299
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.7107196,
+          -0.07462556
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.7136504,
+          -0.07493329
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.71653503,
+          -0.07523618
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.7193734,
+          -0.0755342
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.72216517,
+          -0.07582734
+        ]
+      }
+    },
+    {
+      "ticks": 1,
+      "input": {
+        "look": [
+          0.7249102,
+          -0.07611557
+        ]
+      },
+      "check": {
+        "driver": {
+          "id": 900,
+          "position": [
+            1.1580918,
+            2.5413682,
+            -14.42913
+          ],
+          "forward": [
+            0.37198994,
+            0.02334558,
+            -0.92794317
+          ],
+          "support": 63,
+          "guide": null
+        },
+        "name": "Complete",
+        "score": 3,
+        "won": true,
+        "position": [
+          -2.1745272,
+          4.884671,
+          -13.802934
         ],
         "focused": null,
         "grounded": true,

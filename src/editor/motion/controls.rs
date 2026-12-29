@@ -22,9 +22,13 @@ impl Editor {
         ui.label(Rich::new(&e.name).size(15.).strong());
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 3.;
-            for (page, label) in
-                [(Page::Gait, "Gait"), (Page::Rig, "Feet"), (Page::Route, "Route"), (Page::Surface, "Contact")]
-            {
+            for (page, label) in [
+                (Page::Gait, "Gait"),
+                (Page::Rig, "Feet"),
+                (Page::Route, "Route"),
+                (Page::Surface, "Contact"),
+                (Page::Drive, "Drive"),
+            ] {
                 if flat(ui, label, m.page == page).clicked() {
                     m.page = page;
                     m.insert = false;
@@ -86,6 +90,29 @@ impl Editor {
             }
             Page::Rig => m.binding(ui, model, w),
             Page::Route => m.route(ui, &path, w),
+            Page::Drive=>{
+                let d=&mut w.drive;
+                quiet(ui,"The Pilot action gives the player control of this rig. Disconnect returns to the operator.");
+                section(ui,ic::SNEAKER_MOVE,"Steering",true,|ui|{
+                    value(ui,"Cruise (m/s)",&mut w.speed,0.01..=100.,0.02);
+                    slider(ui,"Sprint ×",&mut d.fast,1.0..=5.);
+                    value(ui,"Accel. (m/s²)",&mut d.acceleration,0.05..=100.,0.05);
+                    value(ui,"Turn (°/s)",&mut d.turn,1.0..=540.,1.);
+                    value(ui,"Max slope (°)",&mut d.slope,0.0..=85.,0.25);
+                    value(ui,"Body radius",&mut d.radius,0.01..=20.,0.01);
+                    value(ui,"Center height",&mut d.center,0.0..=50.,0.01);
+                });
+                section(ui,ic::CAMERA,"Chase camera",true,|ui|{
+                    value(ui,"Arm length",&mut d.boom,0.2..=100.,0.025);
+                    value(ui,"Aim height",&mut d.aim,0.0..=50.,0.01);
+                    value(ui,"Pitch (°)",&mut d.pitch,-85.0..=45.,0.25);
+                    value(ui,"Field of view",&mut d.fov,20.0..=129.,0.5);
+                    value(ui,"Wall clearance",&mut d.probe,0.01..=3.,0.005);
+                    value(ui,"Ground clearance",&mut d.clearance,0.0..=30.,0.02);
+                });
+                quiet(ui,"WASD to steer, mouse to orbit, Shift to accelerate and R to return to the link point.");
+                if flat(ui, format!("{}  Edit events",ic::FLOW_ARROW),false).clicked(){self.drawer=Drawer::Logic;}
+            }
             Page::Surface => {
                 combo(ui, "Tread", &mut w.print, Print::ALL);
                 slider(ui, "Pressure", &mut w.pressure, 0.0..=4.);

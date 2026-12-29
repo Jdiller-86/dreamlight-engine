@@ -1099,7 +1099,12 @@ choices!(Action {
     SetVariable,
     AddVariable,
     Spawn,
-    Score
+    Score,
+    Pilot,
+    Disconnect,
+    Objective,
+    Guide,
+    ClearGuide
 });
 record!(WireLayout {
     input:Option<Vec2>=None,

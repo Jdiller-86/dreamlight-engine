@@ -45,6 +45,9 @@ fn is_global(action: Action) -> bool {
             | Action::Message
             | Action::Win
             | Action::Respawn
+            | Action::Objective
+            | Action::Disconnect
+            | Action::ClearGuide
             | Action::LoadScene
             | Action::Sequence
     )
@@ -101,6 +104,7 @@ fn field_editor(ui: &mut Ui, r: &mut Rule, options: &[(Id, String)], page: &mut 
             | Action::Message
             | Action::Score
             | Action::Collect
+            | Action::Objective
             | Action::Sequence
             | Action::Win
     ) {
@@ -119,6 +123,9 @@ fn field_editor(ui: &mut Ui, r: &mut Rule, options: &[(Id, String)], page: &mut 
             | Action::SetRain
     ) {
         value(ui, "Value", &mut r.value, -1e9..=1e9, 0.1);
+    }
+    if r.action == Action::Guide {
+        value(ui, "Lift (m)", &mut r.value, -25.0..=200., 0.05);
     }
     value(ui, "Delay (s)", &mut r.delay, 0.0..=86400., 0.05);
     ui.horizontal_wrapped(|ui| {

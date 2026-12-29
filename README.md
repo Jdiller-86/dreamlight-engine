@@ -16,7 +16,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 
 ## Meet Sedge
 
-Open [Sedge.dream](projects/Stillwater/Sedge.dream) in Studio. Press **F5** and watch a six-legged field sampler descend the same uneven trail. Look at its chassis when it arrives and press **E** to retrieve its survey. Select the machine and open **Motion** to [move its path or inspect its feet](docs/guide.md#animate-a-walking-rig).
+Open [Sedge.dream](projects/Stillwater/Sedge.dream) in Studio. Press **F5** and watch a six-legged field sampler descend the same uneven trail. Look at the chassis when it arrives and press **E** to pilot it. Use **WASD** to steer through the three survey loops, **Shift** to accelerate and the mouse to orbit. **R** returns to the link point. Select the machine in Studio and open **Motion** to [edit the path, camera or foot placement](docs/guide.md#animate-a-walking-rig).
 
 ![Motion workspace showing the planted and airborne feet on Sedge and its contact timeline](docs/motion.png)
 

@@ -341,3 +341,159 @@ fn local_shadow_updates_match_full_redraw_while_walking_and_disappearing() -> Re
     assert!(local_updates >= 36, "Only {local_updates} local shadows");
     Ok(())
 }
+
+#[test]
+fn remote_obeys_solids_ignores_its_own_body_and_uses_the_driver_for_proximity() -> Result<()> {
+    use dreamlight::{
+        physics::STEP,
+        runtime::{Game, Input},
+    };
+    let mut s = play_example()?;
+    s.spawn.yaw = 0.;
+    let mut barrier = Entity::new(103, "Cliff", Vec3::new(0., 1., -3.0));
+    barrier.body = Some(Body { extents: Vec3::new(4., 1.8, 0.15), ..Default::default() });
+    let mut gate = Entity::new(104, "Checkpoint", Vec3::new(0., 0.8, -1.58));
+    gate.rules.push(Rule {
+        when: Trigger::Enter,
+        radius: 0.31,
+        action: Action::Score,
+        once: true,
+        ..Default::default()
+    });
+    s.player.goal = 1;
+    s.get_mut(1).unwrap().rules.extend([
+        Rule { when: Trigger::Signal, event: "link".into(), action: Action::Pilot, ..Default::default() },
+        Rule {
+            when: Trigger::Signal,
+            event: "link".into(),
+            action: Action::Guide,
+            target: 104,
+            value: 1.2,
+            ..Default::default()
+        },
+        Rule {
+            when: Trigger::Signal,
+            event: "return".into(),
+            action: Action::Disconnect,
+            ..Default::default()
+        },
+    ]);
+    s.entities.extend([barrier, gate]);
+    let mut g = Game::start(&s, Path::new("projects/Stillwater"), None)?;
+    let tick = |g: &mut Game, input: Input| {
+        assert_eq!(g.advance(STEP, input), 1);
+    };
+    g.signal("link");
+    tick(&mut g, Input::default());
+    assert_eq!(g.pilot(), Some(1));
+    assert!(g.grounded && g.passage().is_none());
+    let start = g.player_position();
+    let range = g.waypoint().unwrap().1;
+    let first = g.camera.position;
+    for _ in 0..180 {
+        tick(&mut g, Input { movement: Vec3::Z, sprint: true, ..Default::default() });
+    }
+    let p = g.player_position();
+    assert!((-2.22..-1.95).contains(&p.z), "machine {p:?}");
+    assert!(p.distance(start) > 1.5 && g.camera.position.distance(first) > 1.5);
+    assert!(g.won && g.score == 1);
+    assert!(g.waypoint().unwrap().1 < range);
+    assert!(g.camera.position.distance(g.scene.poses()[&104].position()) > 1.5);
+    assert!(g.scene.impressions.iter().all(|m| m.kind == Print::Pad));
+    // Look backwards with a rock face between the ideal lens and
+    // the machine. The boom may shorten or pivot over it, never clip in.
+    let prior = g.player_position();
+    tick(&mut g, Input { look: Vec2::new(180., 0.), ..Default::default() });
+    assert!(g.player_position().distance(prior) < 0.02);
+    let focus = g.scene.poses()[&1].position() + Vec3::Y * 1.02;
+    let ray = g.camera.position - focus;
+    let allowed = g.physics.camera_distance(1, focus, ray, 0.1);
+    assert!(allowed >= ray.length() - 0.03, "lens crossing cliff {allowed} {ray:?}");
+    for _ in 0..94 {
+        tick(&mut g, Input::default());
+    }
+    let n = g.scene.impressions.len();
+    for _ in 0..92 {
+        tick(&mut g, Input::default());
+    }
+    assert_eq!(n, g.scene.impressions.len());
+    assert!(n > 5);
+    g.signal("return");
+    tick(&mut g, Input::default());
+    assert_eq!(g.pilot(), None);
+    assert!(g.camera.position.distance(s.spawn.position) < 0.14);
+    let parked = g.scene.poses()[&1].position();
+    for _ in 0..60 {
+        tick(&mut g, Input::default());
+    }
+    assert_eq!(g.scene.poses()[&1].position(), parked);
+    g.signal("again");
+    tick(&mut g, Input::default());
+    assert!(g.scene.poses()[&1].position().z.abs() < 0.01);
+    Ok(())
+}
+
+#[test]
+fn turn_brake_reverse_and_relink_keep_support_and_reproduce_every_touch() -> Result<()> {
+    use dreamlight::{
+        physics::STEP,
+        runtime::{Game, Input},
+    };
+    let mut s = play_example()?;
+    s.terrain.as_mut().unwrap().amplitude = 0.;
+    let sample = |split: bool| -> Result<_> {
+        let mut g = Game::start(&s, Path::new("projects/Stillwater"), None)?;
+        g.connect(1)?;
+        let model = assets::load(Path::new("projects/Stillwater"), "assets/instruments/sedge.glb")?;
+        let mut prev: Vec<Option<Vec3>> = vec![None; 6];
+        let mut worst = 0.0_f32;
+        for tick in 0..800 {
+            let input = Input {
+                movement: match tick {
+                    30..186 => Vec3::Z,
+                    210..310 => Vec3::NEG_Z,
+                    310..387 => Vec3::X,
+                    387..488 => Vec3::new(-1., 0., 0.7),
+                    536..628 => Vec3::Z,
+                    _ => Vec3::ZERO,
+                },
+                look: if (236..530).contains(&tick) { Vec2::new(1.13, 0.14) } else { Vec2::ZERO },
+                sprint: tick > 255,
+                ..Default::default()
+            };
+            if split {
+                let mut tail = input.clone();
+                tail.look = Vec2::ZERO;
+                assert_eq!(g.advance(STEP * 0.33, input), 0);
+                assert_eq!(g.advance(STEP * 0.67, tail), 1);
+            } else {
+                assert_eq!(g.advance(STEP, input), 1);
+            }
+            let e = g.scene.get(1).unwrap();
+            let w = e.walker.as_ref().unwrap();
+            let f = w.live.as_ref().unwrap();
+            let solution = w.solve(&model, None, g.time, f)?;
+            assert!(f.feet.iter().filter(|a| a.planted).count() >= 3, "lost support tick {tick}");
+            for (i, (tip, joint)) in f.feet.iter().zip(solution.legs).enumerate() {
+                worst = worst.max(joint.error);
+                if tip.planted
+                    && let Some(point) = prev[i]
+                {
+                    assert!(point.distance(tip.center) < 1e-5, "sliding stance on leg {i} at {tick}");
+                }
+                prev[i] = tip.planted.then_some(tip.center);
+            }
+        }
+        assert!(worst < 0.001, "worst joint miss {worst} m");
+        let w = g.scene.get(1).unwrap().walker.as_ref().unwrap();
+        assert!(w.live.as_ref().unwrap().feet.iter().all(|f| f.planted));
+        let at = g.player_position();
+        g.disconnect();
+        g.connect(1)?;
+        assert!(at.distance(g.player_position()) < 1e-4);
+        assert!(g.scene.impressions.len() > 50);
+        Ok((g.camera, g.scene.impressions))
+    };
+    assert_eq!(sample(false)?, sample(true)?);
+    Ok(())
+}

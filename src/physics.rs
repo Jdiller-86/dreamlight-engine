@@ -6,7 +6,7 @@ use crate::{
     terrain::{self, Field},
 };
 use anyhow::{Context, Result, ensure};
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use rapier3d::{
     control::{CharacterAutostep, CharacterLength, KinematicCharacterController},
     parry::utils::Array2,
@@ -113,22 +113,68 @@ fn collider(b: &Body, scale: Vec3, model: Option<(&Model, i32)>) -> Result<r::Co
             }
         }
     };
-    Ok(shape
+    Ok(properties(shape, b, scale))
+}
+
+fn properties(shape: r::ColliderBuilder, b: &Body, scale: Vec3) -> r::ColliderBuilder {
+    shape
         .density(b.density.max(0.0001))
         .friction(b.friction.clamp(0., 5.))
         .restitution(b.bounce.clamp(0., 1.))
         .sensor(b.sensor)
-        .translation(vector(b.offset * scale)))
+        .translation(vector(b.offset * scale))
+}
+
+/// Cook topology once per local mesh variant, then transform the result
+/// into each instance's scale. Identical scales share their underlying BVH.
+#[derive(Default)]
+struct ScatterShapes {
+    bases: HashMap<i32, r::SharedShape>,
+    sizes: HashMap<(i32, [u32; 3]), r::SharedShape>,
+}
+impl ScatterShapes {
+    fn get(
+        &mut self,
+        body: &Body,
+        model: Option<(&Model, i32)>,
+        variant: Option<usize>,
+        scale: Vec3,
+    ) -> Result<r::ColliderBuilder> {
+        if !matches!(body.shape, Collider::Triangles | Collider::Hull) {
+            return collider(body, scale, None);
+        }
+        let (geometry, part) = model.context("A mesh collider requires geometry")?;
+        let pick = variant.map_or(part, |v| v as i32);
+        let key = (pick, scale.to_array().map(f32::to_bits));
+        if !self.sizes.contains_key(&key) {
+            if let std::collections::hash_map::Entry::Vacant(slot) = self.bases.entry(pick) {
+                let base = collider(body, Vec3::ONE, Some((geometry, pick)))?;
+                slot.insert(base.shape);
+            }
+            let shape = &self.bases[&pick];
+            let made = if scale == Vec3::ONE {
+                shape.clone()
+            } else if let Some(hull) = shape.as_convex_polyhedron() {
+                r::SharedShape::new(hull.clone().scaled(vector(scale)).context("Flat scale on scatter hull")?)
+            } else {
+                let mesh = shape.as_trimesh().context("Expected a triangle surface on scatter")?;
+                r::SharedShape::new(mesh.clone().scaled(vector(scale)))
+            };
+            self.sizes.insert(key, made);
+        }
+        Ok(properties(r::ColliderBuilder::new(self.sizes[&key].clone()), body, scale))
+    }
 }
 impl Physics {
     pub fn build(scene: &Scene, field: Option<&Field>, resources: Option<&Resources>) -> Result<Self> {
-        Self::build_with(scene, field, resources, &HashMap::new())
+        Self::build_with(scene, field, resources, &HashMap::new(), std::path::Path::new("."))
     }
     pub(crate) fn build_with(
         scene: &Scene,
         field: Option<&Field>,
         resources: Option<&Resources>,
         surfaces: &HashMap<Id, Vec<terrain::Placement>>,
+        root: &std::path::Path,
     ) -> Result<Self> {
         let mut sim = Self::default();
         sim.world.integration_parameters.dt = STEP;
@@ -140,13 +186,21 @@ impl Physics {
         for e in &scene.entities {
             let Some(b) = &e.body else { continue };
             let pose = transforms[&e.id];
-            let model = e.mesh.as_ref().and_then(|m| resources?.model(&m.source).map(|v| (v, m.part)));
+            let loaded;
+            let model = if matches!(b.shape, Collider::Triangles | Collider::Hull) {
+                let mesh = e.mesh.as_ref().with_context(|| format!("Missing collision mesh on {}", e.name))?;
+                let data = if let Some(model) = resources.and_then(|r| r.model(&mesh.source)) {
+                    model
+                } else {
+                    loaded = crate::assets::load(root, &mesh.source)?;
+                    &loaded
+                };
+                Some((data, mesh.part))
+            } else {
+                None
+            };
             if let Some(s) = &e.scatter {
-                ensure!(
-                    b.motion == MotionType::Static && !matches!(b.shape, Collider::Triangles | Collider::Hull),
-                    "Scatter colliders use static boxes, spheres or capsules ({})",
-                    e.name
-                );
+                ensure!(b.motion == MotionType::Static, "A population needs static colliders ({})", e.name);
                 let generated;
                 let points = if let Some(set) = surfaces.get(&e.id) {
                     set.as_slice()
@@ -162,9 +216,16 @@ impl Physics {
                     generated.as_slice()
                 };
                 let mut handles = Vec::with_capacity(points.len());
+                let mut shapes = ScatterShapes::default();
                 for point in points {
                     let (scale, rot, p) = point.model.to_scale_rotation_translation();
-                    let mut c = collider(b, scale, None)?.user_data(e.id as u128).enabled(pose.active).build();
+                    let part = (s.variants > 1).then_some(point.variant as usize);
+                    let mut c = shapes
+                        .get(b, model, part, scale)
+                        .with_context(|| format!("Collision variant {:?} on {}", part, e.name))?
+                        .user_data(e.id as u128)
+                        .enabled(pose.active)
+                        .build();
                     c.set_position(r::Pose::from_parts(
                         vector(p + rot * (b.offset * scale)),
                         r::Rotation::from_array(rot.to_array()),
@@ -286,12 +347,25 @@ impl Physics {
         }
     }
     pub fn cast(&self, origin: Vec3, direction: Vec3, range: f32) -> Option<Hit> {
+        self.cast_except(origin, direction, range, None)
+    }
+    pub(crate) fn cast_except(
+        &self,
+        origin: Vec3,
+        direction: Vec3,
+        range: f32,
+        ignore: Option<Id>,
+    ) -> Option<Hit> {
         let dir = direction.try_normalize()?;
+        let mut filter = r::QueryFilter::default().exclude_sensors();
+        if let Some(handle) = ignore.and_then(|id| self.handles.get(&id)) {
+            filter = filter.exclude_rigid_body(*handle);
+        }
         let (handle, hit) = self.world.cast_ray_and_get_normal(
             &r::Ray::new(vector(origin), vector(dir)),
             range,
             true,
-            r::QueryFilter::default().exclude_sensors(),
+            filter,
         )?;
         Some(Hit {
             id: self.world.colliders[handle].user_data as Id,
@@ -299,6 +373,52 @@ impl Physics {
             normal: vec3(hit.normal),
             distance: hit.time_of_impact,
         })
+    }
+    /// Horizontal motion of a terrain-following machine. Terrain height
+    /// and slope are sampled by the gait solver. Slide only on actual props.
+    pub fn slide_rig(&self, id: Id, origin: Vec3, radius: f32, travel: Vec2) -> Vec2 {
+        let obstacle = |_: r::ColliderHandle, c: &r::Collider| c.user_data != 0 && c.user_data != id as u128;
+        let query = self
+            .world
+            .query_pipeline_with_filter(r::QueryFilter::default().exclude_sensors().predicate(&obstacle));
+        let shape = r::Cylinder::new(radius * 0.5, radius);
+        let pose = r::Pose::from_translation(vector(origin));
+        let controller = KinematicCharacterController {
+            offset: CharacterLength::Absolute((radius * 0.015).clamp(0.002, 0.025)),
+            autostep: None,
+            snap_to_ground: None,
+            ..Default::default()
+        };
+        let step = controller.move_shape(
+            STEP,
+            &query,
+            &shape,
+            &pose,
+            vector(Vec3::new(travel.x, 0., travel.y)),
+            |_| {},
+        );
+        vec3(step.translation).xz()
+    }
+
+    /// Sweep a sphere instead of a single ray. A small gap between the
+    /// lens and the wall also protects the edges of the near plane.
+    pub fn camera_distance(&self, id: Id, focus: Vec3, delta: Vec3, radius: f32) -> f32 {
+        let length = delta.length();
+        let Some(direction) = delta.try_normalize() else { return 0. };
+        let mut filter = r::QueryFilter::default().exclude_sensors();
+        if let Some(body) = self.handles.get(&id) {
+            filter = filter.exclude_rigid_body(*body);
+        }
+        let start = r::Pose::from_translation(vector(focus));
+        let ball = r::Ball::new(radius);
+        let options = rapier3d::parry::query::ShapeCastOptions {
+            max_time_of_impact: length,
+            stop_at_penetration: false,
+            ..Default::default()
+        };
+        self.world
+            .cast_shape(&start, vector(direction), &ball, options, filter)
+            .map_or(length, |(_, hit)| (hit.time_of_impact - 0.024).max(0.))
     }
     pub fn walk(&self, c: &Controller, eye: Vec3, delta: Vec3) -> (Vec3, bool, Vec<Id>) {
         let radius = c.radius.max(0.06);
@@ -400,6 +520,55 @@ impl Physics {
 mod tests {
     use super::*;
     use std::path::Path;
+    #[test]
+    fn scatter_builds_scaled_hulls_and_triangles_and_shares_repeated_shapes() -> Result<()> {
+        let mut scene = Scene::default();
+        let mut e = Entity::new(4, "Pillars", Vec3::ZERO).with_mesh("cube");
+        e.scatter = Some(Scatter::default());
+        e.body = Some(Body::default());
+        scene.entities.push(e);
+        let tall = Vec3::new(0.58, 2., 1.);
+        let placements = HashMap::from([(
+            4,
+            [tall, Vec3::new(0.65, 3., 0.71), tall]
+                .iter()
+                .enumerate()
+                .map(|(index, &scale)| terrain::Placement {
+                    site: Site { seed: 4, key: index as u32, support: None },
+                    model: Mat4::from_scale_rotation_translation(
+                        scale,
+                        Quat::from_rotation_y(1.),
+                        Vec3::X * index as f32 * 4.,
+                    ),
+                    tint: Vec3::ONE,
+                    variant: 0,
+                })
+                .collect::<Vec<_>>(),
+        )]);
+        for mode in [Collider::Triangles, Collider::Hull] {
+            scene.entities[0].body.as_mut().unwrap().shape = mode;
+            let mut physics = Physics::build_with(&scene, None, None, &placements, Path::new("."))?;
+            let handles = &physics.instances[&4];
+            assert_eq!(handles.len(), 3);
+            let shared = |i: usize| physics.world.colliders[handles[i]].shared_shape();
+            assert!(std::sync::Arc::ptr_eq(&shared(0).0, &shared(2).0));
+            assert!(!std::sync::Arc::ptr_eq(&shared(0).0, &shared(1).0));
+            for (x, height) in [(0., 1.), (4., 1.5), (8., 1.)] {
+                let h = physics.cast(Vec3::new(x, 10., 0.), Vec3::NEG_Y, 20.).unwrap();
+                assert_eq!(h.id, 4);
+                assert!((h.point.y - height).abs() < 0.002, "{mode:?} {h:?}");
+            }
+            assert!(physics.cast(Vec3::new(2., 1., 0.), Vec3::NEG_Y, 5.).is_none());
+            scene.entities[0].active = false;
+            physics.set_enabled(4, false);
+            physics.step(&mut scene);
+            assert!(physics.cast(Vec3::Y * 10., Vec3::NEG_Y, 20.).is_none());
+            scene.entities[0].active = true;
+            physics.step(&mut scene);
+            assert_eq!(physics.cast(Vec3::Y * 10., Vec3::NEG_Y, 20.).unwrap().id, 4);
+        }
+        Ok(())
+    }
     #[test]
     fn terrain_height_physics_and_controller_agree() {
         let mut s = Scene {

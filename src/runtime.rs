@@ -1,4 +1,5 @@
 //! Play an isolated copy of a document. Gameplay, scripts and physics share a fixed tick.
+mod pilot;
 mod take;
 pub mod trace;
 mod tracks;
@@ -91,6 +92,7 @@ pub struct Game {
     pub won: bool,
     pub message: String,
     pub interaction: Option<Id>,
+    pub guide: Option<(Id, f32)>,
     pub sounds: Vec<Cue>,
     pub bursts: Vec<Burst>,
     pub diagnostics: VecDeque<String>,
@@ -101,6 +103,7 @@ pub struct Game {
     pub grounded: bool,
     pub scripts: Scripts,
     trigger_logic: Logic,
+    links: pilot::Links,
     debris: HashMap<Id, f32>,
     assemblies: HashMap<Id, Arc<CookedBreak>>,
     until_message: f32,
@@ -143,7 +146,7 @@ impl Game {
         }
         let mut start = scene.clone();
         walkers::initial(&mut start, field.as_deref());
-        let physics = Physics::build_with(&start, field.as_deref(), resources, &steering.surfaces)?;
+        let physics = Physics::build_with(&start, field.as_deref(), resources, &steering.surfaces, root)?;
         let scripts = Scripts::load(root, scene)?;
         let health = scene.entities.iter().filter_map(|e| Some((e.id, e.breakable.as_ref()?.health))).collect();
         let mut s = Self {
@@ -160,6 +163,7 @@ impl Game {
             won: false,
             message: String::new(),
             interaction: None,
+            guide: None,
             sounds: vec![],
             bursts: vec![],
             diagnostics: VecDeque::new(),
@@ -168,6 +172,7 @@ impl Game {
             flying: scene.player.fly,
             grounded: false,
             trigger_logic: Logic::default(),
+            links: Default::default(),
             debris: HashMap::new(),
             assemblies: HashMap::new(),
             until_message: 0.,
@@ -193,7 +198,7 @@ impl Game {
             }
         }
         s.drain_actions();
-        if let Some(f) = s.field.as_ref().filter(|_| !s.flying) {
+        if let Some(f) = s.field.as_ref().filter(|_| !s.flying && s.pilot().is_none()) {
             s.camera.position.y =
                 s.camera.position.y.max(f.height(s.camera.position.xz()) + scene.player.eye_height + 0.02);
         }
@@ -289,6 +294,10 @@ impl Game {
         self.passage.sample()
     }
     pub fn respawn(&mut self) {
+        if self.pilot().is_some() {
+            self.reset_machine();
+            return;
+        }
         self.passage.clear();
         self.camera = self.scene.spawn.clone();
         self.step_distance = 0.;
@@ -386,17 +395,30 @@ impl Game {
         let focus = 1. / ((1. - t) / old + t / depth[2]);
         self.camera.lens = Some(Lens { focus: focus.clamp(0.05, lens.focus), ..lens });
     }
+    /// A waypoint follows the animated object. Its distance is measured
+    /// from the player or linked machine, independent of camera zoom.
+    pub fn waypoint(&self) -> Option<(Vec3, f32)> {
+        let (id, raise) = self.guide?;
+        let pose = *self.scene.poses().get(&id)?;
+        if !pose.active {
+            return None;
+        }
+        let p = pose.position();
+        Some((p + Vec3::Y * raise, self.player_position().distance(p)))
+    }
     fn update_interaction(&mut self) {
         let poses = self.scene.poses();
         let origin = self.camera.position;
         let forward = self.camera.forward();
         let range = self.scene.player.reach;
-        let hit = self.physics.cast(origin, forward, range);
+        let pilot = self.pilot();
+        let body = self.player_position();
+        let hit = self.physics.cast_except(origin, forward, range + body.distance(origin), pilot);
         let mut best = 0.;
         let mut pick = None;
         for e in &self.scene.entities {
             let Some(p) = poses.get(&e.id) else { continue };
-            if !p.active || !p.visible {
+            if !p.active || !p.visible || pilot == Some(e.id) {
                 continue;
             }
             let enabled =
@@ -409,18 +431,27 @@ impl Game {
             let center = e.body.as_ref().map_or(p.position(), |b| p.model.transform_point3(b.offset));
             let v = center - origin;
             let dist = v.length();
-            if hit.is_some_and(|h| h.id == e.id) {
+            if hit.is_some_and(|h| h.id == e.id && h.point.distance(body) <= range) {
                 pick = Some(e.id);
                 break;
             }
-            if dist > range || dist < 0.001 {
+            if body.distance(center) > range || dist < 0.001 {
                 continue;
             }
             let alignment = forward.dot(v / dist);
             if alignment < 0.84 {
                 continue;
             }
-            if self.physics.cast(origin, v, dist).is_some_and(|h| h.id != e.id && h.distance < dist - 0.28) {
+            if self
+                .physics
+                .cast_except(origin, v, dist, pilot)
+                .is_some_and(|h| h.id != e.id && h.distance < dist - 0.28)
+                || (pilot.is_some()
+                    && self
+                        .physics
+                        .cast_except(body, center - body, body.distance(center), pilot)
+                        .is_some_and(|h| h.id != e.id && h.distance < body.distance(center) - 0.28))
+            {
                 continue;
             }
             let value = alignment - 0.078 * dist;
@@ -465,12 +496,13 @@ impl Game {
     }
     fn tick_actions(&mut self, input: &Input) {
         let poses = self.scene.poses();
+        let actor = self.player_position();
         for e in &self.scene.entities {
             let Some(p) = poses.get(&e.id).filter(|p| p.active) else { continue };
             for (i, r) in e.rules.iter().enumerate() {
                 let fire = match r.when {
                     Trigger::Enter | Trigger::Leave => {
-                        let inside = self.camera.position.distance(p.position()) <= r.radius;
+                        let inside = actor.distance(p.position()) <= r.radius;
                         let key = (e.id, i);
                         let changed = if inside {
                             self.trigger_logic.inside.insert(key)
@@ -526,6 +558,15 @@ impl Game {
                 }
                 Action::LoadScene => self.next_scene = Some(r.text),
                 Action::Respawn => self.respawn(),
+                Action::Pilot => {
+                    if let Err(err) = self.connect(id) {
+                        self.note(err.to_string());
+                    }
+                }
+                Action::Disconnect => self.disconnect(),
+                Action::Objective => self.scene.player.objective = r.text,
+                Action::Guide => self.guide = Some((id, r.value)),
+                Action::ClearGuide => self.guide = None,
                 Action::Message => self.notify(r.text, r.value.max(1.)),
                 Action::Win => {
                     self.won = true;
@@ -591,6 +632,9 @@ impl Game {
                 }
                 Action::Disable | Action::Enable => self.set_active(id, r.action == Action::Enable),
                 _ => {
+                    if matches!(r.action, Action::RestartPath | Action::FollowPath) {
+                        self.release_machine(id);
+                    }
                     if let Some(e) = self.scene.get_mut(id) {
                         match r.action {
                             Action::FollowPath | Action::PausePath | Action::RestartPath => {
@@ -623,6 +667,9 @@ impl Game {
         }
     }
     fn set_active(&mut self, id: Id, yes: bool) {
+        if !yes && self.pilot() == Some(id) {
+            self.disconnect();
+        }
         if let Some(e) = self.scene.get_mut(id) {
             e.active = yes;
         }
@@ -845,7 +892,8 @@ impl Game {
         if self.time >= self.until_message {
             self.message.clear();
         }
-        if self.playing_sequence.is_none() {
+        self.drive(input, self.playing_sequence.is_none());
+        if self.playing_sequence.is_none() && self.pilot().is_none() {
             self.move_player(input);
             self.autofocus();
             if self.flying { self.passage.clear() } else { self.passage.advance(self.camera.position) }
@@ -870,7 +918,7 @@ impl Game {
         {
             self.next_fire = self.time + 0.22;
             let dir = self.camera.forward();
-            if let Some(hit) = self.physics.cast(self.camera.position, dir, 95.) {
+            if let Some(hit) = self.physics.cast_except(self.camera.position, dir, 95., self.pilot()) {
                 hit_id = Some(hit.id);
                 if hit.id == 0 && self.scene.soil.footsteps {
                     self.track(Imprint {
@@ -901,6 +949,7 @@ impl Game {
             |_, cue| self.sounds.push(cue),
         );
         let mut outputs = vec![];
+        let player = self.player_position();
         for e in &mut self.scene.entities {
             if !poses[&e.id].active {
                 continue;
@@ -917,7 +966,7 @@ impl Game {
                 let si = ScriptInput {
                     dt: STEP,
                     time: self.time,
-                    player: self.camera.position,
+                    player,
                     interact: activate == Some(e.id),
                     hit: hit_id == Some(e.id),
                     score: self.score,
@@ -943,7 +992,8 @@ impl Game {
             }
         }
         self.tick_actions(input);
-        self.steering.tick(&mut self.scene, self.field.as_deref(), self.camera.position, STEP);
+        let actor = self.player_position();
+        self.steering.tick(&mut self.scene, self.field.as_deref(), actor, STEP);
         if let Some((i, mut t)) = self.playing_sequence {
             if let Some(seq) = self.scene.sequences.get(i) {
                 let skip = input.keys.iter().any(|k| k.eq_ignore_ascii_case("Enter"));

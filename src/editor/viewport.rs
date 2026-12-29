@@ -72,6 +72,43 @@ fn badge(p: &Painter, at: Pos2, anchor: Align2, label: &str, size: f32, color: C
     p.rect_filled(bounds.expand2(vec2(9., 5.)), 4., Color::from_black_alpha(168));
     p.galley(bounds.min, galley, color);
 }
+fn waypoint(p: &Painter, rect: Rect, cam: &Camera, target: Vec3, distance: f32) {
+    if rect.width() < 220. || rect.height() < 165. {
+        return;
+    }
+    let direction = target - cam.position;
+    let center = rect.center();
+    let inside = rect.shrink2(vec2(57., 81.));
+    let projected = (View { cam, rect }).project(target);
+    let on_screen = projected.is_some_and(|pos| inside.contains(pos));
+    let mut delta =
+        projected.map_or_else(|| vec2(direction.dot(cam.right()), -direction.dot(cam.up())), |v| v - center);
+    if delta.length_sq() < 0.01 {
+        delta = V::X;
+    }
+    let extent = inside.size() * 0.5;
+    let position = if on_screen {
+        projected.unwrap()
+    } else {
+        center + delta * (extent.x / delta.x.abs().max(0.001)).min(extent.y / delta.y.abs().max(0.001))
+    };
+    let point = |x: f32, y: f32| position + vec2(x, y);
+    let shape = if on_screen {
+        vec![point(0., -8.), point(8., 0.), point(0., 8.), point(-8., 0.)]
+    } else {
+        let f = delta.normalized();
+        let n = vec2(-f.y, f.x);
+        vec![position + f * 10., position - f * 6. + n * 7., position - f * 6. - n * 7.]
+    };
+    p.add(eg::Shape::convex_polygon(
+        shape.clone(),
+        Color::from_black_alpha(163),
+        Pen::new(4., Color::from_black_alpha(185)),
+    ));
+    p.add(eg::Shape::closed_line(shape, Pen::new(2., WARM)));
+    p.circle_filled(position, 1.7, WARM);
+    badge(p, point(0., -16.), Align2::CENTER_BOTTOM, &format!("{distance:.1} m"), 12.5, WARM);
+}
 fn image(ui: &mut Ui, texture: eg::TextureId) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(ui.available_size().max(V::splat(1.)), Sense::click_and_drag());
@@ -1062,7 +1099,30 @@ impl Editor {
                             if g.won { MINT } else { TEXT },
                         );
                     }
-                    p.circle(center, 2.35, Color::WHITE, Pen::new(1., Color::from_black_alpha(165)));
+                    if let Some((point, range)) = g.waypoint() {
+                        waypoint(&p, rect, &g.camera, point, range);
+                    }
+                    if let Some(id) = g.pilot()
+                        && let Some(e) = g.scene.get(id)
+                    {
+                        let title = if e.tag.is_empty() { &e.name } else { &e.tag };
+                        badge(
+                            &p,
+                            rect.right_top() + vec2(-34., 33.),
+                            Align2::RIGHT_TOP,
+                            &format!(
+                                "{}   {}    {:.1} m/s",
+                                ic::BROADCAST,
+                                title,
+                                g.pilot_speed().unwrap_or(0.)
+                            ),
+                            14.,
+                            MINT,
+                        );
+                    }
+                    if g.pilot().is_none() || g.scene.player.damage > 0. || g.interaction.is_some() {
+                        p.circle(center, 2.35, Color::WHITE, Pen::new(1., Color::from_black_alpha(165)));
+                    }
                     if let Some(id) = g.interaction
                         && let Some(e) = g.scene.get(id)
                     {
@@ -1080,14 +1140,25 @@ impl Editor {
                         let msg = &g.message;
                         badge(
                             &p,
-                            center - vec2(0., rect.height() * 0.26),
+                            center - vec2(0., rect.height() * if g.pilot().is_some() { 0.373 } else { 0.26 }),
                             Align2::CENTER_CENTER,
                             msg,
                             21.,
                             MINT,
                         );
                     }
-                    if g.time < 10. || g.flying {
+                    if let Some(start) = g.driving_since() {
+                        if g.time < start + 7.5 && !g.won {
+                            badge(
+                                &p,
+                                rect.center_bottom() - vec2(0., 32.),
+                                Align2::CENTER_BOTTOM,
+                                "WASD  Steer     Mouse  Orbit     Shift  Sprint     R  Reset",
+                                13.,
+                                TEXT,
+                            );
+                        }
+                    } else if g.time < 10. || g.flying {
                         let flight = if g.flying {
                             "    Space / Q  Elevation     F  Walk"
                         } else if game.allow_flight {
@@ -1096,13 +1167,12 @@ impl Editor {
                             ""
                         };
                         let end = if self.player_only { "Esc  Menu" } else { "P  Pause     Esc  Stop" };
+                        let fire = if game.damage > 0. { "     Click  Impact" } else { "" };
                         badge(
                             &p,
                             rect.center_bottom() - vec2(0., 32.),
                             Align2::CENTER_BOTTOM,
-                            &format!(
-                                "WASD  Move     Shift  Sprint     E  Use     Click  Impact{flight}     {end}"
-                            ),
+                            &format!("WASD  Move     Shift  Sprint     E  Use{fire}{flight}     {end}"),
                             13.,
                             TEXT,
                         );
