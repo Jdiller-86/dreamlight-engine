@@ -368,7 +368,8 @@ impl Editor {
         }
         if self.drawer_open && h >= 540. {
             let max = (h * 0.53).max(156.);
-            Panel::bottom("Workspace")
+            let trace = self.drawer == Drawer::Profiler && self.profile_page == ProfilePage::Trace;
+            Panel::bottom(if trace { "Profile workspace" } else { "Workspace" })
                 .resizable(true)
                 .default_size(if self.drawer == Drawer::Logic {
                     (h * 0.408).clamp(235., 410.)
@@ -380,6 +381,8 @@ impl Editor {
                     (h * 0.30).clamp(224., 265.)
                 } else if self.drawer == Drawer::Shaders {
                     (h * 0.386).min(410.)
+                } else if trace {
+                    (h * 0.39).clamp(266., 385.)
                 } else if self.drawer == Drawer::Profiler && self.profile_page == ProfilePage::Textures {
                     (h * 0.355).min(353.)
                 } else {
@@ -660,6 +663,7 @@ impl Editor {
                                 ("Ctrl + D / Delete", "Duplicate or remove an object."),
                                 ("Ctrl + Z / Y", "Undo or redo."),
                                 ("F2", "Inspect frame and object costs."),
+                                ("F9 / F7", "Start or stop profiling / mark an object sample."),
                                 ("F8 / Esc", "Record a walk and finish the take."),
                             ][..],
                         ),

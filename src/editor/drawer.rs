@@ -1117,12 +1117,17 @@ impl Editor {
                 ("Frame", ProfilePage::Frame),
                 ("Objects", ProfilePage::Objects),
                 ("Textures", ProfilePage::Textures),
+                ("Trace", ProfilePage::Trace),
             ] {
                 if flat(ui, label, self.profile_page == show).clicked() {
                     self.profile_page = show;
                 }
             }
             ui.separator();
+            if self.profile_page == ProfilePage::Trace {
+                self.trace_view_controls(ui);
+                return;
+            }
             ui.strong(&r.gpu.info.name);
             quiet(ui, format!("{:?}", r.gpu.info.backend));
             ui.separator();
@@ -1145,6 +1150,7 @@ impl Editor {
         match self.profile_page {
             ProfilePage::Textures => return self.texture_costs(ui, r),
             ProfilePage::Objects => return self.object_costs(ui, r),
+            ProfilePage::Trace => return self.trace_ui(ui),
             ProfilePage::Frame => {}
         }
         let width = ui.available_width();

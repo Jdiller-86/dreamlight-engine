@@ -1699,9 +1699,11 @@ impl DrawList {
 
 /// Per-object geometry actually submitted in one frame. A batch may contain
 /// many objects and an object can have several material parts.
-#[derive(Clone, Debug, Default, serde::Serialize)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct GeometryCost {
     pub id: Id,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
     pub name: String,
     pub instances: u32,
     pub lod: [u64; 3],
@@ -1743,10 +1745,16 @@ impl Submission {
                     let instance =
                         queue.resident.get(i).unwrap_or_else(|| &queue.dynamic[i - queue.resident.len()]);
                     let id = instance.flags[0];
-                    let row = index.entry(id).or_insert_with(|| GeometryCost {
-                        id,
-                        name: scene.get(id).map_or_else(|| "Terrain".into(), |e| e.name.clone()),
-                        ..Default::default()
+                    let row = index.entry(id).or_insert_with(|| {
+                        let entity = scene.get(id);
+                        GeometryCost {
+                            id,
+                            name: entity.map_or_else(|| "Terrain".into(), |e| e.name.clone()),
+                            source: entity
+                                .and_then(|e| e.mesh.as_ref())
+                                .map_or_else(String::new, |m| m.source.clone()),
+                            ..Default::default()
+                        }
                     });
                     if pass == 0 || pass == 4 {
                         row.instances += 1;

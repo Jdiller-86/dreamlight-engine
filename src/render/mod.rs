@@ -19,6 +19,7 @@ mod timing;
 mod visibility;
 pub mod volume;
 pub use timing::GpuTimes;
+pub(crate) use timing::LiveTimers;
 mod frame;
 mod texture;
 mod world;

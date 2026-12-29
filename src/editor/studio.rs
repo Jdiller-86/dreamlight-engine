@@ -11,6 +11,7 @@ pub struct Studio {
     ui: UiRenderer,
     id: eg::TextureId,
     registered: u64,
+    samples: crate::render::LiveTimers,
 }
 impl Studio {
     pub fn new(gpu: Gpu, editor: Editor, format: w::TextureFormat) -> Result<Self> {
@@ -29,7 +30,7 @@ impl Studio {
         renderer.prepare(&editor.scene)?;
         let id = ui.register_native_texture(&renderer.gpu.device, renderer.view(), w::FilterMode::Linear);
         let registered = renderer.generation;
-        Ok(Self { editor, renderer, ctx, ui, id, registered })
+        Ok(Self { editor, renderer, ctx, ui, id, registered, samples: Default::default() })
     }
     pub fn frame(
         &mut self,
@@ -38,13 +39,22 @@ impl Studio {
         size: [u32; 2],
         dt: f32,
     ) -> Result<eg::PlatformOutput> {
+        let start = std::time::Instant::now();
         let e = &mut self.editor;
         let r = &mut self.renderer;
+        e.trace.advance(start);
+        self.samples.poll(&r.gpu, |token, t| e.trace.receive(token, t))?;
+        e.trace.pending = self.samples.pending();
         let output = self.ctx.run_ui(raw, |ui| e.draw(ui, r, self.id, dt));
-        let sample = e.surfaces.is_none()
-            && (e.drawer == Drawer::Profiler && e.drawer_open || e.show_stats)
+        let live = e.trace.recording && e.surfaces.is_none();
+        let sample = !live
+            && e.surfaces.is_none()
+            && (e.drawer == Drawer::Profiler && e.drawer_open && e.profile_page != ProfilePage::Trace
+                || e.show_stats)
             && e.profile_next <= e.clock;
-        if sample {
+        if live {
+            self.samples.begin(r);
+        } else if sample {
             r.profile(true);
             e.profile_next = e.clock + 0.45;
         }
@@ -52,6 +62,9 @@ impl Studio {
         if e.surfaces.is_none()
             && let Err(err) = e.render_scene(r, &mut encoder, output.pixels_per_point)
         {
+            if live {
+                self.samples.finish(r, None);
+            }
             if e.quiet {
                 return Err(err);
             }
@@ -86,6 +99,10 @@ impl Studio {
             self.ui.render(&mut pass.forget_lifetime(), &shapes, &screen);
         }
         queue.submit(extra.into_iter().chain([encoder.finish()]));
+        if live {
+            let token = e.trace.submit(start);
+            self.samples.finish(r, token);
+        }
         e.measure_sole(&self.ctx, r);
         if sample {
             match r.read_profile() {

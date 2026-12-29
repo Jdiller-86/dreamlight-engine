@@ -886,3 +886,92 @@ fn edit_gravel_without_writing_a_recipe_until_generate() -> Result<()> {
     assert_eq!(app.studio.renderer.resources.fragment_count(), 0);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a Vulkan, DX12, or Metal device"]
+fn capture_editor_and_play_with_the_same_profile_hotkeys() -> Result<()> {
+    use dreamlight::{editor::ProfilePage, trace};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Markers.dream");
+    let mut scene = Scene::default();
+    let center = Vec3::new(0., 1., 0.);
+    scene.camera.position = Vec3::new(0., 1.5, 5.);
+    scene.camera.aim(center);
+    scene.spawn = scene.camera.clone();
+    scene.entities.push(Entity::new(1, "Marker", center).with_mesh("cube"));
+    scene.save(&path)?;
+    let mut e = Editor::new(path, scene.clone(), false);
+    e.options.quality = Quality::Low;
+    e.drawer = Drawer::Profiler;
+    e.profile_page = ProfilePage::Trace;
+    let mut app = Offscreen::new(e, [1680, 1010])?;
+    for in_game in [false, true] {
+        if in_game {
+            app.studio.editor.play(&mut app.studio.renderer)?;
+        }
+        app.run(4)?;
+        key(&mut app, Key::F9, false)?;
+        app.run(6)?;
+        key(&mut app, Key::F7, false)?;
+        app.run(4)?;
+        key(&mut app, Key::F9, false)?;
+        app.studio.renderer.gpu.wait()?;
+        app.run(3)?;
+        let e = &mut app.studio.editor;
+        assert!(e.profile_ready());
+        assert!(e.profile_page == ProfilePage::Trace);
+        let data = e.profile_frames();
+        assert!(data.len() >= 13);
+        assert!(data.iter().all(|f| f.ms >= f.submit && f.submit > 0. && f.clock == trace::Clock::Live));
+        let marks = data.iter().filter(|f| !f.checkpoint.is_empty()).collect::<Vec<_>>();
+        assert_eq!(marks.len(), 2);
+        assert_eq!(marks[1].checkpoint, "Mark 1");
+        assert!(marks.iter().all(|f| f.objects.iter().any(|o| o.id == 1 && o.name == "Marker")));
+        let timestamps =
+            app.studio.renderer.gpu.device.features().contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+        if timestamps {
+            assert!(data.iter().any(|f| f.gpu.is_some_and(|t| t.total > 0.)));
+        }
+        let file = dir.path().join("Profile.jsonl");
+        trace::save(&file, data)?;
+        let tick = marks[1].tick;
+        let pose = marks[1].camera.clone().unwrap();
+        if !in_game {
+            e.camera.yaw += 5.;
+            e.load_profile(&file, Some(tick))?;
+            assert_eq!(e.camera, pose);
+            assert_eq!(e.scene, scene);
+            assert!(e.load_profile(&file, Some(u64::MAX)).is_err());
+            assert_eq!(e.camera, pose);
+            // The timeline is interactive on the actual desktop renderer.
+            // Return restores the pose from before the first visit.
+            app.run(3)?;
+            if let Some(dir) = std::env::var_os("DREAMLIGHT_PROFILE_CAPTURES") {
+                let dir = std::path::PathBuf::from(dir);
+                std::fs::create_dir_all(&dir)?;
+                app.save(&dir.join("Entered.png"))?;
+            }
+            let top = app.studio.editor.viewport.bottom();
+            assert!(top <= 665., "The timeline needs space after its empty state");
+            click(&mut app, Pos2::new(432., top + 62.))?;
+            assert!(
+                (app.studio.editor.camera.yaw - pose.yaw - 5.).abs() < 0.001,
+                "camera yaw {} vs {}, {:?}",
+                app.studio.editor.camera.yaw,
+                pose.yaw,
+                app.studio.editor.viewport
+            );
+            click(&mut app, Pos2::new(346., top + 62.))?;
+            assert_eq!(app.studio.editor.camera, pose);
+            click(&mut app, Pos2::new(18., top + 161.))?;
+            assert_eq!(app.studio.editor.profile_selected().unwrap().tick, 1);
+            let spike = app.studio.editor.profile_frames().iter().any(|f| f.ms > 1000. / 60.);
+            click(&mut app, Pos2::new(if spike { 292. } else { 171. }, top + 261.))?;
+            assert_eq!(app.studio.editor.profile_selected().unwrap().tick, tick);
+            click(&mut app, Pos2::new(971., top + 205.))?;
+            assert_eq!(app.studio.editor.selection, Selection::Object(1));
+            assert_eq!(app.studio.editor.scene, scene);
+        }
+    }
+    Ok(())
+}

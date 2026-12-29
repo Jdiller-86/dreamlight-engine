@@ -429,6 +429,24 @@ Projects, packaged games and offline movies use the built-in renderer. To ship y
 .\dreamlight-cli.exe bench --shaders MyShaders --sequence 2 --frames 240 -o candidate.json
 ```
 
+## Find a slow frame
+
+1. Press **F9** in Studio or while playing inside Studio. The first frame includes an object report. Press **F7** to mark more frames as you move through the scene. **F9** finishes the recording. Leave Play to review it.
+2. In **F2 → Trace**, choose your target frame rate. A gold line marks the budget. Blue bars show elapsed time, red bars show misses, and the green line tracks GPU time. Each column represents the slowest frame in its interval. Gold triangles locate marked frames.
+3. Click or drag along the timeline. Choose a shorter window or use **Peak**, **Next spike** or **Next mark**. The middle column separates GPU work by pass. CPU submission includes scene updates, command encoding and interface work. CPU and GPU intervals can overlap.
+4. Choose **Visit camera** to inspect the area in the open scene and **Return** to restore your previous view. This moves only the editor camera. Replaying the inputs also restores the motion of actors, weather and tracks.
+5. At a mark, **By asset** groups objects that use the same model. Click an asset to select its largest contributor. **By object** keeps the individual layers separate. The rows count submitted triangles across detail levels and shadow maps. These counts help locate work. A single count cannot predict how long a shader will take.
+6. Choose **Save** before starting a new recording. **Open** accepts both live captures and replay traces. The live recorder holds up to 18,000 frames with up to 256 object reports. Each report keeps the 1,024 heaviest rows.
+
+![Studio's profiler showing grouped tree costs and a marked frame on the drive](profiler.png)
+
+```powershell
+.\dreamlight-cli.exe replay projects/Stillwater/Sedge.dlplay projects/Stillwater/Sedge.dream --trace Descent.jsonl --costs -o report.json
+.\dreamlight-cli.exe snapshot projects/Stillwater/Sedge.dream --profile Descent.jsonl --tick 636 -o visit.png
+```
+
+Live timing includes presentation and time between frames. A six-slot readback pool collects GPU timestamps without waiting for the current frame. A busy pool or a device without timestamp support leaves the GPU reading blank. The replay command measures a synchronized offscreen game and HUD. Add `--costs` for object reports at checkpoints. Report collection takes some CPU time, so omit it for a release benchmark. The shorter form `--trace Descent.jsonl` still captures camera poses, checkpoints, frame totals and pass timings. Older traces without camera data support timing review.
+
 ## Check occlusion
 
 In **F2 → Profiler**, compare **Depth-first terrain** with direct shading. Stand among ferns and then face an open field. The first setting submits the ground twice. On the first draw it records the distance to the surface. On the second draw, leaves and rocks have covered some of that ground, so only exposed pixels need the full material. The profiler includes the extra triangles in the total. The Low preset always shades directly.

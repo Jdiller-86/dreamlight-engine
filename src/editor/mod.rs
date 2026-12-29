@@ -13,6 +13,7 @@ mod logic;
 mod menu;
 mod motion;
 mod prefabs;
+mod profiler;
 mod record;
 mod sampler;
 mod shaders;
@@ -185,6 +186,7 @@ pub enum ProfilePage {
     Frame,
     Objects,
     Textures,
+    Trace,
 }
 pub struct Editor {
     pub path: PathBuf,
@@ -195,6 +197,8 @@ pub struct Editor {
     pub tool: Tool,
     pub drawer: Drawer,
     pub profile_page: ProfilePage,
+    pub(crate) trace_checkpoint: bool,
+    trace: profiler::Capture,
     cook_job: Option<cook::Job>,
     cooked: Option<cook::Summary>,
     pub game: Option<Game>,
@@ -292,6 +296,8 @@ impl Editor {
         let saved = scene.clone();
         Self {
             profile_page: ProfilePage::Frame,
+            trace_checkpoint: false,
+            trace: profiler::Capture::new(),
             cook_job: None,
             cooked: None,
             path,
@@ -1157,6 +1163,9 @@ impl Editor {
         {
             self.error(e);
         }
+        if !self.player_only && self.surfaces.is_none() && self.pending.is_none() && !self.palette {
+            self.profile_keys(ui);
+        }
         if self.game.is_some() {
             self.play_view(ui, r, texture, dt);
             self.process(r);
@@ -1360,7 +1369,9 @@ impl Editor {
             (&self.scene, &self.camera)
         };
         r.resize(size, options.quality, &scene.environment.sky)?;
-        let collect = self.inspecting()
+        let collect = self.trace_checkpoint
+            || self.trace.needs_objects()
+            || self.inspecting()
             || self.drawer == Drawer::Profiler
                 && self.profile_page == ProfilePage::Objects
                 && self.drawer_open
@@ -1369,6 +1380,8 @@ impl Editor {
         if collect != r.geometry_costs.is_some() {
             r.geometry_costs = collect.then(Vec::new);
         }
-        r.encode(scene, cam, &options, encoder)
+        r.encode(scene, cam, &options, encoder)?;
+        self.trace.stage(scene, cam, r, &options);
+        Ok(())
     }
 }

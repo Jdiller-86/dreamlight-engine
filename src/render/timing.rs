@@ -4,7 +4,8 @@ use anyhow::Result;
 use serde::Serialize;
 use wgpu as w;
 
-#[derive(Clone, Copy, Debug, Default, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct GpuTimes {
     pub shadows: f32,
     pub geometry: f32,
@@ -53,10 +54,13 @@ impl Timer {
     }
     pub fn read(&self, gpu: &Gpu) -> Result<GpuTimes> {
         let raw = gpu.read_buffer(&self.readback)?;
-        let t: Vec<_> = raw.as_chunks::<8>().0.iter().copied().map(u64::from_le_bytes).collect();
-        let ms =
-            |a: usize, b: usize| t[b].saturating_sub(t[a]) as f32 * gpu.queue.get_timestamp_period() * 1e-6;
-        Ok(GpuTimes {
+        Ok(Self::decode(&raw, gpu.queue.get_timestamp_period()))
+    }
+    fn decode(raw: &[u8], period: f32) -> GpuTimes {
+        let t = raw.as_chunks::<8>().0;
+        let at = |i: usize| u64::from_le_bytes(t[i]);
+        let ms = |a, b| at(b).saturating_sub(at(a)) as f32 * period * 1e-6;
+        GpuTimes {
             shadows: ms(0, 1),
             geometry: ms(1, 2),
             volume: ms(2, 3),
@@ -65,6 +69,77 @@ impl Timer {
             total: ms(0, 5),
             hidden: 0,
             hidden_triangles: 0,
-        })
+        }
+    }
+}
+
+// Live captures use a small readback ring. The normal renderer and the CLI
+// own no mapped staging buffers. If a driver has not returned any of the
+// outstanding queries the CPU sample survives without a GPU measurement.
+use super::Renderer;
+use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+
+struct Pending {
+    token: u64,
+    timer: Timer,
+    ready: Receiver<bool>,
+}
+#[derive(Default)]
+pub(crate) struct LiveTimers {
+    free: Vec<Timer>,
+    waiting: Vec<Pending>,
+    measuring: bool,
+}
+impl LiveTimers {
+    pub fn begin(&mut self, r: &mut Renderer) {
+        if r.timer.is_some() || self.waiting.len() >= 6 {
+            return;
+        }
+        r.timer = self.free.pop().or_else(|| Timer::new(&r.gpu));
+        self.measuring = r.timer.is_some();
+    }
+    pub fn finish(&mut self, r: &mut Renderer, token: Option<u64>) {
+        if !std::mem::take(&mut self.measuring) {
+            return;
+        }
+        let Some(timer) = r.timer.take() else {
+            return;
+        };
+        let Some(token) = token else {
+            self.free.push(timer);
+            return;
+        };
+        let (tx, ready) = sync_channel(1);
+        timer.readback.slice(..).map_async(w::MapMode::Read, move |status| {
+            let _ = tx.send(status.is_ok());
+        });
+        self.waiting.push(Pending { token, timer, ready });
+    }
+    pub fn pending(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+    pub fn poll(&mut self, gpu: &Gpu, mut receive: impl FnMut(u64, GpuTimes)) -> Result<()> {
+        if self.waiting.is_empty() {
+            return Ok(());
+        }
+        gpu.device.poll(w::PollType::Poll)?;
+        for i in (0..self.waiting.len()).rev() {
+            match self.waiting[i].ready.try_recv() {
+                Err(TryRecvError::Empty) => continue,
+                Ok(true) => {}
+                _ => {
+                    self.waiting.swap_remove(i);
+                    continue;
+                }
+            }
+            let Pending { token, timer, .. } = self.waiting.swap_remove(i);
+            let data = timer.readback.slice(..).get_mapped_range()?;
+            let result = Timer::decode(&data, gpu.queue.get_timestamp_period());
+            drop(data);
+            timer.readback.unmap();
+            self.free.push(timer);
+            receive(token, result);
+        }
+        Ok(())
     }
 }

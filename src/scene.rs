@@ -78,6 +78,17 @@ record!(Camera {
     far: f32 = 900.,
 });
 impl Camera {
+    pub(crate) fn valid(&self) -> bool {
+        self.lens.as_ref().is_none_or(Lens::valid)
+            && self.position.is_finite()
+            && self.near >= 0.005
+            && self.far > self.near
+            && self.far.is_finite()
+            && self.yaw.is_finite()
+            && self.roll.is_finite()
+            && self.pitch.abs() < 90.
+            && (5.0..=145.).contains(&self.fov)
+    }
     pub fn forward(&self) -> Vec3 {
         let (s, c) = self.yaw.to_radians().sin_cos();
         let (v, h) = self.pitch.to_radians().sin_cos();
@@ -1685,15 +1696,7 @@ impl Scene {
         ensure!(self.entities.len() <= MAX_ENTITIES, "Scene entity limit exceeded");
         ensure!((0.0..=120.).contains(&self.player.autofocus), "Invalid autofocus response");
         for c in [&self.camera, &self.spawn] {
-            ensure!(
-                c.lens.as_ref().is_none_or(Lens::valid)
-                    && c.position.is_finite()
-                    && c.near >= 0.005
-                    && c.far > c.near
-                    && c.pitch.abs() < 90.
-                    && (5.0..=145.).contains(&c.fov),
-                "Invalid camera"
-            );
+            ensure!(c.valid(), "Invalid camera");
         }
         if let Some(t) = &self.terrain {
             ensure!(

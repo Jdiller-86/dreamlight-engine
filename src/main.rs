@@ -214,6 +214,12 @@ enum Command {
         quality: String,
         #[arg(long, default_value = "Assets")]
         panel: String,
+        /// Load a replay or Studio timing trace in the Profiler.
+        #[arg(long, conflicts_with_all=["play","menu","surface","logic_report","study","sequence","movie"])]
+        profile: Option<PathBuf>,
+        /// Move the Studio camera to a recorded frame.
+        #[arg(long, requires = "profile")]
+        tick: Option<u64>,
         /// Zero-based end joint to inspect with the Footing panel.
         #[arg(long, default_value_t = 0)]
         foot: usize,
@@ -431,6 +437,12 @@ enum Command {
         /// Export per-tick CPU and GPU intervals, submission counts and page uploads as JSON lines.
         #[arg(long)]
         trace: Option<PathBuf>,
+        /// Include a ranked object breakdown at checkpoints (some CPU overhead).
+        #[arg(long, requires = "trace")]
+        costs: bool,
+        /// Enable the conservative hierarchical depth test for eligible instances.
+        #[arg(long)]
+        occlusion: bool,
         /// Optionally stream every gameplay frame into an MP4 with sound.
         #[arg(long)]
         movie: Option<PathBuf>,
@@ -950,6 +962,8 @@ fn main() -> Result<()> {
             frames,
             quality,
             panel,
+            profile,
+            tick,
             foot,
             logic_report,
             play,
@@ -994,7 +1008,7 @@ fn main() -> Result<()> {
                 "timeline" | "sequencer" => Drawer::Timeline,
                 "logic" => Drawer::Logic,
                 "mixer" | "audio" => Drawer::Mixer,
-                "profiler" | "objects" | "textures" => Drawer::Profiler,
+                "profiler" | "objects" | "textures" | "trace" => Drawer::Profiler,
                 "console" => Drawer::Console,
                 "script" => Drawer::Script,
                 "shaders" | "wgsl" => Drawer::Shaders,
@@ -1010,6 +1024,11 @@ fn main() -> Result<()> {
                 e.profile_page = dreamlight::editor::ProfilePage::Objects;
             } else if panel.eq_ignore_ascii_case("textures") {
                 e.profile_page = dreamlight::editor::ProfilePage::Textures;
+            } else if panel.eq_ignore_ascii_case("trace") {
+                e.profile_page = dreamlight::editor::ProfilePage::Trace;
+            }
+            if let Some(file) = profile {
+                e.load_profile(&file, tick)?;
             }
             if e.drawer == Drawer::Biomes {
                 e.show_biomes(0);
@@ -1330,6 +1349,8 @@ fn main() -> Result<()> {
             quality,
             snapshots,
             trace,
+            costs,
+            occlusion,
             movie,
             mute,
             output,
@@ -1351,7 +1372,7 @@ fn main() -> Result<()> {
                 quality,
                 snapshots.as_deref(),
                 movie,
-                trace.as_deref(),
+                dreamlight::benchmark::ReplayProfile { trace: trace.as_deref(), objects: costs, occlusion },
             )?;
             let text = serde_json::to_string_pretty(&value)?;
             println!("{text}");

@@ -130,15 +130,17 @@ fn timings(values: &[f32]) -> Value {
 
 /// Runs the actual controller, physics, scripts, renderer and HUD. Checkpoint
 /// captures and optional movie encoding are always outside the timed interval.
-pub fn replay(
+pub fn replay<'a>(
     scene: &Path,
     tape: crate::replay::Tape,
     size: [u32; 2],
     quality: Quality,
     capture: Option<&Path>,
     movie: Option<crate::capture::Settings>,
-    trace: Option<&Path>,
+    profile: impl Into<ReplayProfile<'a>>,
 ) -> Result<Value> {
+    let ReplayProfile { trace, objects, occlusion } = profile.into();
+    ensure!(!objects || trace.is_some(), "Object reporting requires a trace");
     use crate::{
         capture::ReplayMovie,
         editor::{Editor, studio::Offscreen},
@@ -155,6 +157,7 @@ pub fn replay(
     let name = world.name.clone();
     let mut editor = Editor::new(path.into(), world, true);
     editor.options.quality = quality;
+    editor.options.occlusion = occlusion;
     let mut app = Offscreen::new(editor, size)?;
     let frames = tape.ticks();
     let mut trace_bytes = Vec::new();
@@ -192,6 +195,7 @@ pub fn replay(
     let mut slowest = 0usize;
     for index in 0..frames {
         let check = app.studio.editor.playback.as_ref().context("Playback stopped")?.next_check().cloned();
+        app.studio.editor.trace_checkpoint = objects && check.is_some();
         let start = Instant::now();
         app.tick(Vec::new(), STEP)?;
         let submit_ms = start.elapsed().as_secs_f32() * 1000.;
@@ -210,15 +214,19 @@ pub fn replay(
         }
         let stats = &app.studio.renderer.stats;
         if trace.is_some() {
-            let gpu = app.studio.renderer.read_profile()?;
-            serde_json::to_writer(
-                &mut trace_bytes,
-                &json!({"tick":game.ticks,"position":game.camera.position,
-            "ms":ms,"submit":submit_ms,"encode":stats.cpu_ms,"gpu":gpu,
-            "tris":stats.triangles,"shadows":stats.shadow_triangles,"partial":stats.shadow_patches,"shadow_pixels":stats.shadow_pixels,"draws":stats.draws,
-            "terrain":stats.terrain_triangles,"soil":stats.soil_uploads,"soil_texels":stats.soil_texels,"marks":game.scene.impressions.len()}),
-            )?;
-            trace_bytes.push(b'\n');
+            let mut frame = crate::trace::Frame::capture(stats, &name, quality, &game.camera);
+            frame.ms = ms;
+            frame.submit = submit_ms;
+            frame.gpu = app.studio.renderer.read_profile()?;
+            frame.tick = game.ticks;
+            frame.marks = game.scene.impressions.len();
+            if let Some(point) = &check {
+                frame.checkpoint.clone_from(&point.name);
+                if objects {
+                    frame.attach_objects(app.studio.renderer.geometry_costs.as_deref());
+                }
+            }
+            frame.write(&mut trace_bytes)?;
         }
         uploads += u64::from(stats.soil_uploads);
         peak_pages = peak_pages.max(stats.soil_pages);
@@ -258,7 +266,7 @@ pub fn replay(
         "mode":"fixed simulation, renderer and HUD, offscreen synchronized, no presentation or audio device",
         "resolution":r.stats.size,"device":r.gpu.info.name,"driver":r.gpu.info.driver_info,
         "backend":format!("{:?}",r.gpu.info.backend),"ticks":g.ticks,"warmup":WARMUP,
-        "clock_hz":60,"walk_frames":walk.len(),"sequence_frames":sequence.len(),"slowest_tick":slowest+1,
+        "occlusion":occlusion,"object_reports":objects,"clock_hz":60,"walk_frames":walk.len(),"sequence_frames":sequence.len(),"slowest_tick":slowest+1,
         "wall_ms":timings(&timings_ms),"walk_ms":timings(&walk),"sequence_ms":timings(&sequence),
         "score":g.score,"won":g.won,"grounded":g.grounded,"impressions":g.scene.impressions.len(),
         "peak_geometry_triangles":peak_triangles,"peak_soil_pages":peak_pages,"page_uploads":uploads,
@@ -266,4 +274,16 @@ pub fn replay(
         "variables":g.variables(),"logic":g.logic_trace().entries,"omitted_logic_events":g.logic_trace().dropped,
         "checkpoints":checkpoints
     }))
+}
+
+#[derive(Default)]
+pub struct ReplayProfile<'a> {
+    pub trace: Option<&'a Path>,
+    pub objects: bool,
+    pub occlusion: bool,
+}
+impl<'a> From<Option<&'a Path>> for ReplayProfile<'a> {
+    fn from(trace: Option<&'a Path>) -> Self {
+        Self { trace, ..Self::default() }
+    }
 }
