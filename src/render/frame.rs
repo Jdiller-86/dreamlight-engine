@@ -513,6 +513,9 @@ pub struct Pipelines {
 }
 impl Pipelines {
     pub fn new(gpu: &Gpu) -> Self {
+        Self::from_sources(gpu, &Default::default())
+    }
+    pub(super) fn from_sources(gpu: &Gpu, sources: &super::shaders::ShaderSet) -> Self {
         use Slot::*;
         let frame = layout(
             gpu,
@@ -528,21 +531,9 @@ impl Pipelines {
         let reflections = layout(gpu, "Reflection captures", &[Uniform, Cubes, Sampler, Float, Volume]);
         let inputs = layout(gpu, "Pass inputs", &[Float, Float]);
         let grade_inputs = layout(gpu, "Tone inputs", &[Float; 5]);
-        let air = super::air::Pipelines::new(gpu, &frame);
-        let mesh_src = concat!(
-            include_str!("../../shaders/common.wgsl"),
-            "\n",
-            include_str!("../../shaders/geometry.wgsl")
-        );
-        let screen_src = concat!(
-            include_str!("../../shaders/common.wgsl"),
-            "\n",
-            include_str!("../../shaders/lighting.wgsl"),
-            "\n",
-            include_str!("../../shaders/post.wgsl")
-        );
-        let mesh = module(gpu, "Geometry", mesh_src.into());
-        let light = module(gpu, "Light transport", screen_src.into());
+        let air = super::air::Pipelines::new(gpu, &frame, sources);
+        let mesh = module(gpu, "Geometry", sources.join(super::shaders::GEOMETRY));
+        let light = module(gpu, "Light transport", sources.join(super::shaders::LIGHTING));
         let vertices = w::VertexBufferLayout {
             array_stride: size_of::<Attributes>() as u64,
             step_mode: w::VertexStepMode::Vertex,

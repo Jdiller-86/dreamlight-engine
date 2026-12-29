@@ -6,6 +6,7 @@ mod grade;
 mod impressions;
 pub mod inspect;
 pub mod reflections;
+pub mod shaders;
 mod temporal;
 mod thumbnail;
 mod timing;

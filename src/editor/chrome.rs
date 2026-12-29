@@ -90,6 +90,12 @@ impl Editor {
             self.help = !self.help;
         }
         if mods.command && pressed(Key::S) {
+            if self.drawer == Drawer::Shaders && self.drawer_open && !self.maximized && !mods.shift {
+                if let Err(e) = self.shader_pad.export() {
+                    self.error(e);
+                }
+                return;
+            }
             self.request(if mods.shift {
                 Command::SaveAs
             } else if self.drawer == Drawer::Script && self.script.dirty {
@@ -227,6 +233,9 @@ impl Editor {
                 if item(ui, "Color curves…", "") {
                     self.show_grading();
                 }
+                if item(ui, "Shader editor", "") {
+                    self.open_drawer(Drawer::Shaders);
+                }
                 ui.checkbox(&mut self.audio_enabled, "Play audio");
                 ui.separator();
                 if item(ui, "Maximize viewport", "F11") {
@@ -353,13 +362,13 @@ impl Editor {
             let max = (h * 0.53).max(156.);
             Panel::bottom("Workspace")
                 .resizable(true)
-                .default_size(
-                    if self.drawer == Drawer::Profiler && self.profile_page == ProfilePage::Textures {
-                        (h * 0.355).min(353.)
-                    } else {
-                        202.
-                    },
-                )
+                .default_size(if self.drawer == Drawer::Shaders {
+                    (h * 0.386).min(410.)
+                } else if self.drawer == Drawer::Profiler && self.profile_page == ProfilePage::Textures {
+                    (h * 0.355).min(353.)
+                } else {
+                    202.
+                })
                 .size_range(110.0..=max)
                 .frame(panel(PANEL, 8))
                 .show(ui, |ui| self.drawer_panel(ui, r));
@@ -701,11 +710,27 @@ impl Editor {
             let m = eg::Modal::new(eg::Id::unique("unsaved")).show(&ctx, |ui| {
                 ui.set_width(372.);
                 heading(ui, "Save your changes?");
-                ui.label(format!("{} has unsaved edits.", self.scene.name));
+                let export = matches!(cmd, Command::Quit) && self.shader_pad.dirty();
+                if self.scene_dirty() {
+                    ui.label(format!("{} has unsaved edits.", self.scene.name));
+                }
+                if export {
+                    ui.label("Export the shader draft to a new or empty folder to keep your edits.");
+                }
                 ui.add_space(10.);
                 ui.horizontal(|ui| {
-                    if primary(ui, "Save", MINT).clicked() {
-                        match self.save() {
+                    if primary(ui, if export { "Save and export" } else { "Save" }, MINT).clicked() {
+                        if export {
+                            match self.shader_pad.export() {
+                                Ok(false) => return,
+                                Err(e) => {
+                                    self.error(e);
+                                    return;
+                                }
+                                Ok(true) => {}
+                            }
+                        }
+                        match if self.scene_dirty() { self.save() } else { Ok(()) } {
                             Ok(()) => {
                                 self.pending = None;
                                 if let Err(e) = self.execute(cmd.clone(), r) {

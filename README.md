@@ -25,6 +25,7 @@ Bring three survey relays online to start the cable car. Follow the dirt trail u
 - **Light a scene.** Bake a directional light field and local HDR reflections. Use the mirror view to see which parts of the forest a moving vehicle reflects.
 - **Shape mist.** Place moving banks of fog and clearings. Light the air with the sun, points and spots. Inspect the scattered light and its GPU cost separately.
 - **Grade the image.** Shape RGB and individual channel curves against a viewport histogram. Preview the result beside the original, then save a reusable `.cube` color table.
+- **Edit shaders live.** Change six WGSL sources in Studio or watch an external folder. Apply a new lighting model, inspect compiler errors and keep the last working renderer on screen.
 - **Compare settings.** Render a fixed view across nine combinations of lighting, grading or material controls. Select one to apply both values in a single undoable edit.
 - **Give the scene behavior.** Add collision, lights, emitters, spatial audio, animated glTF models, navigation agents and event rules. Extend individual entities with Rhai scripts. Play operates on a separate simulation copy.
 - **Record a take.** Press **F8**, walk the scene and press **Esc**. Edit the camera path and timed foot contacts or replay the recorded controls through physics and game logic. Render PNG frames with WAV audio or encode MP4 using FFmpeg.

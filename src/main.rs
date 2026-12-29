@@ -18,6 +18,12 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Export the built-in shader set to an empty folder or check a local set.
+    Shaders {
+        folder: PathBuf,
+        #[arg(long)]
+        init: bool,
+    },
     /// Launch the authoring environment.
     Edit {
         #[arg(default_value=SAMPLE)]
@@ -161,6 +167,9 @@ enum Command {
         /// Use same-frame GPU depth bounds to skip hidden instances.
         #[arg(long)]
         occlusion: bool,
+        /// Use a trusted folder of editable WGSL stages for this run.
+        #[arg(long)]
+        shaders: Option<PathBuf>,
         /// Bypass cooked arrays for a side-by-side quality check.
         #[arg(long)]
         originals: bool,
@@ -219,6 +228,9 @@ enum Command {
         /// Measure same-frame GPU hidden-instance rejection.
         #[arg(long)]
         occlusion: bool,
+        /// Use a trusted folder of editable WGSL stages for this run.
+        #[arg(long)]
+        shaders: Option<PathBuf>,
         #[arg(long, default_value = "High")]
         quality: String,
         #[arg(long)]
@@ -296,6 +308,18 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Shaders { folder, init }) => {
+            use dreamlight::render::shaders::ShaderSet;
+            if init {
+                ShaderSet::default().export(&folder)?;
+            }
+            let candidate = ShaderSet::read(&folder)?;
+            candidate.validate()?;
+            let mut test =
+                Renderer::new(Gpu::headless()?, std::path::Path::new("."), [160, 96], Quality::High, "")?;
+            test.install_shaders(&candidate)?;
+            println!("Six WGSL files compiled for {}  {}", test.gpu.info.name, folder.display());
+        }
         Some(Command::Edit { scene, quality, mute, smoke_frames }) => {
             desktop::launch(Some(scene), false, serde_json::from_value(quality.into())?, smoke_frames, mute)?
         }
@@ -379,6 +403,7 @@ fn main() -> Result<()> {
                 "profiler" | "objects" | "textures" => Drawer::Profiler,
                 "console" => Drawer::Console,
                 "script" => Drawer::Script,
+                "shaders" | "wgsl" => Drawer::Shaders,
                 _ => anyhow::bail!("Unknown tools panel {panel}"),
             };
             if panel.eq_ignore_ascii_case("objects") {
@@ -507,6 +532,7 @@ fn main() -> Result<()> {
             grade_split,
             originals,
             occlusion,
+            shaders,
             textures,
             breakdown,
             sequence,
@@ -541,6 +567,9 @@ fn main() -> Result<()> {
                 } else {
                     1
                 });
+            if let Some(path) = shaders {
+                renderer.install_shaders(&dreamlight::render::shaders::ShaderSet::read(&path)?)?;
+            }
             renderer.resources.use_blocks = !originals;
             if breakdown.is_some() {
                 renderer.geometry_costs = Some(Vec::new());
@@ -625,7 +654,17 @@ fn main() -> Result<()> {
             capture::record(&world, root_of(&path), &settings, &Default::default())?;
             println!("Saved {} in {:.2}s", settings.output.display(), clock.elapsed().as_secs_f32());
         }
-        Some(Command::Bench { scene, width, height, frames, quality, sequence, output, occlusion }) => {
+        Some(Command::Bench {
+            scene,
+            width,
+            height,
+            frames,
+            quality,
+            sequence,
+            output,
+            occlusion,
+            shaders,
+        }) => {
             let quality = serde_json::from_value(quality.into())?;
             let value = dreamlight::benchmark::run(
                 &bundled(&scene),
@@ -634,6 +673,7 @@ fn main() -> Result<()> {
                 frames,
                 sequence,
                 occlusion,
+                shaders.as_deref(),
             )?;
             let text = serde_json::to_string_pretty(&value)?;
             println!("{text}");

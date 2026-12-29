@@ -8,6 +8,7 @@ mod grading;
 mod inspector;
 mod record;
 mod sampler;
+mod shaders;
 pub mod studio;
 mod study;
 mod theme;
@@ -63,6 +64,7 @@ pub enum Drawer {
     Timeline,
     Logic,
     Script,
+    Shaders,
     Mixer,
     Profiler,
     Console,
@@ -215,6 +217,7 @@ pub struct Editor {
     logic_index: usize,
     material_slot: String,
     script: ScriptPad,
+    shader_pad: shaders::Panel,
     brush: Stroke,
     tracks: tracks::TrackTools,
     layers: biomes::LayerTools,
@@ -309,6 +312,7 @@ impl Editor {
             logic_index: 0,
             material_slot: String::new(),
             script: Default::default(),
+            shader_pad: Default::default(),
             brush: Default::default(),
             tracks: Default::default(),
             layers: Default::default(),
@@ -352,6 +356,9 @@ impl Editor {
         root_of(&self.path)
     }
     pub fn dirty(&self) -> bool {
+        self.scene_dirty() || self.shader_pad.dirty()
+    }
+    fn scene_dirty(&self) -> bool {
         self.scene != self.saved || self.script.dirty
     }
     fn log(&mut self, s: impl Into<String>) {
@@ -502,7 +509,9 @@ impl Editor {
         if self.game.is_some() {
             self.stop(r);
         }
+        let shaders = std::mem::take(&mut self.shader_pad);
         *self = Self::new(path, scene, is_player);
+        self.shader_pad = shaders;
         self.options.quality = quality;
         self.quiet = quiet;
         self.render_scale = scale;
@@ -1017,8 +1026,8 @@ impl Editor {
         let Some(c) = self.requested.take() else { return };
         if self.confirmations
             && !self.player_only
-            && self.dirty()
-            && matches!(c, Command::New | Command::Open | Command::Load(_) | Command::Quit)
+            && (matches!(c, Command::Quit) && self.dirty()
+                || matches!(c, Command::New | Command::Open | Command::Load(_)) && self.scene_dirty())
         {
             self.pending = Some(c);
             self.grab = false;
@@ -1084,7 +1093,7 @@ impl Editor {
         if self.selection.id() != 0 && self.scene.get(self.selection.id()).is_none() {
             self.select(Selection::World);
         }
-        if self.clock - self.autosave > 60. && self.dirty() && !self.quiet {
+        if self.clock - self.autosave > 60. && self.scene_dirty() && !self.quiet {
             self.autosave = self.clock;
             if let Err(e) = self.scene.save(&self.autosave_path()) {
                 self.error(e);

@@ -177,6 +177,24 @@ For a denser check, run the CLI from the Studio folder. This example saves a new
 
 The check samples track poses against static triangle geometry. It can miss contacts between samples, wind motion and moving obstacles. Review the animation and replay gameplay after editing.
 
+## Change a shader
+
+Open **View → Shader editor** or select **Shaders** in the drawer. Drag its top edge up to see more lines. The six files cover frame data, surfaces, lighting, post effects, fog and particles. The code applies to every scene open in this session.
+
+1. Select **Post**, go to the end of `final_fs` and try replacing `return vec4f(c,1.);` with `return vec4f(c.bgr,1.);`. Press **Ctrl+Enter**. Red and blue change places in the 3D view. The editor itself keeps its colors.
+2. Remove a closing parenthesis and apply again. Select the line in the error panel to find the typo. The last working renderer stays active until your fix compiles. **Revert** restores the last opened or exported source. Choose **Built-in** for the original look.
+3. Use **Ctrl+S** in the shader drawer to export all six files to an empty directory. **Open** loads a trusted folder. **Watch** checks it about twice a second while the drawer is visible. Editing inside Studio stops the watcher to protect local changes. Export each version you want to keep.
+
+Projects, packaged games and offline movies use the built-in renderer. To ship your own shaders, replace the corresponding files under `shaders` in a source checkout and rebuild the engine. Only compile WGSL you trust. An expensive shader can stall a graphics device even when compilation succeeds.
+
+```powershell
+.\dreamlight-cli.exe shaders MyShaders --init
+# After editing the files
+.\dreamlight-cli.exe shaders MyShaders
+.\dreamlight-cli.exe render --shaders MyShaders --sequence 2 --time 7.75 -o candidate.png
+.\dreamlight-cli.exe bench --shaders MyShaders --sequence 2 --frames 240 -o candidate.json
+```
+
 ## Check occlusion
 
 Open **F2 → Profiler** and toggle **Cull hidden detail** while facing a wall, ridge or dense group of trees. Compare CPU, geometry and total time. The hidden count estimates how many objects the GPU omits after drawing solid surfaces. This option is off by default. Skipping distant objects can help in sheltered areas, while the extra depth pass can take longer than drawing them in open country.

@@ -19,6 +19,7 @@ pub fn run(
     frames: usize,
     sequence: Option<usize>,
     occlusion: bool,
+    shaders: Option<&Path>,
 ) -> Result<Value> {
     ensure!((1..=100000).contains(&frames), "Choose 1 to 100000 frames");
     ensure!(size.iter().all(|&v| (1..=8192).contains(&v)), "Invalid render size");
@@ -28,6 +29,9 @@ pub fn run(
     let authored = world.impressions.len();
     let gpu = Gpu::headless()?;
     let mut renderer = Renderer::new(gpu, scene.parent().unwrap(), size, quality, &world.environment.sky)?;
+    if let Some(path) = shaders {
+        renderer.install_shaders(&shaders::ShaderSet::read(path)?)?;
+    }
     let mut opts = Options { quality, occlusion, ..Default::default() };
     renderer.profile(true);
     let mut times = vec![];

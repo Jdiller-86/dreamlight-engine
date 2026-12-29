@@ -35,7 +35,7 @@ pub(super) struct Pipelines {
     repeat: w::Sampler,
 }
 impl Pipelines {
-    pub fn new(g: &Gpu, frame: &w::BindGroupLayout) -> Self {
+    pub fn new(g: &Gpu, frame: &w::BindGroupLayout, sources: &super::shaders::ShaderSet) -> Self {
         use gpu::Slot::*;
         let mut entries = Vec::new();
         for slot in [Uniform, Shadow, Comparison, Volume, Sampler, Volume, Sampler] {
@@ -65,9 +65,7 @@ impl Pipelines {
             bind_group_layouts: &[Some(frame), Some(&layout)],
             immediate_size: 0,
         });
-        let src =
-            concat!(include_str!("../../shaders/common.wgsl"), "\n", include_str!("../../shaders/air.wgsl"));
-        let module = gpu::module(g, "Air scattering", src.into());
+        let module = gpu::module(g, "Air scattering", sources.join(super::shaders::AIR));
         let kernel = |name: &str| {
             g.device.create_compute_pipeline(&w::ComputePipelineDescriptor {
                 label: Some(name),

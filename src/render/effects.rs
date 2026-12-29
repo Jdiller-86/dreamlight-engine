@@ -28,7 +28,7 @@ struct Sprite {
 }
 const CAP: usize = 32768;
 pub struct Effects {
-    pipeline: w::RenderPipeline,
+    pub(super) pipeline: w::RenderPipeline,
     buffer: w::Buffer,
     particles: Vec<Particle>,
     upload: Vec<Sprite>,
@@ -37,23 +37,14 @@ pub struct Effects {
     time: Option<f32>,
 }
 impl Effects {
-    pub fn new(gpu: &Gpu, p: &Pipelines) -> Self {
-        let shader = module(
-            gpu,
-            "Soft sprites",
-            concat!(
-                include_str!("../../shaders/common.wgsl"),
-                "\n",
-                include_str!("../../shaders/effects.wgsl")
-            )
-            .into(),
-        );
+    pub(super) fn pipeline(gpu: &Gpu, p: &Pipelines, sources: &super::shaders::ShaderSet) -> w::RenderPipeline {
+        let shader = module(gpu, "Soft sprites", sources.join(super::shaders::EFFECTS));
         let vertex = w::VertexBufferLayout {
             array_stride: size_of::<Sprite>() as u64,
             step_mode: w::VertexStepMode::Instance,
             attributes: &w::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4],
         };
-        let pipeline = Pipeline {
+        Pipeline {
             module: &shader,
             layouts: &[&p.frame, &p.screen, &p.reflections],
             vertices: &[Some(vertex)],
@@ -61,7 +52,10 @@ impl Effects {
             depth: None,
             blend: Some(w::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
         }
-        .build(gpu, "sprite_vs", Some("sprite_fs"));
+        .build(gpu, "sprite_vs", Some("sprite_fs"))
+    }
+    pub fn new(gpu: &Gpu, p: &Pipelines) -> Self {
+        let pipeline = Self::pipeline(gpu, p, &Default::default());
         let buffer = gpu.alloc(
             "VFX particles",
             w::BufferUsages::VERTEX | w::BufferUsages::COPY_DST,

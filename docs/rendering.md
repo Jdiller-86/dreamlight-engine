@@ -80,6 +80,10 @@ Enable **Cull hidden detail** in the profiler or pass `--occlusion` to `bench` o
 
 Small batches, unsupported GPUs, thumbnails and lighting bakes use direct draws. The depth pass can cost more than the skipped geometry in open views. Compare the same route and settings with both configurations before enabling it. Geometry counts are pre-occlusion. Where GPU profiling is supported, hidden instance and triangle counters describe the savings separately.
 
+## Live shader changes
+
+The [shader set](../src/render/shaders.rs) assembles four WGSL modules from six editable files. Diagnostics translate combined source offsets back to the file and line in Studio. Naga checks each changed module and compares host resource layouts, vertex inputs, render targets and workgroup sizes with the embedded version. Vertex to fragment varyings can change together. The graphics device builds and links candidate pipelines inside a validation scope. Studio swaps them only after the entire set succeeds. A swap resets temporal history, shadow reuse and visibility state. The current world, meshes, texture cache and live particles stay resident. This tool never loads shader programs just because a scene contains WGSL files.
+
 ## Reproduce the measurements
 
 Run in the extracted Studio distribution. The CLI in a source build is `target/release/dreamlight.exe`.

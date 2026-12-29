@@ -44,12 +44,13 @@ fn subject_controls(ui: &mut Ui, s: &mut Sequence, entities: &[Entity], post: &P
         line(ui);
     }
 }
-const TABS: [(Drawer, &str, &str); 8] = [
+const TABS: [(Drawer, &str, &str); 9] = [
     (Drawer::Assets, ic::FOLDER_OPEN, "Assets"),
     (Drawer::Biomes, ic::LEAF, "Biomes"),
     (Drawer::Timeline, ic::FILM_STRIP, "Sequencer"),
     (Drawer::Logic, ic::FLOW_ARROW, "Logic"),
     (Drawer::Script, ic::CODE, "Script"),
+    (Drawer::Shaders, ic::GRAPHICS_CARD, "Shaders"),
     (Drawer::Mixer, ic::WAVEFORM, "Audio"),
     (Drawer::Profiler, ic::GAUGE, "Profiler"),
     (Drawer::Console, ic::TERMINAL_WINDOW, "Console"),
@@ -113,7 +114,7 @@ impl Editor {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.;
             for (tab, icon_name, name) in TABS {
-                let label = if w >= 960. || tab == self.drawer {
+                let label = if w >= 1080. || tab == self.drawer {
                     format!("{icon_name}  {name}")
                 } else {
                     icon_name.into()
@@ -169,6 +170,7 @@ impl Editor {
             Drawer::Timeline => self.sequence(ui, r),
             Drawer::Logic => self.logic(ui),
             Drawer::Script => self.script_editor(ui),
+            Drawer::Shaders => self.shader_pad.ui(ui, r),
             Drawer::Mixer => self.mixer(ui),
             Drawer::Profiler => self.profiler(ui, r),
             Drawer::Console => self.console(ui),
