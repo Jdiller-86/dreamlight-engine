@@ -610,13 +610,28 @@ fn main() -> Result<()> {
         (300, "cable_car", "Car 07"),
         (301, "tram_station", "West anchorage"),
         (302, "tram_span", "Ridge cables"),
+        (305, "tram_receiver", "North ridge receiver"),
     ] {
         let mut e = Entity::new(id, name, Vec3::new(5.58, 3.17, -18.92))
             .with_mesh(format!("assets/instruments/{key}.glb"));
         e.parent = 5;
         e.transform.rotation.y = 9.;
         e.transform.scale = Vec3::splat(1.02);
-        e.mesh.as_mut().unwrap().surface.weathering = 0.91;
+        let mesh = e.mesh.as_mut().unwrap();
+        mesh.surface.weathering = 0.91;
+        if id == 301 {
+            let (_, boards) = mesh.edit_binding("Timber");
+            boards.maps = layer("weathered_brown_planks");
+            boards.tint = Vec3::new(1.45, 1.51, 1.51);
+            boards.normal = 1.25;
+            boards.weathering = 0.12;
+            mesh.full_detail = 23.;
+        }
+        if id == 305 {
+            e.transform.position = e.transform.matrix().transform_point3(Vec3::new(45.54, 8.808, 0.));
+            mesh.surface.weathering = 0.82;
+            mesh.full_detail = 33.;
+        }
         scene.entities.push(e);
     }
     let mut fill = Entity::new(400, "Station bounce", Vec3::new(4.45, 6.1, -14.6));

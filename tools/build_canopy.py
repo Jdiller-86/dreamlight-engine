@@ -3,6 +3,7 @@ Run with blender --background --factory-startup --python tools/build_canopy.py.
 Local X is the track, -Y faces the forest trail, Z up.
 """
 from pathlib import Path
+from random import Random
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_props import *
@@ -66,10 +67,11 @@ def cabin():
         for x in (-1,1):
             a,b=(1.298*x,s*0.71,1.994),(1.413*x,0.77*s,3.114)
             spar(a,b,0.096,0.079,cream,0.009)
-            spar((1.306*x,0,1.995),(1.419*x,0,3.12),0.07,0.089,cream,0.009)
-            box((1.293*x,0,1.75),(.064,1.209,0.33),sea,0.022)
-            for j in range(5):
-                box((1.337*x,0,1.641+j*0.053),(.05,1.08,0.02),patina,0.003)
+            if s==-1:
+                spar((1.306*x,0,1.995),(1.419*x,0,3.12),0.07,0.089,cream,0.009)
+                box((1.293*x,0,1.75),(.064,1.209,0.33),sea,0.022)
+                for j in range(5):
+                    box((1.337*x,0,1.641+j*0.053),(.05,1.08,0.02),patina,0.003)
             box((x*.756,s*.923,1.739),(.565,.036,.321),cream,0.011)
             for bx in (-1,1):
                 for by in (-1,1):
@@ -141,6 +143,57 @@ def cabin():
     assembly("Track clamps")
     save("cable_car")
 
+def deck():
+    # Thirteen distinct strips in the 1.8 m plank scan. The GLB exporter
+    # flips the V coordinate. Map end grain and bevels in the same strip.
+    rng = Random(2703)
+    for k in range(19):
+        x = (k-9)*.143
+        w, length, h = rng.uniform(.132,.139), rng.uniform(1.81,1.837),rng.uniform(.066,.073)
+        z = .755 + rng.uniform(-.001,.001)
+        board = box((x,.012,z),(w,length,h),cork,.004)
+        mesh = board.data
+        uv = mesh.uv_layers.active
+        row = (k*5+8)%13
+        shift = rng.uniform(-.5,.5)
+        flip = -1 if k%3==1 else 1
+        for face in mesh.polygons:
+            for i in face.loop_indices:
+                v = mesh.vertices[mesh.loops[i].vertex_index].co
+                if abs(face.normal.x)>.5:
+                    a, b = v.y, v.z
+                elif abs(face.normal.y)>.5:
+                    a, b = v.z, v.x*.94
+                else:
+                    a, b = v.y, v.x*.94
+                uv.data[i].uv = (shift+flip*a/1.8, 1-row/13-b/1.8)
+        for y in (-.68,.68):
+            bx, by = x+rng.uniform(-.007,.007),y+rng.uniform(-.009,.009)
+            m = rail if rng.random()>.23 else rust
+            top = z+h*.5
+            disc((bx,by,top),Z,.022,.003,patina,0,12)
+            disc((bx,by,top+.003),Z,.012,.006,m,0,6)
+    # Angle iron sits below the car's footboards across their full travel.
+    for s in (-1,1):
+        box((s*1.356,.02,.738),(.029,1.869,.106),sea,.005)
+        box((s*1.335,.02,.79),(.07,1.86,.009),rail,.003)
+        for k in range(12):
+            y = -.838+k*.156
+            disc((s*1.375,y,.735),X,.016,.014,steel,0,6)
+            if k%2:
+                box((s*1.328,y,.795),(.045,.135,.003),yellow)
+        # Service number plate, paint chips and two straps on each fascia.
+        box((0,s*.92+.012,.714),(2.735,.047,.152),patina,.004)
+        box((0,s*.947+.012,.727),(2.702,.01,.077),yellow,.002)
+        for j in range(16):
+            box(((j-7.5)*.165,s*.953+.012,.727),(.062,.004,.095),coal,0,(0,.6,0))
+        for x in (-1.08,1.08):
+            box((x,s*.953+.012,.702),(.126,.019,.178),sea,.005)
+            for dz in (-.045,.045):
+                disc((x,s*.97+.012,.702+dz),Y,.015,.023,steel,0,6)
+        box((.45,s*.967+.012,.717),(.382,.02,.119),pale,.004)
+    letters("TC — 07",(.45,-.97,.72),.069,coal)
+
 def station():
     # A timber loading platform on two pairs of deep iron piles.
     for x in (-1.079,1.079):
@@ -153,8 +206,7 @@ def station():
         box((x,.021,.62),(.16,1.872,.119),patina,.008)
     for y in (-.68,.68):
         box((0,y,.707),(2.713,.12,.11),patina,.008)
-    for k in range(10):
-        box((-1.232+.273*k,.03,.764),(.259,1.79,.07),cork,.005)
+    deck()
     # A single offset mast, clear of the car. Wires terminate at insulators on the yoke.
     for y in (-.51,.51):
         spar((-2.05,y,-.59),(-1.775,y,4.636),.19,.173,sea,.012)
@@ -183,10 +235,73 @@ def station():
     assembly("West anchorage")
     save("tram_station")
     for y,z in ((-.277,4.168),(.277,4.168),(0,4.062)):
-        cable([(-1.571,y,z),(0,y,z),(1.4,y,z),(13,y,z+.53),(37,y,z+3.25),(67,y,z+8.4)],.025 if y else .017,patina)
+        cable([(-1.571,y,z),(0,y,z),(1.4,y,z),(13,y,z+.53),(30,y,z+2.246),(40,y,z+3.68),(45.54,y,z+4.64)],.025 if y else .017,patina)
     assembly("Spiral strands",bake=False)
     save("tram_span")
+
+def receiver():
+    # Upper terminus. Datum at the running ropes, z=0. Four tapered legs
+    # backed into the high bank under the operator's gallery.
+    def corner(s,t,k):
+        w=2.03-.132*k
+        return (s*w,t*w,-13.32+k*1.63)
+    for s in (-1,1):
+        for t in (-1,1):
+            x,y,z=corner(s,t,0)
+            box((x,y,-15.105),(.81,.81,4.06),pale,.02)
+            disc((x,y,-13.01),Z,.36,.32,rust,0,8)
+            spar(corner(s,t,0),corner(s,t,6),.202,.21,sea,0)
+            for k in range(6):
+                for a,b in ((-s,t),(s,-t)):
+                    spar(corner(s,t,k),corner(a,b,k+1),.087,.094,rail,0)
+                if s==1:
+                    spar(corner(s,t,k),corner(-s,t,k),.124,.119,patina,0)
+                if t==1:
+                    spar(corner(s,t,k),corner(s,-t,k),.124,.119,patina,0)
+        for x in (-1.35,1.35):
+            box((x,s*1.3,-3.469),(1.12,.29,.398),rust,.008)
+            spar((x,s*1.3,-4.98),(x,s*2.11,-3.48),.154,.15,patina,0)
+        box((0,s*1.793,-3.473),(5.522,.204,.281),sea,.012)
+    box((0,0,-3.334),(5.52,4.6,.19),patina,.012)
+    for s in (-1,1):
+        for k in range(7):
+            box(((k-3)*.9,2.25*s,-2.744),(.05,.05,1.05),yellow)
+        for z in (-2.22,-2.7):
+            box((0,s*2.25,z),(5.44,.064,.069),yellow)
+            box((2.71,s*1.125,z),(.067,2.286,.064),yellow)
+            box((-2.71,s*1.715,z),(.067,1.12,.064),yellow)
+        box((-2.71,s*1.177,-2.74),(.053,.053,1.054),yellow)
+        # Anchorage sheave and braces.
+        spar((1.71,.632*s,-3.321),(.397,.632*s,.34),.21,.181,sea)
+        spar((-.71,.632*s,-3.321),(.397,.632*s,.34),.19,.181,sea)
+        disc((.29,s*.277,-.375),Y,.41,.129,patina,.02)
+        disc((.29,s*.36,-.375),Y,.323,.067,rust,.012)
+        disc((.29,s*.52,-.375),Y,.119,.392,steel,.014,12)
+        box((.295,s*.631,-.449),(.795,.16,.35),rail,.014)
+        box((.295,s*.631,.192),(1.02,.19,.146),yellow,.014)
+    box((.66,0,-.21),(.323,1.39,.794),patina,.008)
+    for y in (-.277,0,.277):
+        disc((.29,y,0 if y else -.106),X,.089,.678,steel,.006,12)
+    box((.76,1.48,-2.033),(2.772,1.151,2.35),cream,.033)
+    box((.74,1.48,-1.543),(2.795,1.183,.833),optic,.016)
+    for x in (-.532,.26,1.15,2.044):
+        box((x,1.48,-1.53),(.061,1.226,.95),sea)
+    box((.777,1.48,-.837),(3.36,1.755,.189),sea,.026)
+    rod((1.978,1.48,-.934),(1.978,1.48,1.321),.063,rail,0,10)
+    for z in (.821,1.176):
+        rod((1.978,1.09,z),(1.978,1.84,z),.041,rail,0,8)
+    disc((1.978,1.48,1.41),Z,.102,.209,hot,.017,12)
+    # The maintenance ladder descends to the abutment.
+    for y in (-.29,.29):
+        box((2.35,y,-8.932),(.072,.063,13.61),rail)
+        for k in range(5):
+            box((2.,y,-4.8-k*2.),(.79,.075,.089),rail)
+    for j in range(43):
+        box((2.361,0,-3.43-j*.286),(.036,.584,.042),yellow)
+    assembly("North ridge receiver")
+    save("tram_receiver")
 
 if __name__=="__main__":
     cabin()
     station()
+    receiver()

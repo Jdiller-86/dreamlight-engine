@@ -7390,9 +7390,40 @@
       "id": 301,
       "mesh": {
         "cast_shadows": true,
+        "full_detail": 23.0,
         "lod_bias": 1.0,
         "material": "",
         "part": -1,
+        "slots": {
+          "Timber": {
+            "material": "",
+            "surface": {
+              "cutoff": -1.0,
+              "emission": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maps": "assets/materials/weathered_brown_planks",
+              "metallic": -1.0,
+              "normal": 1.25,
+              "roughness": -1.0,
+              "tint": [
+                1.4500000476837158,
+                1.5099999904632568,
+                1.5099999904632568
+              ],
+              "transmission": 0.0,
+              "unlit": false,
+              "uv_scale": [
+                1.0,
+                1.0
+              ],
+              "weathering": 0.11999999731779099,
+              "wind": 0.0
+            }
+          }
+        },
         "source": "assets/instruments/tram_station.glb",
         "surface": {
           "cutoff": -1.0,
@@ -7481,6 +7512,61 @@
           5.579999923706055,
           3.1700000762939453,
           -18.920000076293945
+        ],
+        "rotation": [
+          0.0,
+          9.0,
+          0.0
+        ],
+        "scale": [
+          1.0199999809265137,
+          1.0199999809265137,
+          1.0199999809265137
+        ]
+      }
+    },
+    {
+      "id": 305,
+      "mesh": {
+        "cast_shadows": true,
+        "full_detail": 33.0,
+        "lod_bias": 1.0,
+        "material": "",
+        "part": -1,
+        "source": "assets/instruments/tram_receiver.glb",
+        "surface": {
+          "cutoff": -1.0,
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maps": "",
+          "metallic": -1.0,
+          "normal": 1.0,
+          "roughness": -1.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "transmission": 0.0,
+          "unlit": false,
+          "uv_scale": [
+            1.0,
+            1.0
+          ],
+          "weathering": 0.8199999928474426,
+          "wind": 0.0
+        }
+      },
+      "name": "North ridge receiver",
+      "parent": 5,
+      "transform": {
+        "position": [
+          51.45891571044922,
+          12.154159545898438,
+          -26.186506271362305
         ],
         "rotation": [
           0.0,
@@ -12651,7 +12737,7 @@
     "bias": 0.14000000059604645,
     "bounce": 1.6050000190734863,
     "enabled": true,
-    "file": "assets/lighting/e5e6e6b18f95ad21d403.dlgi",
+    "file": "assets/lighting/a068f769612ffa09d79b.dlgi",
     "grid": {
       "clamp": 5.800000190734863,
       "counts": [
