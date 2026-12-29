@@ -718,12 +718,38 @@ fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
         m.arm.g*=0.92-0.19*crystal;
     }else if layer==4u {
         let uv=v.uv;
-        let x=abs(uv.x-0.5);
-        let filaments=abs(fract((uv.y-x*0.25)*9.4+x*x*1.9)-0.5);
-        let rib=(1.-smoothstep(0.012,0.073,filaments))*(1.-x)*far;
-        let fleck=smoothstep(0.28,0.45,chips+pores*0.64);
-        reflectance*=0.84+grain*0.75+pores*0.34+0.33*rib-0.48*fleck;
-        normal=vec2f(grain*0.5,0.28*rib+chips*0.66);
+        // The central rib tapers toward the tip. Secondary veins follow
+        // that rib to the teeth and fork again near the edge. Limit each
+        // feature by its projected footprint before it can shimmer.
+        let sx=(uv.x-0.5)*2.;
+        let x=abs(sx);
+        let edge=smoothstep(0.73,1.,x);
+        let span=max(fwidth(sx),0.0001);
+        let limit=(1.-smoothstep(0.05,0.24,span))*far;
+        let width=0.009+0.022*(1.-uv.y);
+        let stem=(1.-smoothstep(width*0.44,width+span*0.54,x))*limit;
+        let turn=(0.224-0.125*uv.y-0.11*x)*x;
+        let axis=(uv.y-turn)*9.5+pores*0.047+0.062*sx+0.086*noise(vec2f(uv.y*4.,3.1))+0.066*chips;
+        let ridge=fract(axis+0.5)-0.5;
+        let step=max(0.012,0.51*fwidth(axis));
+        let side=(1.-smoothstep(0.012,0.048+step,abs(ridge)))*(1.-0.52*x)*limit
+                *(1.-smoothstep(0.13,0.55,step));
+        let split=abs(fract((x+0.17*abs(ridge)+0.020*pores+0.014*chips)*10.1)-0.5);
+        let tiny=(1.-smoothstep(0.008,0.137,split))*(1.-smoothstep(0.017,0.069,span))
+                 *smoothstep(0.05,0.26,x)*(1.-abs(ridge));
+        let rib=max(stem,side*0.78)+tiny*0.36;
+        let curl=0.5+0.5*cos(6.283185*axis);
+        let rust=chips+pores*0.67+0.42*grain+0.097*edge;
+        let fleck=smoothstep(0.19,0.47,rust);
+        let yellow=vec3f(1.16,1.34,1.7);
+        reflectance=mix(reflectance*vec3f(0.97,0.95,0.91),reflectance*yellow,0.39+0.41*pores);
+        reflectance*=max(0.14,0.82+grain*0.84+pores*0.79+0.138*(curl-0.5)*limit
+                         +0.33*stem+0.405*rib-0.612*fleck-0.25*edge);
+        reflectance+=vec3f(0.028,0.017,0.007)*rib;
+        let across=sign(sx)*(0.34*stem+0.13*edge*chips-0.11*side*sign(ridge));
+        let along=side*sign(ridge)*0.43+0.14*limit*sin(axis*6.283185);
+        normal=vec2f(across+grain*0.51+0.23*chips,along+chips*0.37+0.21*grain);
+        m.arm.g*=0.94+0.11*fleck-0.18*stem;
         cavity=mix(0.56,1.,smoothstep(-0.001,0.011,v.local.y));
     }else if layer==8u {
         let stem=1.-smoothstep(0.012,0.115,abs(v.uv.x-0.5));
@@ -739,6 +765,19 @@ fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
         cavity=mix(0.41,1.,smoothstep(-0.008,0.023,v.local.y));
         reflectance*=1.+far*bands+chips*0.41+grain*0.29;
         normal=vec2f(chips*0.44,bands*far+grain*0.45);
+    }else if layer==2u {
+        // Weathered bark peels lengthwise. The fractured end grain has
+        // separate radial coordinates encoded below the bark UV range.
+        let end=v.uv.y<0.;
+        let bark=soil_gradient(v.uv*vec2f(47.,27.)+0.49*pores);
+        let cut=smoothstep(0.046,0.171,abs(v.uv.y+1.));
+        let fiber=clamp(0.95+chips*0.794+0.65*grain+0.79*pores+0.63*bark.x*far,0.21,1.78);
+        let growth=0.23*cos(131.*v.uv.y+1.6*pores)*far;
+        let core=vec3f(0.289,0.143,0.057)*(0.93-0.56*cut+growth);
+        reflectance=mix(reflectance,core,select(0.,0.79,end))*fiber;
+        normal=vec2f(grain,chips)*0.76+bark.yz*far*vec2f(0.067,0.32);
+        cavity=mix(0.28,1.,smoothstep(-0.004,0.007,v.local.y));
+        m.arm.g*=0.93+0.14*chips;
     }else if layer==6u || layer==7u {
         // Live roots have long undulating cracks across a rough protective
         // outer layer. Traffic exposes a smoother, lighter wood on the crown.

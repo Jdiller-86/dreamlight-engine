@@ -54,76 +54,7 @@ fn needle(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, leng
     }
 }
 
-fn leaf(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, length: f32) {
-    let f = direction(heading);
-    let side = f.cross(Vec3::Y);
-    let width = length * r.range(0.14, 0.34) * m.width;
-    let curve = r.range(-0.17, 0.17) * m.curl;
-    let fold = r.range(-0.27, 0.66) * m.curl;
-    let twist = r.range(-0.45, 0.51) * m.curl;
-    let arch = r.range(-0.068, 0.133) * m.curl;
-    let bronze = Vec3::new(0.237, 0.086, 0.0096);
-    let other = match (r.unit() * 5.) as u32 {
-        0 => Vec3::new(0.29, 0.205, 0.069),
-        1 => Vec3::new(0.19, 0.185, 0.058),
-        2 => Vec3::new(0.125, 0.038, 0.013),
-        _ => Vec3::new(0.047, 0.016, 0.006),
-    };
-    let c = color(r, other, bronze);
-    let root = p - f * (length * 0.5) + Vec3::Y * 0.0018;
-    let tint_start = g.vertices.len();
-    g.tube(root - f * length * 0.21, root, length * 0.006, length * 0.009, 3, 1.);
-    tint(g, tint_start, c * 0.52);
-    let row0 = g.vertices.len() as u32;
-    for j in 0..=7 {
-        let t = j as f32 / 7.;
-        let k = (PI * t).sin().max(0.);
-        let spine = root
-            + f * length * t
-            + side * curve * length * k
-            + Vec3::Y * (arch * (1. - k) * length + length * 0.024 * k);
-        let normal = (Vec3::Y - f * arch * (t - 0.5) * 6. - side * twist * (t - 0.5)).normalize();
-        for a in -1..=1i32 {
-            let s = a as f32;
-            let edge = width * (0.014 + k.powf(0.73) * (1.17 - 0.47 * t)) * r.range(0.67, 1.15);
-            let y = (fold + twist * s * (t - 0.5) + r.range(-0.16, 0.16)) * edge * s.abs();
-            let pt = spine + side * edge * s + Vec3::Y * y;
-            let n = (normal - side * (s * fold) + f * r.range(-0.21, 0.21)).normalize();
-            let light = if a == 0 { 1.11 } else { r.range(0.47, 1.) };
-            g.vertices.push(Vertex::new(pt, n, Vec2::new(s * 0.5 + 0.5, t)).color((c * light).extend(1.)));
-        }
-        if j > 0 {
-            let idx = row0 + (j - 1) * 3;
-            g.indices.extend_from_slice(&[
-                idx,
-                idx + 1,
-                idx + 3,
-                idx + 1,
-                idx + 4,
-                idx + 3,
-                idx + 1,
-                idx + 2,
-                idx + 4,
-                idx + 2,
-                idx + 5,
-                idx + 4,
-            ]);
-        }
-    }
-    // Raise the fine central vein and end it just short of the leaf tip.
-    for j in 0..6 {
-        let center = row0 + j * 3 + 1;
-        let a = g.vertices[center as usize].p() + Vec3::Y * 0.00021;
-        let b = g.vertices[center as usize + 3].p() + Vec3::Y * 0.00021;
-        let w = length * (1. - j as f32 / 7.) * 0.008;
-        g.quad(
-            [a - w * side, a + w * side, b + w * side, b - w * side],
-            Vec3::Y,
-            UV,
-            [(c * 1.76).extend(1.); 4],
-        );
-    }
-}
+mod leaf;
 
 fn stone(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, length: f32) {
     let f = direction(heading);
@@ -175,6 +106,24 @@ fn stone(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, lengt
         }
     }
 }
+/// Duplicate the bark seam to keep the end grain and bark normals distinct.
+fn broken_end(g: &mut Geometry, offset: u32, sides: u32, center: Vec3, travel: Vec3, color: Vec3, base: bool) {
+    let index = g.vertices.len() as u32;
+    let normal = if base { -travel } else { travel };
+    g.vertices.push(Vertex::new(center, normal, Vec2::new(0., -1.)).color(color.extend(1.)));
+    for i in 0..=sides {
+        let mut v = g.vertices[(offset + i) as usize];
+        v.normal = normal.into();
+        v.uv = [v.uv[0], -0.81];
+        g.vertices.push(v);
+        if i > 0 {
+            let j = index + i;
+            let tri = if base { [index, j, j + 1] } else { [index, j + 1, j] };
+            g.indices.extend_from_slice(&tri);
+        }
+    }
+}
+
 fn woody(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, length: f32) {
     let root = m.kind == Debris::Roots;
     let base_radius = length * m.width * if root { r.range(0.022, 0.061) } else { r.range(0.012, 0.039) };
@@ -226,6 +175,9 @@ fn woody(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, lengt
                 let b = offset + j;
                 g.indices.extend_from_slice(&[a, b, b + 1, a, b + 1, a + 1]);
             }
+        }
+        if !root && (i == 0 || i == steps) {
+            broken_end(g, offset, sides, pt, dir, col, i == 0);
         }
         last = Some(offset);
         if i > 0 && t < 0.96 && r.unit() < 0.32 {
@@ -521,7 +473,7 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
         Debris::Needles => needle,
         Debris::Twigs | Debris::Roots => woody,
         Debris::Gravel => stone,
-        Debris::Leaves => leaf,
+        Debris::Leaves => leaf::blade,
         Debris::Cones => cone,
         Debris::Buttress => buttress,
         Debris::Moss => moss,
@@ -549,7 +501,7 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
         let len = m.length.x + (m.length.y - m.length.x) * (1. - u).powf(1.75);
         let start = g.indices.len();
         create(&mut g, m, &mut r, point, angle, len);
-        if matches!(m.kind, Debris::Buttress | Debris::Moss) {
+        if matches!(m.kind, Debris::Buttress | Debris::Moss | Debris::Leaves) {
             continue;
         }
         if i * 2 < count {

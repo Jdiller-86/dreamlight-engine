@@ -156,6 +156,11 @@ fn ground_cover(ui: &mut Ui, recipe: &mut Litter) -> (bool, bool) {
         slider(ui, "Width", &mut recipe.width, 0.05..=6.);
         slider(ui, "Curl", &mut recipe.curl, 0.0..=3.);
         slider(ui, "Alignment", &mut recipe.alignment, 0.0..=1.);
+        if recipe.kind == Debris::Leaves {
+            combo(ui, "Blade", &mut recipe.blade.shape, LeafShape::ALL);
+            slider(ui, "Serration", &mut recipe.blade.teeth, 0.0..=1.);
+            slider(ui, "Weathering", &mut recipe.blade.weathering, 0.0..=1.);
+        }
         rgb(ui, "Tint", &mut recipe.tint);
         ui.horizontal(|ui| {
             apply = primary(ui, "Generate", MINT).clicked();

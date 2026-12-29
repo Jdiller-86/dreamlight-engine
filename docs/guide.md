@@ -26,6 +26,8 @@ For a cut bank with fine gravel, open **Material layers** and try these steps.
 
 Under **Tracks**, choose a sole or animal print. Click once, or drag with alternating feet enabled. Hold **Ctrl** to erase. In the viewport's **Lit** menu, **Pressure** shows the contact response and **GroundBlend** shows how nearby props meet the surface. Return to **Lit** to judge the result. After structural changes use **Lighting** to bake a new probe volume, then save the scene.
 
+For a dry leaf, select **Hazel fall** and open **Ground cover** in its mesh inspector. Choose **Heart** for broad leaves with lobed bases, **Ovate** for rounded leaves, **Lance** for narrow ones, or **Mixed**. Adjust **Serration**, **Curl** and **Weathering**. **Generate** saves a new recipe and assigns it to that object. **Update all** replaces other uses of the same source too.
+
 ## Drop leaves and needles from the canopy
 
 In **Biomes**, select **Under hazel** and open **Rules**. The source group includes planted trees and individual trees. The `tree_small_02_leaves` slot picks only the hazel foliage. Its projected area meets the earlier **Needle banks** mask to concentrate dry leaves at the edges of the trail. **Needle fall** uses the redwoods and **Windfall**.

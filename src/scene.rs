@@ -606,7 +606,11 @@ impl Species {
 // Flexible near-field details grow in small repeated clusters. The recipe
 // is project data. Each seed produces several full 3D mesh variants.
 choices!(Debris { Needles, Twigs, Gravel, Leaves, Cones, Roots, Buttress, Moss, Brackets });
+choices!(LeafShape { Mixed, Ovate, Heart, Lance });
+record!(LeafBlade { shape: LeafShape = LeafShape::Mixed, teeth: f32 = 0.72, weathering: f32 = 0.54 });
 record!(Litter {
+    #[serde(skip_serializing_if = "unchanged")]
+    blade: LeafBlade = LeafBlade::default(),
     kind: Debris = Debris::Needles,
     variants: u32 = 6,
     seed: u32 = 72345,
@@ -714,6 +718,8 @@ impl Litter {
                 && (0.05..=6.).contains(&self.width)
                 && (0.0..=3.).contains(&self.curl)
                 && (0.0..=1.).contains(&self.alignment)
+                && (0.0..=1.).contains(&self.blade.teeth)
+                && (0.0..=1.).contains(&self.blade.weathering)
                 && self.tint.is_finite(),
             "Invalid ground cover recipe"
         );
