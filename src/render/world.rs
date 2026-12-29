@@ -176,6 +176,7 @@ struct Patches {
     material: usize,
     preview: Id,
     adaptive: landscape::TerrainMesh,
+    ponds: Option<w::Buffer>,
 }
 // Static transforms and their surface parameters are uploaded once. Each pass
 // references the same records through a compact visible-index stream.
@@ -448,6 +449,11 @@ impl Resources {
             self.patches.preview = preview;
         }
         let f = self.field.as_ref().unwrap();
+        if changed {
+            let water = landscape::strips(f);
+            self.patches.ponds =
+                (!water.is_empty()).then(|| gpu.buffer("Standing water", w::BufferUsages::VERTEX, &water));
+        }
         if t.detail.geometry {
             self.patches.adaptive.sync(gpu, &mut self.meshes, f, preview);
         } else {
@@ -579,6 +585,10 @@ impl Resources {
         self.residents = Residents { data: Arc::new(data), slots: Arc::new(slots), sets, dirty: false };
         self.shadows_dirty = true;
     }
+    pub(super) fn ponds(&self) -> Option<&w::Buffer> {
+        self.field.as_ref()?;
+        self.patches.ponds.as_ref()
+    }
     pub fn sync(&mut self, gpu: &Gpu, scene: &Scene, poses: &HashMap<Id, Pose>, preview: Id) -> Result<()> {
         if let Some(t) = scene.terrain.as_ref() {
             let stamps = crate::ecology::anchors(t, scene, poses);
@@ -588,6 +598,7 @@ impl Resources {
                 self.sync_terrain(gpu, t, stamps, preview)?;
             }
         } else if self.field.take().is_some() {
+            self.patches.ponds = None;
             self.placements.clear();
             self.shadows_dirty = true;
         }

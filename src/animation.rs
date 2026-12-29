@@ -250,6 +250,22 @@ impl Sequence {
         let room = 32768usize.saturating_sub(marks.len());
         marks.extend(self.contacts[..end].iter().flat_map(|c| &c.marks).take(room).cloned());
     }
+    /// Restore persistent marks and just the recent impulses, irrespective
+    /// of how the playhead reached this time.
+    pub fn seek_surface(&self, time: f32, authored: usize, marks: &mut Vec<Imprint>, touches: &mut Vec<Touch>) {
+        self.seek_contacts(time, authored, marks);
+        let start = self.contacts.partition_point(|c| c.time <= time - Touch::SECONDS);
+        let end = self.contacts.partition_point(|c| c.time <= time);
+        touches.clear();
+        touches.extend(
+            self.contacts[start..end]
+                .iter()
+                .rev()
+                .flat_map(|c| c.marks.iter().rev().map(|m| Touch::new(m, c.time)))
+                .take(32),
+        );
+        touches.reverse();
+    }
     pub fn contacts_between(&self, from: f32, to: f32) -> &[ContactEvent] {
         let a = self.contacts.partition_point(|c| c.time < from);
         let b = self.contacts.partition_point(|c| c.time < to);

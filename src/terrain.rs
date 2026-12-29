@@ -3,6 +3,7 @@ pub mod calibration;
 mod drainage;
 pub mod erosion;
 pub mod pressure;
+pub mod retention;
 pub mod surface;
 use crate::scene::*;
 use anyhow::Result;
@@ -147,6 +148,7 @@ pub struct Field {
     pub stride: usize,
     pub step: f32,
     pub masks: Vec<crate::ecology::Mask>,
+    pub water: Option<std::sync::Arc<retention::Water>>,
     pub anchors: Vec<crate::ecology::Stamp>,
     pub(super) bare: Vec<Sample>,
     pub(crate) images: HashMap<String, std::sync::Arc<Vec<f32>>>,
@@ -184,7 +186,17 @@ impl Field {
             };
         });
         let images = crate::canopy::read_maps(t, root)?;
-        let mut f = Self { spec: t.clone(), cells, stride, step, anchors, masks: vec![], bare: vec![], images };
+        let mut f = Self {
+            spec: t.clone(),
+            cells,
+            stride,
+            step,
+            anchors,
+            masks: vec![],
+            water: None,
+            bare: vec![],
+            images,
+        };
         f.spec.strokes.clear();
         f.relayer(0, n, 0, n);
         for s in &t.strokes {

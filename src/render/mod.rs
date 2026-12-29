@@ -184,6 +184,11 @@ impl Renderer {
         self.shadows.begin(scene, camera, &poses, options);
         let (mut uniform, mut queue) =
             Uniform::new(scene, camera, options, &self.sky, self.size(), &mut self.shadows);
+        if !options.capture && !options.baking {
+            let field = self.resources.field.as_deref();
+            queue.stats.particles = self.effects.simulate(scene, &poses, camera.position, options.time, field);
+            uniform.water_contacts(scene, field, options.time, self.effects.impulses());
+        }
         let light = &scene.illumination;
         if light.enabled && !light.file.is_empty() && !options.baking {
             if self.volume.as_ref().is_none_or(|v| v.0 != light.file) {
@@ -293,11 +298,15 @@ impl Renderer {
         if let Some(t) = &self.timer {
             t.mark(encoder, 3);
         }
-        self.targets.lighting(encoder, &self.pipes, group);
+        let ponds = if !options.capture && matches!(options.view, ViewMode::Lit | ViewMode::WaterDepth) {
+            self.resources.ponds()
+        } else {
+            None
+        };
+        self.targets.lighting(encoder, &self.pipes, group, ponds);
         if options.capture {
             return Ok(());
         }
-        queue.stats.particles = self.effects.simulate(scene, &poses, camera.position, options.time);
         if phase.is_some() {
             self.history.poses = poses;
             self.history.time = options.time;

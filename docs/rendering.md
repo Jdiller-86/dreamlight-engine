@@ -38,6 +38,14 @@ The [erosion solver](../src/terrain/erosion.rs) advances water, suspended soil a
 
 Brush boundaries are closed and cells update from a shared time slice. The volume readout sums net cut and fill over full grid cells. These are authoring approximations inspired by [interactive hydraulic erosion research](https://cs.purdue.edu/homes/bbenes/papers/Stava08SCA.pdf). A cycle has no calibrated duration. The signed sum from all preceding erosion operations drives later masks. The shader uses the first 50 mm in each direction to vary surface roughness, grain and cavity fill. The surface sampler reports the full change.
 
+## Rainwater and shorelines
+
+The [retention solver](../src/terrain/retention.rs) estimates still water after rainfall using the depression hierarchy described in [Fill–Spill–Merge](https://esurf.copernicus.org/articles/9/105/2021/). It walks the collision mesh in elevation order, using the same diagonal on each quad. Rain is weighted by the current mask and reduced by material absorption. A basin has to fill before it sends excess to its neighbor. Once they both reach the saddle they rise together. Excess reaching the perimeter leaves the map. Later sculpting redistributes the stored water. The volume report uses discrete terrain samples. Resolution affects capacity, narrow drainage paths and the shoreline.
+
+The CPU stores a water level and depth per sample. A level stays horizontal at a sloping bank. The renderer [merges the interiors into strips](../src/render/world/landscape.rs) while retaining the shoreline triangles. A single instanced draw tests the water against the actual displaced depth. Stones, blades and the raised rims of boot prints can break the surface. Thickness affects transmission and the viewing angle controls the reflection. A recorded foot contact emits a short wave with speed estimated from the depth. Seeking a shot reconstructs the eight most recent wet contacts from a bounded history.
+
+Only changes to the authored terrain update the underlying basins. Rain in the atmosphere adds surface ripples. Neither the weather animation nor boot prints add or remove volume. Screen reflections are limited by what the camera can see. The surface falls back to the sky when a ray misses.
+
 ## From a scan to a surface
 
 The four material slots combine color, tangent normals, roughness, occlusion, metallic and height data. Color is interpreted in sRGB. Data channels stay linear. [Scan calibration](../src/terrain/calibration.rs) fits gradients of a height image to the paired normal field at the authored tile scale. This gives a starting amplitude in metres. Scans can disagree because of baked noise, filtering or missing high frequencies. Inspect the fit and adjust individual layers.

@@ -113,8 +113,45 @@ pub struct Uniform {
     contact: V,
     grade: V,
     pub(super) air: V,
+    ripples: [[V; 2]; 8],
 }
 impl Uniform {
+    pub(super) fn water_contacts(
+        &mut self,
+        scene: &Scene,
+        field: Option<&crate::terrain::Field>,
+        time: f32,
+        drops: &[Touch],
+    ) {
+        let Some(field) = field else {
+            return;
+        };
+        if field.water.is_none() && !scene.environment.water {
+            return;
+        }
+        let env = &scene.environment;
+        let mut count = 0;
+        for tap in scene.touches.iter().rev().chain(drops) {
+            let age = time - tap.time;
+            if !(0.0..Touch::SECONDS).contains(&age) || !field.contains(tap.center) {
+                continue;
+            }
+            let y = field.water_level(tap.center).unwrap_or(f32::NEG_INFINITY);
+            let y = if env.water { y.max(env.water_height) } else { y };
+            let depth = y - field.height(tap.center);
+            if depth <= 0.0004 {
+                continue;
+            }
+            let travel = (9.81 * depth).sqrt().clamp(0.28, 1.78);
+            self.ripples[count] =
+                [[tap.center.x, y, tap.center.y, age], [tap.pressure, tap.length, travel, Touch::SECONDS]];
+            count += 1;
+            if count == self.ripples.len() {
+                break;
+            }
+        }
+        self.contact[3] = count as f32;
+    }
     pub(super) fn set_volume(&mut self, light: &Illumination, grid: &ProbeGrid) {
         self.gi_origin = grid.origin.extend(light.bounce).into();
         self.gi_step = grid.step.extend(light.sky_occlusion).into();
@@ -229,6 +266,7 @@ impl Uniform {
             prev_eye: camera.position.extend(options.time).into(),
             temporal: [0., 0., 0., -1.],
             air: [0.; 4],
+            ripples: Default::default(),
             atmosphere: [
                 env.fog_start.max(0.),
                 env.anisotropy.clamp(-0.85, 0.95),
@@ -508,6 +546,7 @@ pub struct Pipelines {
     ambient: w::RenderPipeline,
     lighting: w::RenderPipeline,
     surface: w::RenderPipeline,
+    ponds: w::RenderPipeline,
     lens: w::RenderPipeline,
     prefilter: w::RenderPipeline,
     down: w::RenderPipeline,
@@ -623,6 +662,19 @@ impl Pipelines {
         .build(gpu, "screen_vs", Some("ambient_fs"));
         let lighting = fullscreen("lighting_fs", HDR);
         let surface = fullscreen("surface_fs", HDR);
+        let ponds = Pipeline {
+            module: &light,
+            layouts: &[&frame, &screen, &inputs, &reflections],
+            vertices: &[Some(w::VertexBufferLayout {
+                array_stride: 24,
+                step_mode: w::VertexStepMode::Instance,
+                attributes: &w::vertex_attr_array![0=>Float32x3,1=>Float32x3],
+            })],
+            colors: &[HDR],
+            depth: None,
+            blend: None,
+        }
+        .build(gpu, "pool_vs", Some("pool_fs"));
         let lens = fullscreen("lens_fs", F::R16Float);
         let prefilter = fullscreen("bright_fs", HDR);
         let down = fullscreen("down_fs", HDR);
@@ -655,6 +707,7 @@ impl Pipelines {
             ambient,
             lighting,
             surface,
+            ponds,
             lens,
             prefilter,
             down,
@@ -883,14 +936,14 @@ impl Targets {
         pass.set_bind_group(0, frame, &[]);
         res.draw(&mut pass, &sub.transparent, std::slice::from_ref(&pipes.transparent_depth));
     }
-    fn screen_pass(
+    fn screen_pass<'a>(
         &self,
-        encoder: &mut w::CommandEncoder,
+        encoder: &'a mut w::CommandEncoder,
         frame: &w::BindGroup,
         i: usize,
         pipeline: &w::RenderPipeline,
         target: &Target,
-    ) {
+    ) -> w::RenderPass<'a> {
         let outputs = [target.color(true), self.bounce.color(true)];
         let mut pass = encoder.begin_render_pass(&w::RenderPassDescriptor {
             label: Some(
@@ -919,14 +972,26 @@ impl Targets {
         let look = if i == 6 { &self.grade.group } else { &self.reflections.group };
         pass.set_bind_group(3, look, &[]);
         pass.draw(0..3, 0..1);
+        pass
     }
     pub fn bake(&self, encoder: &mut w::CommandEncoder, p: &Pipelines, frame: &w::BindGroup) {
         self.screen_pass(encoder, frame, 1, &p.lighting, &self.lit);
     }
-    pub fn lighting(&self, encoder: &mut w::CommandEncoder, p: &Pipelines, frame: &w::BindGroup) {
+    pub fn lighting(
+        &self,
+        encoder: &mut w::CommandEncoder,
+        p: &Pipelines,
+        frame: &w::BindGroup,
+        ponds: Option<&w::Buffer>,
+    ) {
         self.screen_pass(encoder, frame, 0, &p.ambient, &self.ambient);
         self.screen_pass(encoder, frame, 1, &p.lighting, &self.lit);
-        self.screen_pass(encoder, frame, 2, &p.surface, &self.composite);
+        let mut pass = self.screen_pass(encoder, frame, 2, &p.surface, &self.composite);
+        if let Some(tiles) = ponds {
+            pass.set_pipeline(&p.ponds);
+            pass.set_vertex_buffer(0, tiles.slice(..));
+            pass.draw(0..6, 0..(tiles.size() / 24) as u32);
+        }
     }
     pub fn post(
         &self,

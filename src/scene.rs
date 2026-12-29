@@ -147,7 +147,8 @@ choices!(ViewMode {
     Reflections,
     ScreenBounce,
     Sediment,
-    Scattering
+    Scattering,
+    WaterDepth
 });
 record!(Air {
     enabled: bool = false,
@@ -248,7 +249,19 @@ record!(Stroke {
 });
 // A biome is an ordered field operation. Its scalar mask is both an input to
 // later operations and a placement probability for any number of populations.
-choices!(Domain { Terrain, Trail, Corridor, Anchors, Painted, Runoff, Scour, Deposits, Canopy, Image });
+choices!(Domain {
+    Terrain,
+    Trail,
+    Corridor,
+    Anchors,
+    Painted,
+    Runoff,
+    Scour,
+    Deposits,
+    Canopy,
+    Image,
+    WaterDepth
+});
 choices!(Intercept { Leaves, Opaque, Everything, Material });
 choices!(Fall { Litter, Shade });
 record!(Projection {
@@ -269,7 +282,12 @@ record!(Cover {
     levels: Vec2 = Vec2::new(0., 1.),
 });
 choices!(Combine { Multiply, Union, Subtract, Difference });
-choices!(Relief { Offset, Level, Terrace, Erode });
+choices!(Relief { Offset, Level, Terrace, Erode, Pool });
+record!(Rainfall {
+    rain_mm: f32 = 18.,
+    absorption: [f32; 4] = [0.72, 0.36, 0.48, 0.1],
+    depth: Vec2 = Vec2::new(0.00025, 0.018),
+});
 fn unchanged<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
@@ -335,6 +353,8 @@ record!(Biome {
     terrace: Terrace = Terrace::default(),
     #[serde(skip_serializing_if="unchanged")]
     erosion: Erosion = Erosion::default(),
+    #[serde(skip_serializing_if="unchanged")]
+    rainfall: Rainfall = Rainfall::default(),
     #[serde(skip_serializing_if="sediment_band")]
     sediment:Vec2=Vec2::new(0.002,0.025),
     relief: Relief = Relief::Offset,
@@ -866,7 +886,7 @@ record!(Breakable {
     blast_radius: f32 = 0.,
     crater: f32 = 0.,
 });
-choices!(Effect { Sparks, Fire, Smoke, Motes, Fountain, Rain, Snow });
+choices!(Effect { Sparks, Fire, Smoke, Motes, Fountain, Rain, Snow, Drops });
 record!(Emitter {
     effect: Effect = Effect::Sparks,
     color: Vec3 = Vec3::new(1., 0.54, 0.13),
@@ -880,6 +900,23 @@ record!(Emitter {
     strength: f32 = 3.,
     enabled: bool = true,
 });
+impl Emitter {
+    pub fn drops() -> Self {
+        Self {
+            effect: Effect::Drops,
+            color: Vec3::new(0.71, 0.82, 0.88),
+            rate: 1.38,
+            radius: 0.14,
+            size: 0.0034,
+            gravity: -9.81,
+            speed: 0.07,
+            life: 2.,
+            strength: 1.38,
+            spread: 0.73,
+            enabled: true,
+        }
+    }
+}
 choices!(Bus { Effects, Ambience, Dialogue, Music });
 record!(Sound {
     clip: String = String::new(),
@@ -1219,6 +1256,8 @@ record!(SoilResponse {
     stride: f32 = 1.31,
     volume: f32 = 0.365,
     layers: [SoilLayer; 4] = Default::default(),
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    splashes:Vec<String> = Vec::new(),
 });
 impl SoilResponse {
     pub fn depth(&self, weights: glam::Vec4, wetness: f32) -> f32 {
@@ -1226,7 +1265,25 @@ impl SoilResponse {
         (weights.dot(glam::Vec4::from_array(soft)) * (1. + 0.68 * wetness)).min(0.04)
     }
 }
+/// Transient contacts are rebuilt from dated events on a timeline seek.
+/// Persistent footprints are independent of the lifetime of a ripple.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Touch {
+    pub center: Vec2,
+    pub time: f32,
+    pub length: f32,
+    pub pressure: f32,
+}
+impl Touch {
+    pub const SECONDS: f32 = 1.42;
+    pub fn new(mark: &Imprint, time: f32) -> Self {
+        Self { center: mark.center, time, length: mark.length, pressure: mark.pressure }
+    }
+}
+
 record!(Scene {
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    touches:Vec<Touch> = vec![],
     #[serde(skip_serializing_if="unchanged")]
     soil: SoilResponse = SoilResponse::default(),
     #[serde(skip_serializing_if="Vec::is_empty")]
@@ -1378,12 +1435,21 @@ impl Scene {
             (0.05..=0.8).contains(&self.soil.length)
                 && (0.05..=10.).contains(&self.soil.stride)
                 && (0.0..=4.).contains(&self.soil.volume)
+                && self.soil.splashes.len() <= 64
                 && self.soil.layers.iter().all(|l| (0.0..=0.04).contains(&l.sink) && l.clips.len() <= 64),
             "Invalid soil response"
         );
         ensure!(
             self.impressions.len() <= 32_768 && self.impressions.iter().all(Imprint::valid),
             "Invalid track or impression"
+        );
+        ensure!(
+            self.touches.len() <= 32
+                && self.touches.iter().all(|t| t.time.is_finite()
+                    && t.center.is_finite()
+                    && (0.025..=1.6).contains(&t.length)
+                    && (0.01..=4.).contains(&t.pressure)),
+            "Invalid surface contact"
         );
         ensure!(self.format == FORMAT, "Unsupported scene format {}", self.format);
         ensure!(self.entities.len() <= MAX_ENTITIES, "Scene entity limit exceeded");

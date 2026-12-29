@@ -36,6 +36,7 @@ pub struct Soil {
     pub rendered: Option<Vec4>,
     pub wetness: f32,
     pub sediment: f32,
+    pub water_depth: f32,
     pub biomes: Vec<(Id, String, f32)>,
 }
 
@@ -167,6 +168,7 @@ impl Renderer {
                 rendered,
                 wetness: sample.wetness,
                 sediment: sample.sediment,
+                water_depth: f.depth(q),
                 biomes,
             })
         });

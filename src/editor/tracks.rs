@@ -174,34 +174,46 @@ impl Editor {
         section(ui, ic::STACK, "Material response", true, |ui| {
             let i = &mut tools.selected;
             row(ui, "Layer", |ui| {
-                let label = |idx: usize| format!("{}   {}", idx + 1, stem(&t.layers[idx]));
+                let label = |idx: usize| {
+                    if idx == 4 {
+                        "Standing water".to_owned()
+                    } else {
+                        format!("{}   {}", idx + 1, stem(&t.layers[idx]))
+                    }
+                };
                 eg::ComboBox::from_id_salt("soil layer")
                     .selected_text(label(*i))
                     .truncate()
                     .width(ui.available_width())
                     .show_ui(ui, |ui| {
-                        for index in 0..4 {
+                        for index in 0..=4 {
                             ui.selectable_value(i, index, label(index));
                         }
                     });
             });
-            let layer = &mut soil.layers[*i];
-            let mut mm = layer.sink * 1000.;
-            value(ui, "Sink (mm)", &mut mm, 0.0..=40., 0.1);
-            if (mm - layer.sink * 1000.).abs() > 0.00001 {
-                layer.sink = mm * 0.001;
-            }
-            let n = layer.clips.len();
+            let clips = if *i == 4 {
+                quiet(ui, "Plays in water at least 1.5 mm deep. The soil below still controls the imprint.");
+                &mut soil.splashes
+            } else {
+                let layer = &mut soil.layers[*i];
+                let mut mm = layer.sink * 1000.;
+                value(ui, "Sink (mm)", &mut mm, 0.0..=40., 0.1);
+                if (mm - layer.sink * 1000.).abs() > 0.00001 {
+                    layer.sink = mm * 0.001;
+                }
+                &mut layer.clips
+            };
+            let n = clips.len();
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{n} step sounds")).color(TEXT));
                 if n < 64 && icon(ui, ic::PLUS, "Add a variation", false).clicked() {
-                    layer.clips.push("step".into());
+                    clips.push("step".into());
                 }
                 if n > 0 && icon(ui, ic::MINUS, "Remove last variation", false).clicked() {
-                    layer.clips.pop();
+                    clips.pop();
                 }
             });
-            for (j, track) in layer.clips.iter_mut().enumerate() {
+            for (j, track) in clips.iter_mut().enumerate() {
                 ui.push_id(j, |ui| {
                     file(
                         ui,
@@ -216,7 +228,14 @@ impl Editor {
                 });
             }
             if n == 0 {
-                quiet(ui, "The default step sound is synthesized.");
+                quiet(
+                    ui,
+                    if *i == 4 {
+                        "Uses the underlying material sounds."
+                    } else {
+                        "The default step sound is synthesized."
+                    },
+                );
             }
         });
         if r.stats.soil_pages > 0 {

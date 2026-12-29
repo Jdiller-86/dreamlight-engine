@@ -342,7 +342,7 @@ pub fn record(scene: &Scene, root: &Path, s: &Settings, progress: &Progress) -> 
         progress.check()?;
         opts.time = s.start + index as f32 / s.fps as f32;
         seq.apply(opts.time, &mut world.camera, &mut world.entities);
-        seq.seek_contacts(opts.time, scene.impressions.len(), &mut world.impressions);
+        seq.seek_surface(opts.time, scene.impressions.len(), &mut world.impressions, &mut world.touches);
         let iterations = if index == 0 && scene.post.temporal { s.samples.max(16) } else { s.samples };
         for _ in 0..iterations {
             r.render(&world, &world.camera, &opts)?;

@@ -15,7 +15,7 @@ pub(super) struct LayerTools {
     pub path: bool,
     pub tab: u8,
     reveal: bool,
-    map: Option<(eg::TextureHandle, Id, u64)>,
+    map: Option<(eg::TextureHandle, Id, u64, bool)>,
 }
 pub(super) fn choose(ui: &mut Ui, label: &str, id: &mut Id, items: &[(Id, String)], none: &str) {
     let name = items.iter().find(|(k, _)| k == id).map_or(none, |(_, s)| s.as_str());
@@ -70,6 +70,7 @@ fn add(t: &mut Terrain, domain: Domain) -> Id {
             Domain::Anchors => format!("Footprint {id}"),
             Domain::Canopy => format!("Canopy {id}"),
             Domain::Image => format!("Image mask {id}"),
+            Domain::WaterDepth => format!("Standing water {id}"),
         },
         ..Default::default()
     };
@@ -115,6 +116,21 @@ impl Editor {
         self.layers.tab = 1;
         self.layers.hide = solo;
         self.options.view = ViewMode::Sediment;
+        Ok(())
+    }
+    pub fn preview_pool(&mut self, id: Id, solo: bool) -> Result<()> {
+        ensure!(
+            self.scene
+                .terrain
+                .as_ref()
+                .is_some_and(|t| t.biomes.iter().any(|b| b.id == id && b.relief == Relief::Pool)),
+            "Expected a pool layer"
+        );
+        self.show_biomes(id);
+        self.layers.overlay = false;
+        self.layers.tab = 1;
+        self.layers.hide = solo;
+        self.options.view = ViewMode::WaterDepth;
         Ok(())
     }
     pub fn preview_biome(&mut self, id: Id, solo: bool) {
@@ -256,6 +272,16 @@ impl Editor {
                             "Catchment is upstream area per metre of contour. Longer travel lets water collect farther downhill.",
                         );
                     }
+                    if b.domain == Domain::WaterDepth {
+                        let mut mm = b.rainfall.depth * 1000.;
+                        let before = mm;
+                        span(ui, "Depth (mm)", &mut mm, 0., 50000.);
+                        if mm != before {
+                            b.rainfall.depth = mm * 0.001;
+                        }
+                        ui.checkbox(&mut b.outside, "Select dry ground");
+                        quiet(ui, "Reads the settled water from earlier Pool operations.");
+                    }
                     if matches!(b.domain, Domain::Scour | Domain::Deposits) {
                         let mut mm = b.sediment * 1000.;
                         let before = mm;
@@ -358,6 +384,39 @@ impl Editor {
                         if self.options.view == ViewMode::Sediment {
                             quiet(ui, "Amber shows exposed ground. Blue shows deposits.");
                         }
+                    } else if b.relief == Relief::Pool {
+                        value(ui, "Rain (mm)", &mut b.rainfall.rain_mm, 0.0..=5000., 0.1);
+                        quiet(
+                            ui,
+                            "Rain falls inside the mask and follows the slope. Water can cross outside the mask and drain off the map.",
+                        );
+                        if let Some(q) =
+                            r.resources.field.as_ref().and_then(|f| f.mask(b.id)).and_then(|m| m.water)
+                        {
+                            quiet(ui, format!("{} pools   ·   {:.1} mm deepest", q.pools, q.depth_m * 1000.));
+                            quiet(
+                                ui,
+                                format!("{:.3} m³ held   ·   {:.3} m³ drained", q.stored_m3, q.drained_m3),
+                            );
+                            quiet(
+                                ui,
+                                format!("{:.3} m³ rain   ·   {:.3} m³ absorbed", q.rain_m3, q.absorbed_m3),
+                            );
+                            if q.previous_m3 > 0. {
+                                quiet(ui, format!("{:.3} m³ from earlier layers", q.previous_m3));
+                            }
+                        }
+                        let preview = self.options.view == ViewMode::WaterDepth;
+                        if flat(ui, "Preview water depth", preview).clicked() {
+                            self.options.view = if preview { ViewMode::Lit } else { ViewMode::WaterDepth };
+                            self.layers.overlay = false;
+                        }
+                        if self.options.view == ViewMode::WaterDepth {
+                            quiet(
+                                ui,
+                                "Cyan at the banks, deep blue in the middle. Shows the final water surface.",
+                            );
+                        }
                     } else if b.relief == Relief::Terrace {
                         value(ui, "Origin (m)", &mut b.height, -5000.0..=5000., 0.005);
                         value(ui, "Step (m)", &mut b.terrace.interval, 0.005..=100., 0.005);
@@ -371,6 +430,15 @@ impl Editor {
                         value(ui, "Height (m)", &mut b.height, -5000.0..=5000., 0.005);
                     }
                 });
+                if b.relief == Relief::Pool {
+                    section(ui, ic::STACK, "Absorption by material", false, |ui| {
+                        for (i, v) in b.rainfall.absorption.iter_mut().enumerate() {
+                            slider(ui, &format!("Layer {}", i + 1), v, 0.0..=1.);
+                            quiet(ui, &names[i]);
+                        }
+                        quiet(ui, "One absorbs all new rain. Zero lets it run downhill.");
+                    });
+                }
                 if b.relief == Relief::Erode {
                     section(ui, ic::STACK, "Resistance by material", false, |ui| {
                         for (i, v) in b.erosion.hardness.iter_mut().enumerate() {
@@ -404,6 +472,20 @@ impl Editor {
             }
         }
         line(ui);
+        if b.relief == Relief::Pool
+            && let Some(f) = &r.resources.field
+            && let Some(water) = &f.water
+            && ui
+                .button("Export 16-bit depth…")
+                .on_hover_text("Linear PNG with white at 100 mm. Exports all settled water.")
+                .clicked()
+            && let Some(path) = rfd::FileDialog::new().set_file_name("Depth.png").save_file()
+        {
+            report = Some(match water.save(&path.with_extension("png"), f.stride, 100.) {
+                Ok(()) => "Saved water depth".into(),
+                Err(e) => format!("{e:#}"),
+            });
+        }
         if ui.button("Export 16-bit mask…").clicked()
             && let Some(f) = &r.resources.field
             && let Some(m) = f.mask(b.id)
@@ -448,6 +530,19 @@ impl Editor {
                     quiet(ui, t.biomes.len().to_string());
                     right(ui, |ui| {
                         ui.menu_button(format!("{}  Add", ic::PLUS), |ui| {
+                            if ui.button("Collect rainwater").clicked() {
+                                let id = add(t, Domain::Terrain);
+                                let b = t.biomes.last_mut().unwrap();
+                                b.name = format!("Rainwater {id}");
+                                b.relief = Relief::Pool;
+                                b.noise = 0.;
+                                self.layers.path = false;
+                                self.layers.overlay = false;
+                                self.layers.tab = 1;
+                                self.options.view = ViewMode::WaterDepth;
+                                open = Some(id);
+                                ui.close();
+                            }
                             if ui.button("Paint rainfall").clicked() {
                                 let id = add(t, Domain::Painted);
                                 let b = t.biomes.last_mut().unwrap();
@@ -464,6 +559,7 @@ impl Editor {
                                 ("Painted mask", Domain::Painted),
                                 ("Spline path", Domain::Corridor),
                                 ("Runoff channels", Domain::Runoff),
+                                ("Standing water", Domain::WaterDepth),
                                 ("Exposed ground", Domain::Scour),
                                 ("Sediment deposits", Domain::Deposits),
                                 ("Trail margin", Domain::Trail),
@@ -641,21 +737,51 @@ impl Editor {
             ui.allocate_ui_with_layout(vec2(map_size, h), layout, |ui| {
                 let Some(f) = &r.resources.field else { return };
                 let Some(mask) = f.mask(self.layers.selected) else { return };
+                let pool = mask.water.is_some();
+                let water = f.water.as_ref().filter(|_| pool && self.options.view == ViewMode::WaterDepth);
+                let depth = water.is_some();
                 ui.horizontal(|ui| {
-                    quiet(ui, "Coverage");
+                    quiet(ui, if depth { "Depth" } else { "Coverage" });
                     right(ui, |ui| {
-                        if icon(ui, ic::EYE, "Overlay on terrain", self.layers.overlay).clicked() {
+                        if pool {
+                            if icon(ui, ic::WAVES, "Preview water depth", depth).clicked() {
+                                self.options.view = if depth { ViewMode::Lit } else { ViewMode::WaterDepth };
+                                self.layers.overlay = false;
+                                open = Some(mask.id);
+                            }
+                        } else if icon(ui, ic::EYE, "Overlay on terrain", self.layers.overlay).clicked() {
                             self.layers.overlay = !self.layers.overlay;
+                            if self.layers.overlay {
+                                self.options.view = ViewMode::Lit;
+                            }
                             open = Some(mask.id);
                         }
                     });
                 });
                 let revision = r.resources.terrain_revision;
-                if self.layers.map.as_ref().is_none_or(|(_, id, rev)| *id != mask.id || *rev != revision) {
-                    let n = f.stride.min(256);
+                let n = f.stride.min(256);
+                if self
+                    .layers
+                    .map
+                    .as_ref()
+                    .is_none_or(|(_, id, rev, wet)| *id != mask.id || *rev != revision || *wet != depth)
+                {
                     let mut pixels = Vec::with_capacity(n * n);
                     for z in 0..n {
                         for x in 0..n {
+                            if let Some(water) = water {
+                                let (_, _, d) = water.tile(f.stride, n, x, z);
+                                let color = if d > 0. {
+                                    eg::Color32::from_rgb(67, 236, 224).lerp_to_gamma(
+                                        eg::Color32::from_rgb(47, 94, 199),
+                                        (d / 0.1).sqrt().min(1.),
+                                    )
+                                } else {
+                                    eg::Color32::from_rgb(24, 30, 36)
+                                };
+                                pixels.push(color);
+                                continue;
+                            }
                             let index = z * (f.stride - 1) / (n - 1) * f.stride + x * (f.stride - 1) / (n - 1);
                             let a = mask.data[index];
                             let c = if a < 0.5 {
@@ -673,6 +799,7 @@ impl Editor {
                         ui.ctx().load_texture("Biome coverage", img, eg::TextureOptions::LINEAR),
                         mask.id,
                         revision,
+                        depth,
                     ));
                 }
                 let map = &self.layers.map.as_ref().unwrap().0;
@@ -685,17 +812,31 @@ impl Editor {
                 let brush = ui.painter().with_clip_rect(rect);
                 brush.circle_filled(eye, 2.6, eg::Color32::WHITE);
                 brush.line_segment([eye, eye + vec2(d.x, d.y) * 8.], (2., eg::Color32::WHITE));
-                if response.clicked()
-                    && let Some(hit) = response.interact_pointer_pos()
-                {
+                let mut tip = "Click to inspect a location".to_owned();
+                if let Some(hit) = response.hover_pos() {
                     let v = (hit - rect.center()) / map_size * t.size;
-                    let target = Vec3::new(v.x, f.height(Vec2::new(v.x, v.y)), v.y);
-                    self.camera.pitch = -51.;
-                    self.camera.roll = 0.;
-                    self.orbit = target;
-                    self.camera.position = target - self.camera.forward() * 16.;
+                    let mut target = Vec3::new(v.x, f.height(Vec2::new(v.x, v.y)), v.y);
+                    let mut distance = 16.;
+                    if let Some(water) = water {
+                        let uv = (hit - rect.min) / map_size;
+                        let axis = |q: f32| ((q * n as f32) as usize).min(n - 1);
+                        let (i, j, d) = water.tile(f.stride, n, axis(uv.x), axis(uv.y));
+                        if d > 0. {
+                            target = f.point(i, j) + Vec3::Y * d;
+                            distance = (9. * f.step).clamp(1.85, 32.);
+                            tip = format!("{:.1} mm at deepest point. Click to frame this water.", d * 1000.);
+                        } else {
+                            tip = "Dry ground. Click to inspect.".into();
+                        }
+                    }
+                    if response.clicked() {
+                        self.camera.pitch = -51.;
+                        self.camera.roll = 0.;
+                        self.orbit = target;
+                        self.camera.position = target - self.camera.forward() * distance;
+                    }
                 }
-                response.on_hover_text("Click to inspect a location");
+                response.on_hover_text(tip);
             });
         });
         if let Some(source) = add_source {

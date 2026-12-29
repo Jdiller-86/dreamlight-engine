@@ -582,7 +582,7 @@ fn sediment(code:f32)->f32 {
     let k=code+1.;
     return select(0.,k,code<0. && abs(k)>0.001);
 }
-fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
+fn terrain(v:Raster,o:Object,form:vec3f,load:f32,bed_height:ptr<function,f32>)->Surface {
     let p=v.world.xz;
     let src=ground_uvw(p);
     let gx=dpdx(src);
@@ -634,6 +634,7 @@ fn terrain(v:Raster,o:Object,form:vec3f,load:f32)->Surface {
         }
     }
     let blend=strata(weights,heights,settings.x);
+    *bed_height=dot(heights,blend);
     var result=Surface(vec4f(0.),vec3f(0.),vec3f(0.),vec3f(-shadow,0.,0.));
     for(var i=0;i<4;i++){
         let uv=origin/scales[i];
@@ -962,6 +963,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
     }
     var form=vec3f(0.);
     var ground:Surface;
+    var bed_height=0.;
     var pressure=vec4f(0.);
     if coat>0. {
         if substrate.flags.z!=0u && substrate.model[1].z>0. {
@@ -971,7 +973,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         pressure=pressure_at(point.world.xz);
         let compact=compaction(pressure);
         form=form*(1.-0.64*compact)+pressure.xyz;
-        ground=terrain(point,substrate,form,compact);
+        ground=terrain(point,substrate,form,compact,&bed_height);
         if pressure.w>0. {
             let k=pressure.w;
             ground.base*=vec4f(mix(vec3f(1.),vec3f(0.51,0.48,0.43),k),1.);
@@ -1058,8 +1060,24 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         n=safe_unit(n+(t*(buds+mottling*0.27)+b*(speckle-buds*0.42))*stain.relief*amount);
     }
     let wet=clamp(frame.weather.y+point.uv.y*coat+frame.water.x*(1.-smoothstep(-0.05,0.22,v.world.y-frame.water.y)),0.,1.);
-    albedo*=1.-0.37*wet;
-    rough=mix(rough,min(rough,0.18),wet);
+    if coat>0.001 && wet>0.001 {
+        // Water first sinks between clods and collects in compressed ruts.
+        // Only the shallowest hollows form a smooth reflecting film. Keep
+        // the higher grains rough even when the surface has darkened.
+        let hollow=clamp(-1.2*bed_height-form.x*11.+(0.86-ground.arm.r)*0.46,-0.42,0.43);
+        let retention=smoothstep(0.51,0.93,point.normal.y)*coat;
+        let load=smoothstep(0.01,0.39,wet);
+        let moisture=clamp(wet+retention*load*(hollow+0.13*pressure.w),0.,1.);
+        let film=smoothstep(0.43,0.85,moisture+0.58*hollow*load)*retention*load;
+        let soil=vec3f(1.)-vec3f(0.42,0.48,0.51)*moisture;
+        albedo*=soil;
+        rough=mix(rough,min(rough,0.38),moisture);
+        rough=mix(rough,min(rough,0.107),film);
+        n=safe_unit(mix(n,safe_unit(mix(point.normal,vec3f(0.,1.,0.),0.67)),0.84*film));
+    }else{
+        albedo*=1.-0.37*wet;
+        rough=mix(rough,min(rough,0.18),wet);
+    }
     if frame.weather.w>0.001 {
         let amount=smoothstep(0.44,0.86,n.y+0.22*noise(v.world.xz*2.))*frame.weather.w;
         albedo=mix(albedo,vec3f(0.76,0.82,0.9),amount);

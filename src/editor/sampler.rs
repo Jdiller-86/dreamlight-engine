@@ -212,6 +212,9 @@ impl Editor {
                         ui,
                         format!("Height {:.2} m    ·    Moisture {:.0}%", soil.height, soil.wetness * 100.),
                     );
+                    if soil.water_depth > 0.00005 {
+                        quiet(ui, format!("Standing water   {:.1} mm", soil.water_depth * 1000.));
+                    }
                     if soil.sediment.abs() > 0.00005 {
                         let label = if soil.sediment > 0. { "Deposited" } else { "Washed away" };
                         quiet(ui, format!("{label}   {:.1} mm", soil.sediment.abs() * 1000.));

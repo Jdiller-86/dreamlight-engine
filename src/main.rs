@@ -18,6 +18,26 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Collect rain in closed terrain depressions and report the water balance.
+    Rainfall {
+        #[arg(default_value=SAMPLE)]
+        scene: PathBuf,
+        /// Existing Pool layer or a new id with --mm.
+        #[arg(long)]
+        layer: Id,
+        /// Rainfall in millimetres on the source mask.
+        #[arg(long)]
+        mm: Option<f32>,
+        /// Export final water depth in a linear 16-bit PNG.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Water depth in mm that maps to white.
+        #[arg(long, default_value_t = 100.)]
+        white: f32,
+        /// Save the updated layer.
+        #[arg(long)]
+        apply: bool,
+    },
     /// Measure projected foliage area or shade for a terrain biome.
     Canopy {
         #[arg(default_value=SAMPLE)]
@@ -155,6 +175,9 @@ enum Command {
         /// Open the erosion recipe and preview the resulting cuts and deposits.
         #[arg(long, conflicts_with_all=["mask","play","tracks","terrain","probes","select","study","grade"])]
         sediment: Option<u32>,
+        /// Inspect a Pool operation with the water depth overlay.
+        #[arg(long,conflicts_with_all=["mask","play","tracks","terrain","probes","select","study","grade","sediment"])]
+        pools: Option<u32>,
         #[arg(long)]
         bare: bool,
         #[arg(long)]
@@ -388,6 +411,48 @@ enum Command {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Rainfall { scene, layer, mm, output, white, apply }) => {
+            let path = bundled(&scene);
+            let root = root_of(&path);
+            let mut world = Scene::load(&path)?;
+            let t = world.terrain.as_mut().ok_or_else(|| anyhow::anyhow!("Scene needs terrain"))?;
+            if !t.biomes.iter().any(|b| b.id == layer) {
+                ensure!(mm.is_some() && layer != 0, "Use --mm to create a Pool layer");
+                t.biomes.push(Biome {
+                    id: layer,
+                    name: format!("Rainwater {layer}"),
+                    relief: Relief::Pool,
+                    ..Default::default()
+                });
+            }
+            let b = t.biomes.iter_mut().find(|b| b.id == layer).unwrap();
+            ensure!(b.relief == Relief::Pool && b.enabled, "Expected an enabled Pool operation");
+            if let Some(mm) = mm {
+                b.rainfall.rain_mm = mm;
+            }
+            world.validate()?;
+            let t = world.terrain.as_ref().unwrap();
+            let f = dreamlight::terrain::Field::build(
+                t,
+                root,
+                dreamlight::ecology::anchors(t, &world, &world.poses()),
+            )?;
+            let water = f.water.as_ref().unwrap();
+            let report = f.mask(layer).and_then(|m| m.water).unwrap();
+            if let Some(file) = output {
+                ensure!(project::ext(&file.to_string_lossy()) == "png", "Use a .png output path");
+                water.save(&file, f.stride, white)?;
+            }
+            if apply {
+                world.save(&path)?;
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &serde_json::json!({"layer":layer,"balance":report,"final":water.balance})
+                )?
+            );
+        }
         Some(Command::Canopy {
             scene,
             layer,
@@ -595,6 +660,7 @@ fn main() -> Result<()> {
             probes,
             mask,
             sediment,
+            pools,
             bare,
             select,
             probe,
@@ -644,6 +710,9 @@ fn main() -> Result<()> {
             }
             if let Some(id) = sediment {
                 e.preview_erosion(id, bare)?;
+            }
+            if let Some(id) = pools {
+                e.preview_pool(id, bare)?;
             }
             if terrain {
                 e.selection = Selection::Terrain;
@@ -715,7 +784,7 @@ fn main() -> Result<()> {
                 let seq =
                     world.sequences.get(index).ok_or_else(|| anyhow::anyhow!("Missing sequence {index}"))?;
                 seq.apply(time, &mut world.camera, &mut world.entities);
-                seq.seek_contacts(time, world.impressions.len(), &mut world.impressions);
+                seq.seek_surface(time, world.impressions.len(), &mut world.impressions, &mut world.touches);
             }
             let study = Study {
                 x,
@@ -779,7 +848,7 @@ fn main() -> Result<()> {
             if let Some(i) = sequence {
                 let seq = world.sequences.get(i).ok_or_else(|| anyhow::anyhow!("Missing sequence {i}"))?;
                 seq.apply(time, &mut world.camera, &mut world.entities);
-                seq.seek_contacts(time, world.impressions.len(), &mut world.impressions);
+                seq.seek_surface(time, world.impressions.len(), &mut world.impressions, &mut world.touches);
             }
             ensure!(width > 0 && height > 0 && width <= 8192 && height <= 8192, "Invalid resolution");
             let gpu = Gpu::headless()?;

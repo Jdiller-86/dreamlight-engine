@@ -322,3 +322,27 @@ fn cached_shadows_follow_camera_turns_and_lens_changes() -> Result<()> {
     assert!(changed > 1500);
     Ok(())
 }
+
+#[test]
+fn flooded_terrain_uses_a_separate_variation_bank_and_keeps_the_fallback() -> Result<()> {
+    let mut scene = flat();
+    scene.environment.water = true;
+    scene.soil.splashes = vec!["a.wav".into(), "b.wav".into()];
+    for (level, bank, wet) in [(0.0005, true, false), (0.04, true, true), (0.04, false, false)] {
+        scene.environment.water_height = level;
+        if !bank {
+            scene.soil.splashes.clear();
+        }
+        let mut game = Game::start(&scene, Path::new("."), None)?;
+        walk(&mut game, 143);
+        assert!(game.sounds.len() >= 6);
+        for c in &game.sounds {
+            assert_eq!(matches!(c.sound.clip.as_str(), "a.wav" | "b.wav"), wet);
+        }
+        assert!(game.sounds.windows(2).all(|pair| pair[0].sound.clip != pair[1].sound.clip));
+        assert_eq!(game.scene, Scene::decode(&game.scene.encode()?)?);
+        assert_eq!(scene.touches.len(), 0);
+        assert!(game.scene.touches.len() < game.scene.impressions.len());
+    }
+    Ok(())
+}

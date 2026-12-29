@@ -1,3 +1,4 @@
+mod drops;
 use super::{
     frame::{HDR, Pipelines, Targets},
     gpu::*,
@@ -32,6 +33,7 @@ pub struct Effects {
     buffer: w::Buffer,
     particles: Vec<Particle>,
     upload: Vec<Sprite>,
+    drops: drops::Drips,
     carry: HashMap<Id, f32>,
     rng: Rng,
     time: Option<f32>,
@@ -66,6 +68,7 @@ impl Effects {
             buffer,
             particles: vec![],
             upload: vec![],
+            drops: drops::Drips::default(),
             carry: HashMap::new(),
             rng: Rng(724),
             time: None,
@@ -119,7 +122,18 @@ impl Effects {
         *f -= count as f32;
         self.emit(e, p, axis, count, warm);
     }
-    pub fn simulate(&mut self, scene: &Scene, poses: &HashMap<Id, Pose>, eye: Vec3, t: f32) -> u32 {
+    pub(super) fn impulses(&self) -> &[Touch] {
+        &self.drops.waves
+    }
+    pub fn simulate(
+        &mut self,
+        scene: &Scene,
+        poses: &HashMap<Id, Pose>,
+        eye: Vec3,
+        t: f32,
+        field: Option<&crate::terrain::Field>,
+    ) -> u32 {
+        self.drops.reset();
         let warm = self.time.is_none() || self.time.is_some_and(|old| t < old);
         if self.time.is_some_and(|old| t < old) {
             self.clear();
@@ -138,6 +152,21 @@ impl Effects {
         for e in &scene.entities {
             let Some(m) = e.emitter.as_ref() else { continue };
             if let Some(p) = poses.get(&e.id).filter(|p| p.active && p.visible) {
+                if m.effect == Effect::Drops {
+                    if m.enabled
+                        && let Some(field) = field
+                    {
+                        let stream = drops::Stream {
+                            id: e.id,
+                            emitter: m,
+                            origin: p.position(),
+                            field,
+                            sky: &scene.environment,
+                        };
+                        self.drops.sample(stream, t, eye);
+                    }
+                    continue;
+                }
                 self.continuous(
                     e.id,
                     m,
@@ -210,6 +239,7 @@ impl Effects {
                 motion: s.v.extend(s.kind as u32 as f32).into(),
             });
         }
+        self.drops.finish(&mut self.upload);
         self.upload.len() as u32
     }
     pub fn encode(&self, gpu: &Gpu, encoder: &mut w::CommandEncoder, targets: &Targets, frame: &w::BindGroup) {

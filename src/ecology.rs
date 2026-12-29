@@ -48,6 +48,16 @@ pub fn validate(t: &Terrain) -> Result<()> {
             "Invalid projection on {}",
             b.name
         );
+        let storm = &b.rainfall;
+        ensure!(
+            (0.0..=5000.).contains(&storm.rain_mm)
+                && storm.absorption.iter().all(|v| (0.0..=1.).contains(v))
+                && storm.depth.is_finite()
+                && storm.depth.x >= 0.
+                && storm.depth.y >= storm.depth.x,
+            "Invalid rainfall on {}",
+            b.name
+        );
         let e = &b.erosion;
         ensure!(
             (1..=64).contains(&e.cycles)
@@ -127,6 +137,7 @@ pub struct Mask {
     pub data: Vec<f32>,
     pub mean: f32,
     pub transport: Option<crate::terrain::erosion::Transport>,
+    pub water: Option<crate::terrain::retention::Balance>,
 }
 impl Mask {
     pub fn save(&self, path: &Path, stride: usize) -> Result<()> {
@@ -227,7 +238,7 @@ impl Field {
     fn rasterize(&self, b: &Biome) -> Mask {
         let mut data = vec![0.; self.cells.len()];
         if !b.enabled || b.opacity <= 0. {
-            return Mask { id: b.id, data, transport: None, mean: 0. };
+            return Mask { id: b.id, data, water: None, transport: None, mean: 0. };
         }
         let input = self.mask(b.input);
         let image = self.images.get(&b.cover.image);
@@ -260,6 +271,12 @@ impl Field {
                     }
                 }
                 Domain::Terrain => 1.,
+                Domain::WaterDepth => {
+                    let d = self.water.as_ref().map_or(0., |v| v.depths[i]);
+                    let mm = b.rainfall.depth;
+                    let v = smooth(mm.x, mm.y.max(mm.x + 1e-6), d);
+                    if b.outside { 1. - v } else { v }
+                }
                 Domain::Scour | Domain::Deposits => {
                     let signal = if b.domain == Domain::Scour {
                         -self.cells[i].sediment
@@ -338,14 +355,20 @@ impl Field {
             *k = (*k * b.opacity).clamp(0., 1.);
             total += *k as f64;
         }
-        Mask { id: b.id, mean: (total / data.len() as f64) as f32, data, transport: None }
+        Mask { id: b.id, mean: (total / data.len() as f64) as f32, data, water: None, transport: None }
     }
     pub(super) fn compose(&mut self) {
+        self.water = None;
         for b in &self.spec.biomes {
             let mut mask = self.rasterize(b);
             if b.enabled {
                 // The inputs include material resistance before this operation's
                 // repaint. Erosion already accounts for the mask in the flux.
+                if b.relief == Relief::Pool {
+                    let water = self.retain(&mask.data, &b.rainfall);
+                    mask.water = Some(water.balance);
+                    self.water = Some(std::sync::Arc::new(water));
+                }
                 let moved = if b.relief == Relief::Erode {
                     let (changes, report) = self.erode(&mask.data, &b.erosion);
                     mask.transport = Some(report);
@@ -368,9 +391,15 @@ impl Field {
                     c.wetness = (c.wetness + k * b.wetness).clamp(0., 1.);
                     c.excluded += (1. - c.excluded) * (b.clear * k).clamp(0., 1.);
                     let delta = match b.relief {
+                        Relief::Pool => 0.,
                         Relief::Erode => {
                             c.sediment += moved[i];
                             moved[i]
+                        }
+                        // Avoid leaving sub-micron pits on an exact plane.
+                        Relief::Level if k == 1. => {
+                            c.height = b.height;
+                            return;
                         }
                         Relief::Level => k * (b.height - c.height),
                         Relief::Offset => k * b.height,
@@ -387,6 +416,14 @@ impl Field {
                     };
                     c.height += delta;
                 });
+                // A sculpt or erosion below the rain layer can breach a pond.
+                // Route the stored column again on the changed terrain.
+                if self.water.is_some()
+                    && !matches!(b.relief, Relief::Pool)
+                    && (b.relief != Relief::Offset || b.height != 0.)
+                {
+                    self.water = Some(std::sync::Arc::new(self.retain(&[], &b.rainfall)));
+                }
             }
             self.masks.push(mask);
         }

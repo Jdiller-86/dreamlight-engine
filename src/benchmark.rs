@@ -50,7 +50,7 @@ pub fn run(
         if let Some(ref seq) = seq {
             opts.time = seq.duration * frame as f32 / frames as f32;
             seq.apply(opts.time, &mut world.camera, &mut world.entities);
-            seq.seek_contacts(opts.time, authored, &mut world.impressions);
+            seq.seek_surface(opts.time, authored, &mut world.impressions, &mut world.touches);
         }
         let start = Instant::now();
         renderer.render(&world, &world.camera, &opts)?;

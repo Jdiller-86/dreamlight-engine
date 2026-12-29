@@ -358,11 +358,9 @@ impl Dependencies {
                 }
             }
         }
-        for layer in &scene.soil.layers {
-            for clip in &layer.clips {
-                if !SYNTH.contains(&clip.as_str()) {
-                    self.file(clip)?;
-                }
+        for clip in scene.soil.layers.iter().flat_map(|l| &l.clips).chain(&scene.soil.splashes) {
+            if !SYNTH.contains(&clip.as_str()) {
+                self.file(clip)?;
             }
         }
         let ids: HashSet<_> = scene.entities.iter().map(|e| e.id).collect();

@@ -350,3 +350,58 @@ mod tests {
         }
     }
 }
+
+// A single instanced draw for water at all elevations. Store complete rows
+// as strips. On the shore keep the original diagonal so water cannot jump
+// across a ridge into a separate pool on the other half of the quad.
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub(super) struct Strip {
+    pub origin: [f32; 3],
+    pub shape: [f32; 3],
+}
+pub(super) fn strips(field: &Field) -> Vec<Strip> {
+    let Some(water) = &field.water else {
+        return vec![];
+    };
+    let n = field.stride;
+    let mut result = vec![];
+    let rows = |i: usize| {
+        let levels = &water.levels;
+        let diagonal = levels[i + 1].max(levels[i + n]);
+        let a = diagonal.max(levels[i]);
+        let b = diagonal.max(levels[i + n + 1]);
+        (a, b)
+    };
+    let step = field.step;
+    let min = -0.5 * field.spec.size;
+    for z in 0..n - 1 {
+        let mut x = 0;
+        while x < n - 1 {
+            let (a, b) = rows(z * n + x);
+            let origin_x = x as f32 * step + min;
+            let origin_z = z as f32 * step + min;
+            let mut emit = |y: f32, w: usize, triangle: f32| {
+                if y.is_finite() {
+                    result.push(Strip {
+                        origin: [origin_x, y, origin_z],
+                        shape: [step * w as f32, step, triangle],
+                    });
+                }
+            };
+            if a == b {
+                let begin = x;
+                x += 1;
+                while x < n - 1 && rows(z * n + x) == (a, b) {
+                    x += 1;
+                }
+                emit(a, x - begin, 0.);
+            } else {
+                emit(a, 1, 1.);
+                emit(b, 1, 2.);
+                x += 1;
+            }
+        }
+    }
+    result
+}

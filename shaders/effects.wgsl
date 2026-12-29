@@ -14,7 +14,13 @@ struct ParticleVertex {
     let up=basis[1].xyz;
     let kind=u32(motion.w);
     var pos=p.xyz+(right*q.x+up*q.y)*p.w;
-    if kind==5u || kind==0u {
+    if kind==7u {
+        let dir=motion.xyz*0.0018;
+        let across=cross(dir,p.xyz-frame.eye.xyz);
+        let side=select(right,safe_unit(across),dot(across,across)>0.000000001);
+        let axis=safe_unit(cross(p.xyz-frame.eye.xyz,side));
+        pos=p.xyz+side*q.x*p.w+(dir+axis*p.w)*q.y;
+    }else if kind==5u || kind==0u {
         let direction=motion.xyz*select(0.014,0.009,kind==5u);
         let side=safe_unit(cross(direction,p.xyz-frame.eye.xyz));
         pos=p.xyz+side*q.x*p.w+(direction+up*p.w)*q.y;
@@ -35,6 +41,12 @@ struct ParticleVertex {
     if frame.air.x>0.{
         let coord=air_coordinate(v.clip.xy*frame.resolution.zw,1./v.clip.w,vec3f(textureDimensions(air_field)));
         air=textureSampleLevel(air_field,sprite_filter,coord,0.);
+    }
+    if kind==7u {
+        let edge=smoothstep(0.,0.013,distance(point,frame.eye.xyz)-v.data.y);
+        let light=0.34+1.48*exp(-7.2*dot(v.uv-vec2f(0.18,-0.37),v.uv-vec2f(0.18,-0.37)));
+        let a=edge*shape*(1.-age)*0.67;
+        return vec4f((v.tint.rgb*light*air.a+air.rgb)*a,a);
     }
     if kind==2u {
         alpha*=0.63*(0.56+noise(v.uv*4.+age));

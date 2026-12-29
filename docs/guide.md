@@ -43,10 +43,27 @@ The **Image** domain accepts a grayscale map from your project. White means full
 From the Studio folder try these commands. The first two write raw 16-bit measurements. The last updates the saved layer and its project asset.
 
 ```powershell
-.\Dreamlight.exe canopy --layer 21 -o hazel.png
-.\Dreamlight.exe canopy --layer 22 --source 1 --mode Shade --drift 0.3 -0.2 --spread 0.03 -o shade.png
-.\Dreamlight.exe canopy --layer 21 --apply
+.\dreamlight-cli.exe canopy --layer 21 -o hazel.png
+.\dreamlight-cli.exe canopy --layer 25 --source 1 --mode Shade --drift 0.3 -0.2 --spread 0.03 -o shade.png
+.\dreamlight-cli.exe canopy --layer 21 --apply
 ```
+
+## Collect water in hollows
+
+In **Biomes**, select **Rainwater** in Canopy and open **Surface**. Try **Rain (mm)** at 0, 9 and 30. **Preview water depth** shows the final pools. Hover over the small map to measure the deepest point under the cursor. Click a wet spot to frame that pool. **Export 16-bit depth** saves the final result with white at 100 mm. Shift-click a patch of soil in the viewport to read the depth. Open **Absorption by material** to change the fraction each surface absorbs. Check the volume held and drained. The **Saturated soil** layer uses that depth to darken the bed.
+
+- **Add → Collect rainwater** adds a storm. Use an earlier mask as its input to water only part of the map. Neighboring hollows can still catch the runoff. The map edges drain freely. Sculpt a channel to an edge to drain a basin.
+- **Add → Standing water** reads depth after the preceding operations. Use it for a material transition or to keep scattered plants off the submerged ground. Put this rule after any relief changes that affect the pool.
+- In the tracks tool, pick **Standing water** under **Material response** to set the splash sounds. When the player steps in at least 1.5 mm of water, the game selects a take. An empty list falls back to the bed material. Play back a recorded walk to see the step ripple again.
+
+To try a storm without changing the project, run these commands from the repository root. The first exports a linear 16-bit depth map, with 100 mm mapped to white. The second renders the saved scene. Add `--apply` to the first command to save the trial rainfall.
+
+```powershell
+.\target\release\dreamlight.exe rainfall --layer 22 --mm 30 --white 100 -o depth.png
+.\target\release\dreamlight.exe render --view WaterDepth -o pools.png
+```
+
+To keep a few drops falling after a shower, place an object above a pool and add an **Emitter**. Pick the **Drops** preset. Adjust the source radius and release rate, then scrub **After rain** to follow a drop from release to impact. A fixed source repeats each fall and splash at the same times. Drops stop at the terrain or water surface. They pass through other objects, so check the space beneath a branch.
 
 ## Move soil with rainfall
 
@@ -199,7 +216,8 @@ The bundled sequences are indexed from zero in the CLI.
 | 0 | Ridge walk | Forest composition, canopy movement and far detail |
 | 1 | Departure | An animated cable car, sound cue and moving camera |
 | 2 | Forest floor | Fine relief, small plants and trail edges |
-| 3 | Boot tracks | Timed impressions from a recorded first-person walk |
+| 3 | Boot tracks | Timed impressions and splashes from a recorded first-person walk |
+| 4 | After rain | A pool viewed at ground level with dripping branches |
 
 The following commands run in the extracted Studio folder. In a source checkout replace `.\dreamlight-cli.exe` with `.\target\release\dreamlight.exe`. An output folder without an MP4 extension stores numbered frames and audio. Encoding a movie requires `ffmpeg` on your path.
 

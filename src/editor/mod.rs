@@ -1145,7 +1145,7 @@ impl Editor {
             let mut scene = self.scene.clone();
             let mut cam = self.camera.clone();
             seq.apply(t.time, &mut cam, &mut scene.entities);
-            seq.seek_contacts(t.time, self.scene.impressions.len(), &mut scene.impressions);
+            seq.seek_surface(t.time, self.scene.impressions.len(), &mut scene.impressions, &mut scene.touches);
             if can_listen && t.playing {
                 if !self.listening {
                     let poses = scene.poses();
@@ -1201,11 +1201,12 @@ impl Editor {
         let mut options = self.options.clone();
         options.selected = self.selection.id();
         if self.selection == Selection::Biomes && self.game.is_none() {
-            options.preview_mask = if self.layers.overlay && options.view != ViewMode::Sediment {
-                self.layers.selected
-            } else {
-                0
-            };
+            options.preview_mask =
+                if self.layers.overlay && !matches!(options.view, ViewMode::Sediment | ViewMode::WaterDepth) {
+                    self.layers.selected
+                } else {
+                    0
+                };
             options.hide_scatter = self.layers.hide;
         }
         options.time = self.clock;

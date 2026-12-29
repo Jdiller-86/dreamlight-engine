@@ -446,7 +446,28 @@ fn mist(ui: &mut Ui, v: &mut Mist) {
 
 fn emitter(ui: &mut Ui, e: &mut Emitter) {
     ui.checkbox(&mut e.enabled, "Enabled");
+    let was = e.effect;
     combo(ui, "Preset", &mut e.effect, Effect::ALL);
+    if e.effect != was && e.effect == Effect::Drops {
+        *e = Emitter { enabled: e.enabled, ..Emitter::drops() };
+    }
+    if e.effect == Effect::Drops {
+        quiet(ui, "Place this source over a pool. Drops fall vertically and send out rings at the waterline.");
+        rgb(ui, "Color", &mut e.color);
+        value(ui, "Drops / sec", &mut e.rate, 0.0..=60., 0.05);
+        value(ui, "Release (m/s)", &mut e.speed, 0.0..=50., 0.02);
+        value(ui, "Radius (m)", &mut e.radius, 0.0..=30., 0.005);
+        let mut mm = e.size * 1000.;
+        value(ui, "Drop (mm)", &mut mm, 0.5..=20., 0.1);
+        if (e.size * 1000. - mm).abs() > 0.0001 {
+            e.size = mm * 0.001;
+        }
+        slider(ui, "Splash", &mut e.spread, 0.0..=3.);
+        value(ui, "Max flight (s)", &mut e.life, 0.01..=8., 0.01);
+        value(ui, "Gravity", &mut e.gravity, -100.0..=0., 0.02);
+        value(ui, "Intensity", &mut e.strength, 0.0..=80., 0.05);
+        return;
+    }
     rgb(ui, "Color", &mut e.color);
     value(ui, "Rate / sec", &mut e.rate, 0.0..=25000., 0.4);
     value(ui, "Speed", &mut e.speed, 0.0..=500., 0.05);

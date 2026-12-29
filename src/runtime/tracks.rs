@@ -5,7 +5,7 @@ use super::*;
 pub(super) struct Gait {
     authored: usize,
     right: bool,
-    previous: [Option<usize>; 4],
+    previous: [Option<usize>; 5],
     last_clip: String,
     rng: Rng,
 }
@@ -15,18 +15,20 @@ impl Gait {
         Self {
             authored: scene.impressions.len(),
             right: false,
-            previous: [None; 4],
+            previous: [None; 5],
             last_clip: String::new(),
             rng: Rng(494752),
         }
     }
 
-    fn clip<'a>(&mut self, soil: &'a SoilResponse, weights: glam::Vec4) -> &'a str {
+    fn clip<'a>(&mut self, soil: &'a SoilResponse, weights: glam::Vec4, depth: f32) -> &'a str {
         // Sample the blend stochastically. Square the weights to keep an
         // isolated pebble in loam from sounding like a bed of gravel.
         let w = weights * weights;
         let draw = self.rng.unit() * w.element_sum();
-        let layer = if draw < w.x {
+        let layer = if depth >= 0.0015 && !soil.splashes.is_empty() {
+            4
+        } else if draw < w.x {
             0
         } else if draw < w.x + w.y {
             1
@@ -35,7 +37,7 @@ impl Gait {
         } else {
             3
         };
-        let clips = &soil.layers[layer].clips;
+        let clips = if layer == 4 { &soil.splashes } else { &soil.layers[layer].clips };
         if clips.is_empty() {
             self.last_clip.clear();
             return "step";
@@ -58,6 +60,12 @@ impl Gait {
 
 impl Game {
     pub(super) fn track(&mut self, mark: Imprint) {
+        let touches = &mut self.scene.touches;
+        touches.retain(|tap| self.time - tap.time < Touch::SECONDS);
+        if touches.len() >= 32 {
+            touches.remove(0);
+        }
+        touches.push(Touch::new(&mark, self.time));
         let list = &mut self.scene.impressions;
         let base = self.gait.authored.min(list.len());
         if base >= 32_768 {
@@ -112,7 +120,10 @@ impl Game {
             if surface.is_some_and(|hit| hit.id == 0) && (soil.height - feet).abs() < 0.30 {
                 pos.y = soil.height;
                 on_earth = true;
-                clip = self.gait.clip(&self.scene.soil, soil.weights);
+                let env = &self.scene.environment;
+                let depth =
+                    if env.water { field.depth(p).max(env.water_height - soil.height) } else { field.depth(p) };
+                clip = self.gait.clip(&self.scene.soil, soil.weights, depth);
             }
         }
         let mut sound = Cue::effect(clip, pos, self.scene.soil.volume * force.sqrt());

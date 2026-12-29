@@ -30,9 +30,10 @@ struct Frame {
     gi_dims: vec4u,
     land: vec4u,
     pages: array<vec4u,16>,
-    contact:vec4f, // world radius, solid thickness, bounce gain, unused
+    contact:vec4f, // world radius, solid thickness, bounce gain, water contacts
     grade:vec4f, // display look amount, ungraded fraction
     air:vec4f, // range (zero for analytic fog), variation, inverse scale, local lights
+    ripples:array<vec4f,16>, // surface XYZ, age / pressure, length, speed, lifetime
 
 }
 struct Object {

@@ -37,6 +37,113 @@ fn ripples(p:vec2f,t:f32)->f32 {
         +0.44*noise(b*vec2f(6.1,15.5)-vec2f(t*0.81,t*0.16))
         +0.12*noise(a*vec2f(17.,34.)+vec2f(0.,1.24*t));
 }
+// Short wave packets with analytic slopes. Each impact has a stable
+// world position and time, so they do not follow the camera.
+fn rain_rings(p:vec2f,t:f32,range:f32)->vec2f {
+    let strength=frame.weather.z*(1.-smoothstep(5.,19.,range));
+    if strength<=0. {return vec2f(0.);}
+    let q=p*3.46;
+    let grid=floor(q);
+    var slope=vec2f(0.);
+    for(var z=-1;z<=1;z++){
+        for(var x=-1;x<=1;x++){
+            let cell=grid+vec2f(f32(x),f32(z));
+            let clock=t*1.57+hash12(cell+0.716);
+            let age=fract(clock);
+            let key=cell+floor(clock)*vec2f(5.71,32.82);
+            if hash12(key*0.793)>strength {continue;}
+            let center=cell+vec2f(hash12(key),hash12(key+23.9));
+            let offset=q-center;
+            let d=max(0.001,length(offset));
+            let gap=d-0.72*age;
+            let wave=sin(gap*58.)*exp(-92.*gap*gap);
+            slope+=offset/d*(wave*(1.-age)*smoothstep(0.,0.081,age));
+        }
+    }
+    return slope*(0.123*strength);
+}
+
+// The shallow-water wave speed comes from the local depth under the
+// contact. Evaluate the packet analytically to allow reverse scrubbing.
+fn contact_waves(p:vec3f)->vec2f {
+    var slope=vec2f(0.);
+    for(var i=0u;i<u32(frame.contact.w);i++){
+        let touch=frame.ripples[2u*i];
+        if abs(p.y-touch.y)>0.001 {continue;}
+        let shape=frame.ripples[2u*i+1u];
+        let offset=p.xz-touch.xz;
+        let age=touch.w;
+        let radius=length(offset);
+        let front=shape.z*age+0.15*shape.y;
+        let travel=radius-front;
+        let width=max(0.034,0.39*shape.y)+0.075*age;
+        let gap=travel/width;
+        if gap>2. || gap< -3. {continue;}
+        let strength=(1.-smoothstep(0.1,shape.w,age))*shape.x*0.25/(1.+2.2*front);
+        let body=sin(5.9*gap)*exp(-1.27*gap*gap);
+        let tail=sin(8.7*gap+0.6)*exp(-1.45*sq(gap+1.24));
+        slope+=offset/max(0.008,radius)*(body+0.45*tail)*strength;
+    }
+    return slope;
+}
+
+struct PoolRaster {
+    @builtin(position) pixel:vec4f,
+    @location(0) world:vec3f,
+}
+@vertex fn pool_vs(@location(0) origin:vec3f,@location(1) shape:vec3f,@builtin(vertex_index) i:u32)->PoolRaster {
+    let corners=array<vec2f,6>(vec2f(0,0),vec2f(0,1),vec2f(1,0),vec2f(1,1),vec2f(1,0),vec2f(0,1));
+    var uv=corners[i];
+    if (shape.z==1. && i>=3u)||(shape.z==2. && i<3u){uv=vec2f(0.);}
+    let p=origin+vec3f(uv.x*shape.x,0.,uv.y*shape.y);
+    return PoolRaster(frame.vp*vec4f(p,1.),p);
+}
+
+@fragment fn pool_fs(s:PoolRaster)->@location(0) vec4f {
+    let uv=s.pixel.xy*frame.resolution.zw;
+    let p=s.world;
+    let ray=p-frame.eye.xyz;
+    let d=length(ray);
+    let view=-ray/max(0.0001,d);
+    let bed=point_at(uv);
+    let column=p.y-bed.y;
+    // Test the displaced opaque surface, including stones and roots. The
+    // global water plane, if present, takes priority over submerged pools.
+    if view.y<=0. || column<=0. || s.pixel.z>=depth_at(uv) ||
+        (frame.water.x>0. && frame.water.y>=p.y && frame.modes.x==0u){discard;}
+    if frame.modes.x==22u {
+        let depth=smoothstep(0.,1.,log2(1.+column*95.)/5.);
+        return vec4f(mix(vec3f(0.117,0.92,0.9),vec3f(0.034,0.16,0.85),depth),1.);
+    }
+    let time=frame.eye.w;
+    let e=max(0.006,d*0.0012);
+    let h=ripples(p.xz,time);
+    let dx=h-ripples(p.xz+vec2f(e,0.),time);
+    let dz=h-ripples(p.xz+vec2f(0.,e),time);
+    let wind=(0.0012+0.0093*smoothstep(0.004,0.25,column))*frame.water.z*frame.weather.x;
+    let slope=vec2f(dx,dz)*(wind/e)+rain_rings(p.xz,time,d)+contact_waves(p);
+    let n=safe_unit(vec3f(slope.x,1.,slope.y));
+    let dir=reflect(-view,n);
+    let fog=transmittance(frame.eye.xyz,p);
+    let thickness=clamp(column/max(0.061,view.y),0.,15.);
+    let vis=sun_filter(p,n,choose_cascade(p),true);
+    let shift=uv+slope*min(0.1,0.12*thickness);
+    let behind=select(uv,shift,point_at(shift).y<p.y);
+    let trans=exp(-vec3f(2.8,2.19,1.83)*thickness);
+    let tint=frame.water_color.rgb*(0.35+0.081*vis*frame.sun.w);
+    let body=mix(tint,fetch(behind)*vec3f(0.79,0.78,0.76),trans);
+    let horizon=radiance(dir,1.6)*frame.sun_color.w;
+    var reflected=mix(frame.fog.rgb*frame.sun_color.w,local_radiance(p,dir,0.078,horizon),fog);
+    if frame.counts.y>0u && d<72. {
+        let hit=trace(p+n*0.009,dir,0.06);
+        reflected=mix(reflected,hit.rgb,hit.a);
+    }
+    let fresnel=(0.0204+0.9796*pow5(1.-clamp(dot(n,view),0.,1.)))*frame.water.w;
+    let sun=pow(max(0.,dot(dir,frame.sun.xyz)),950.)*frame.sun.w*vis*6.5;
+    let value=mix(body,reflected,min(1.,fresnel))+sun*frame.sun_color.rgb*fog;
+    return vec4f(mix(fetch(uv),value,smoothstep(0.,0.0016,column)),1.);
+}
+
 fn water_surface(p:vec3f,v:vec3f,d:f32,scene_p:vec3f,uv:vec2f)->vec3f {
     let time=frame.eye.w*(0.6+0.6*frame.weather.x);
     let epsilon=max(0.012,d*0.001);
@@ -44,7 +151,8 @@ fn water_surface(p:vec3f,v:vec3f,d:f32,scene_p:vec3f,uv:vec2f)->vec3f {
     let dx=h-ripples(p.xz+vec2f(epsilon,0.),time);
     let dz=h-ripples(p.xz+vec2f(0.,epsilon),time);
     let strength=frame.water.z*(1.+frame.weather.z)*0.021/epsilon;
-    let n=normalize(vec3f(dx*strength,1.,dz*strength));
+    let slope=vec2f(dx,dz)*strength+rain_rings(p.xz,frame.eye.w,d)+contact_waves(p);
+    let n=normalize(vec3f(slope.x,1.,slope.y));
     let thick=max(0.,length(frame.eye.xyz-scene_p)-d);
     let sun_vis=sun_filter(p,n,choose_cascade(p),true);
     let reflection=reflect(-v,n);

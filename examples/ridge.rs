@@ -54,6 +54,7 @@ fn main() -> Result<()> {
         stride: 1.19,
         length: 0.292,
         volume: 0.363,
+        splashes: (1..=5).map(|take| format!("assets/sounds/tracks/pool_{take}.wav")).collect(),
         layers: [("duff", 0.013), ("soil", 0.0085), ("loam", 0.019), ("shale", 0.0048)].map(|(kind, sink)| {
             SoilLayer {
                 sink,
@@ -1795,8 +1796,6 @@ fn main() -> Result<()> {
             q.fill_m * 1000.
         );
     }
-    let walk_take = footpath(&scene, path.parent().unwrap(), &finished)?;
-    scene.sequences.push(walk_take);
     scene.illumination.sky_occlusion = 0.5;
     scene.illumination.bounce = 1.76;
     scene.illumination.grid = ProbeGrid {
@@ -1866,6 +1865,42 @@ fn main() -> Result<()> {
         fall.apply(&mut scene, root)?;
         println!("{name}  {} crowns  {:.1} m²", fall.instances, fall.deposited_m2);
     }
+    // After the shower the soil remains damp and hollows keep a shallow
+    // reflecting surface. The storm can be changed without moving trees.
+    scene.environment.water_color = Vec3::new(0.094, 0.072, 0.038);
+    scene.environment.wave_strength = 0.56;
+    scene.terrain.as_mut().unwrap().biomes.extend([
+        Biome {
+            id: 22,
+            name: "Rainwater".into(),
+            relief: Relief::Pool,
+            rainfall: Rainfall { rain_mm: 9., ..Default::default() },
+            wetness: 0.067,
+            ..Default::default()
+        },
+        Biome {
+            id: 23,
+            name: "Saturated soil".into(),
+            domain: Domain::WaterDepth,
+            rainfall: Rainfall { depth: Vec2::new(0., 0.022), ..Default::default() },
+            wetness: 0.75,
+            ..Default::default()
+        },
+        Biome {
+            id: 24,
+            name: "Damp tread".into(),
+            input: 1,
+            wetness: 0.175,
+            noise: 0.65,
+            wavelength: 1.52,
+            threshold: 0.317,
+            curvature: 0.277,
+            ..Default::default()
+        },
+    ]);
+    let walk_take = footpath(&scene, path.parent().unwrap(), &finished)?;
+    scene.sequences.push(walk_take);
+    after_rain(&mut scene);
     // Rebuilding the authored scene can reuse a matching static lighting cache.
     if let Ok(old) = Scene::load(&path)
         && let Ok(bake) =
@@ -1887,7 +1922,7 @@ fn footpath(scene: &Scene, root: &std::path::Path, land: &Field) -> Result<Seque
         runtime::{Game, Input},
     };
     let mut game = Game::start(scene, root, None)?;
-    let p = Vec2::new(-0.32, -4.10);
+    let p = Vec2::new(-0.46, -3.86);
     game.camera.position = Vec3::new(p.x, land.height(p) + scene.player.eye_height + 0.015, p.y);
     game.camera.yaw = -10.;
     game.camera.pitch = -16.;
@@ -1915,6 +1950,41 @@ fn footpath(scene: &Scene, root: &std::path::Path, land: &Field) -> Result<Seque
     let take = game.finish_walk_take("Boot tracks").unwrap();
     anyhow::ensure!(take.contacts.len() >= 5, "The trail is blocked");
     Ok(take)
+}
+
+fn after_rain(scene: &mut Scene) {
+    // Residual drops from branches reach the same water as the player.
+    for (id, x, y, z, rate, radius) in
+        [(841, -0.72, 3.65, -5.359, 1.03, 0.119), (842, -0.78, 5.1, -5.243, 0.46, 0.071)]
+    {
+        let mut source = Entity::new(id, "Canopy drip", Vec3::new(x, y, z));
+        source.emitter = Some(Emitter { rate, radius, ..Emitter::drops() });
+        scene.entities.push(source);
+    }
+    let mut pass = Track::default();
+    for (time, x, y, z, yaw, pitch, fov, focus, aperture) in [
+        (0., -1.132, 1.245, -6.29, 155., -21., 62., 1.02, 0.12),
+        (2., -0.929, 1.124, -6.04, 157., -16., 59., 0.845, 0.118),
+        (4., -0.817, 1.049, -5.951, 164., -15., 49., 0.63, 0.127),
+        (6., -0.731, 1.022, -5.885, 172., -12., 45., 0.545, 0.099),
+        (8., -0.596, 1.116, -5.894, 189., -16., 49., 0.653, 0.085),
+    ] {
+        let cam = Camera {
+            position: Vec3::new(x, y, z),
+            yaw,
+            pitch,
+            fov,
+            lens: Some(Lens { focus, aperture }),
+            ..Default::default()
+        };
+        pass.insert(Keyframe::camera(time, &cam));
+    }
+    scene.sequences.push(Sequence {
+        name: "After rain".into(),
+        duration: 8.,
+        tracks: vec![pass],
+        ..Default::default()
+    });
 }
 
 fn valley_air(scene: &mut Scene) {
