@@ -4,11 +4,11 @@ Dreamlight is an open 3D engine for building and playing detailed outdoor scenes
 
 ![Canopy, rendered by Dreamlight. Three survey relays lead up a redwood trail to a cable car.](docs/canopy.png)
 
-[Download the published Windows Alpha 1](https://github.com/Jdiller-86/dreamlight-engine/releases/tag/v0.1.0-alpha.1) · [First project](docs/guide.md) · [Rendering notes](docs/rendering.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)
+[Download Alpha 2 for Windows](https://github.com/Jdiller-86/dreamlight-engine/releases/tag/v0.1.0-alpha.2) · [First project](docs/guide.md) · [Rendering notes](docs/rendering.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)
 
 ## Play Canopy
 
-These instructions describe the current source and Alpha 2 builds. The older Alpha 1 download predates the marked trail, route guidance and finish screens.
+Alpha 2 adds a marked trail, route guidance and an ending for each trip. Choose the [standalone demo](https://github.com/Jdiller-86/dreamlight-engine/releases/download/v0.1.0-alpha.2/Canopy-0.1.0-alpha.2-windows-x64.zip) to play or [Dreamlight Studio](https://github.com/Jdiller-86/dreamlight-engine/releases/download/v0.1.0-alpha.2/Dreamlight-Studio-0.1.0-alpha.2-windows-x64.zip) to edit the forest.
 
 Choose **Walk the ridge** to reconnect a cable car station or **Pilot Sedge** to drive a six-legged survey rig. **[Night shift](docs/guide.md#relight-a-scene)** takes the same survey into dusk. Use the mouse or the arrow keys and **Enter**. **Esc** pauses the game. Switch routes from **Start screen** or choose **Settings** to change graphics, volume and mouse controls.
 

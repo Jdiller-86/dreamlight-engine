@@ -1,6 +1,6 @@
 # Dreamlight work queue
 
-[Alpha 1](https://github.com/Jdiller-86/dreamlight-engine/releases/tag/v0.1.0-alpha.1) is the published build. The Alpha 2 project addresses the visual review below. Further engine work is paused after this pass.
+[Alpha 2](https://github.com/Jdiller-86/dreamlight-engine/releases/tag/v0.1.0-alpha.2) includes the Canopy visual fixes and all three playable routes. Further engine work is paused after this pass.
 
 ## Canopy visual review
 
