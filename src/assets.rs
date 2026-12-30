@@ -67,6 +67,7 @@ impl Maps {
 pub struct Material {
     pub slot: Arc<str>,
     pub bark: Option<f32>,
+    pub rind_map: Arc<str>,
     pub debris: Option<Debris>,
     pub core: Option<Core>,
     pub maps: Maps,
@@ -87,6 +88,7 @@ impl Default for Material {
         Self {
             slot: Arc::from(""),
             bark: None,
+            rind_map: Arc::from(""),
             debris: None,
             core: None,
             maps: Maps::default(),
@@ -216,15 +218,32 @@ fn builtin(root: &Path, key: &str) -> Result<Model> {
             if !optional || root.join(dir).is_dir() { Maps::from_path(root, dir) } else { Ok(Maps::default()) }
         };
         let sprays = read(species.spray_key(), species.sprays.is_empty())?;
+        // Decode the low-frequency shape once, before dispatching all variants.
+        // The same scan supplies the full-resolution detail in the fragment pass.
+        let rind = if species.rind_map.is_empty() {
+            None
+        } else {
+            let maps = Maps::from_path(root, &species.rind_map)?;
+            if maps.height.is_empty() {
+                None
+            } else {
+                let height = image::open(resolve(root, &maps.height)?)?.into_luma8();
+                Some(geometry::Relief::new(&height))
+            }
+        };
         let families: Vec<_> = (0..species.variants)
             .into_par_iter()
-            .map(|i| geometry::grow(&species, species.seed_at(i)))
+            .map(|i| geometry::grow_with_relief(&species, species.seed_at(i), rind.as_ref()))
             .collect();
         for (i, [wood, arms, needles]) in families.into_iter().enumerate() {
             let maps = read(species.bark_key(i as u32), species.bark.is_empty())?;
             let base = if maps.base.is_empty() { Vec4::new(0.19, 0.087, 0.04, 1.) } else { Vec4::ONE };
             let bark = Material { base, maps, rough: 1., bark: Some(species.moss), ..Default::default() };
-            add(wood, Material { slot: "Bark".into(), ..bark.clone() }, i);
+            add(
+                wood,
+                Material { slot: "Bark".into(), rind_map: species.rind_map.as_str().into(), ..bark.clone() },
+                i,
+            );
             if !arms.indices.is_empty() {
                 let wind = species.wind;
                 add(arms, Material { slot: "Branches".into(), bark: None, wind, ..bark }, i);
@@ -522,6 +541,7 @@ fn load_gltf(root: &Path, source: &str) -> Result<Model> {
             blend,
             slot: m.index().map_or_else(|| fallback.clone(), |i| slots[i].clone()),
             bark: None,
+            rind_map: Arc::from(""),
             debris: None,
             core: None,
             maps,

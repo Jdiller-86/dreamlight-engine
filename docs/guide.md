@@ -138,7 +138,7 @@ Select a boulder, tree, fallen log or a whole terrain scatter. In the Inspector,
 4. Check **Limit to sphere around pivot** to dress only part of a mesh. Move the child with **W** to reposition this volume. Drag the layer onto another static object in the hierarchy to change supports.
 5. Enable **Tint surface at contact** for moss, a damp patch under a clump of grass or dirt under loose gravel. Its radius scales with each instance. Use **Shift-click** on a detail to remove it or make it unique. Removing the generated instance removes its mark.
 
-Save the supporting object as a prefab to include all its layers. Supports can be rigid meshes or terrain populations. Placement uses opaque triangles from the source mesh in its resting pose. It ignores leaf cards, skinned parts, shader motion, displacement and transparency. Use static collision shapes for generated obstacles. Shading and motion on animated surfaces are outside this tool's scope.
+Save the supporting object as a prefab to include all its layers. Supports can be rigid meshes or terrain populations. Placement uses opaque triangles from the source mesh in its resting pose. On generated trees, the sampler follows the relief built into the bark and the slope under a **Rooted** base. It ignores leaf cards, skinned parts, shader motion, fine shader displacement and transparency. Use static collision shapes for generated obstacles. Shading and motion on animated surfaces are outside this tool's scope.
 
 ## Light the ground under foliage
 
@@ -516,6 +516,8 @@ Select a generated tree, such as **Snag 132** in Canopy. Open **Model** to watch
 - Set **Crown base** as a fraction of total height, then choose the branch count, spread and foliage density. A sparse tree can have a full structure of dead wood.
 - Under **Growth and bark**, control the lean of the trunk and the droop of branches independently. Change **Bend** to vary the path of the wood, **Side shoots** to add forks and **Spray size** to control individual clusters of needles. Set **Foliage** to zero for a bare winter silhouette. Set **Deadwood** to zero to remove broken lower limbs.
 - On a redwood, **Bark cracks** deepens narrow fissures. **Furrows** shapes broader folds and **Root flare** sets the spread at the ground. **Branch collars** raises a ridge around the base of broken limbs. Inspect these controls with the light to one side of the trunk.
+- **Bark** controls the main material. For deeper grooves, set **Bark relief** to `assets/materials/tree_bark_03` and click **Grow**. Check the silhouette at the base and the small ridges inside the splits. Choose **None** to remove the second scan.
+- For a stand of generated trees, choose **Rooted** in the scatter contact settings. The base follows the slope while the crown stays upright. For low ground cover, raise **Distance taper** to shrink plants gradually at the outer edge of the draw range.
 - Check medium and distant detail. Use **Animate** and the wind slider to preview motion. The preview wind has no effect on weather in the level. Rebake occlusion and reflections after changing a major part of the forest.
 
 ## Compare model detail
@@ -585,6 +587,14 @@ Press **F2** and select **Textures**. The largest material arrays appear first. 
 5. Build the game from the document with the start screen. The packager follows each link, includes each reachable file once and skips unrelated scenes. Keep scene names unique so recorded input can find the intended destination.
 
 In the standalone player, **Esc** pauses. Use **Restart** to reset the route, **Settings** to change quality, resolution scale, volume, camera drift and mouse controls, or **Start screen** to switch routes. Use left and right arrows in settings and **Esc** to go back. Settings apply for the current session. **F11** switches fullscreen.
+
+### Set the playable route and ending
+
+In **Player & camera → Play area**, enable **Keep players on a path**. The first point starts at the spawn. Move the Studio camera and click **Add at view** to extend the path. The radius applies on both sides and around the ends. Keep the spawn inside the path with enough room for the character. The same path limits a linked walker. The editor camera can still inspect the entire landscape.
+
+In **Objective**, enable **Point to off-screen objectives** to guide players to the closest available scoring interaction. A scripted guide takes priority. Enter a **Finish screen** title for a game that ends when the goal is met. Leave it empty to keep playing. Canopy waits for the cable car departure, including an **Enter** skip. Sedge settles the chase camera toward the scene camera's heading. A new press of **Enter** opens the selected choice. The next trip follows the order on the start screen.
+
+### Capture the start screen
 
 Capture the live views and replay the second route from the same build. Entry numbers start at zero on the command line.
 

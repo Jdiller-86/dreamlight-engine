@@ -1466,5 +1466,34 @@
         "sha256": "51dd1b1e84607e80120970533352b97075d0ff6a29ed1e2e1261a20c36b93ab7"
       }
     }
+  },
+  "tree_bark_03": {
+    "url": "https://polyhaven.com/a/tree_bark_03",
+    "license": "CC0-1.0",
+    "artists": [
+      "Rob Tuytel"
+    ],
+    "files": {
+      "materials/tree_bark_03/diff.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/tree_bark_03/tree_bark_03_diff_2k.jpg",
+        "size": 3807797,
+        "sha256": "8e8e2f2f4cf3fb09d91203e688c4f5fd3e14b3044d45236ad1f192452f55b34c"
+      },
+      "materials/tree_bark_03/normal.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/tree_bark_03/tree_bark_03_nor_gl_2k.jpg",
+        "size": 4726777,
+        "sha256": "b970d0f1dda9565680540d6ade9ad791fc30a126865e318606d70676027f79d7"
+      },
+      "materials/tree_bark_03/arm.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/tree_bark_03/tree_bark_03_arm_2k.jpg",
+        "size": 3205046,
+        "sha256": "e6cff94431a52a55d9a276556226679935d4b74ab034f9a87594cc84bf3d7d20"
+      },
+      "materials/tree_bark_03/height.jpg": {
+        "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/tree_bark_03/tree_bark_03_disp_2k.jpg",
+        "size": 1027696,
+        "sha256": "82f77e7ac6b8b2a8b2d04ded670125d3521471864be9d4e39c7e393d83a03919"
+      }
+    }
   }
 }

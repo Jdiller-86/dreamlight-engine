@@ -23,7 +23,7 @@ struct Frame {
     sh: array<vec4f,9>,
     prev_vp: mat4x4f,
     prev_eye: vec4f,
-    temporal: vec4f,     // UV jitter, sequence number, accumulated sample count (-1 disables)
+    temporal: vec4f,     // UV jitter, TAA sequence (0 for FXAA), camera history length
     atmosphere: vec4f,     // clear distance, phase anisotropy, sun angular radius tangent, probe bias
     gi_origin: vec4f,
     gi_step: vec4f,

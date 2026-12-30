@@ -85,6 +85,9 @@ impl Editor {
     pub fn menu_index(&self) -> Option<usize> {
         self.front.cover.as_ref().map(|v| v.slot)
     }
+    pub(super) fn at_results(&self) -> bool {
+        self.playback.is_none() && self.game.as_ref().is_some_and(Game::results_ready)
+    }
     fn start_entry(&mut self, r: &mut Renderer, slot: usize) -> Result<()> {
         let scene = self.destination(slot)?;
         r.prepare(&scene)?;
@@ -158,6 +161,7 @@ impl Editor {
         let initial = !cover.ready;
         if initial {
             cover.ready = true;
+            r.reset_history();
             r.invalidate_shadows();
             r.effects.clear();
             if let Some(a) = &mut self.audio {

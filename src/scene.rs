@@ -269,7 +269,7 @@ record!(Post {
     tonemap: Tone = Tone::Natural,
 });
 
-choices!(Landform { Flat, Hills, Ravine, Mountains, Ridge });
+choices!(Landform { Flat, Hills, Ravine, Mountains, Ridge, Spur });
 choices!(Brush { Raise, Lower, Smooth, Flatten, Paint, Erase, Exclude, Restore });
 record!(Stroke {
     tool: Brush = Brush::Raise,
@@ -471,7 +471,7 @@ record!(Terrain {
     strokes: Vec<Stroke> = Vec::new(),
     biomes: Vec<Biome> = Vec::new(),
 });
-choices!(Contact { Rigid, Settle, Drape, Embed });
+choices!(Contact { Rigid, Settle, Drape, Embed, Rooted });
 /// A painted exception remains attached to its source cell or proposal
 /// across recooks. Seed changes produce a new independent population.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Hash)]
@@ -546,6 +546,9 @@ record!(Scatter {
     avoid_path: f32 = 0.,
     variants: u32 = 1,
     distance: f32 = 100.,
+    // Fraction of the draw range used to taper planted detail into the soil.
+    #[serde(skip_serializing_if="unchanged")]
+    taper: f32 = 0.,
 });
 // A reproducible conifer family. Height and trunk radius are ranges in
 // metres. Crown start and foliage density are fractions.
@@ -575,6 +578,8 @@ record!(Species {
     wind: f32 = 0.17,
     tint: Vec3 = Vec3::new(0.86, 1., 0.76),
     bark: String = String::new(),
+    #[serde(skip_serializing_if = "String::is_empty")]
+    rind_map: String = String::new(),
     sprays: String = String::new(),
 });
 impl Species {
@@ -1259,7 +1264,46 @@ impl MainMenu {
         Ok(())
     }
 }
+// A union of round-ended segments in world XZ. A path can bend around
+// a hillside without exposing the corners of a rectangular map.
+record!(PlayArea {
+    path: Vec<Vec2> = vec![],
+    radius: f32 = 3.,
+});
+impl PlayArea {
+    fn closest(&self, p: Vec2) -> Vec2 {
+        let mut nearest = self.path[0];
+        for edge in self.path.windows(2) {
+            let side = edge[1] - edge[0];
+            let t = (p - edge[0]).dot(side) / side.length_squared().max(1e-8);
+            let q = edge[0] + side * t.clamp(0., 1.);
+            if q.distance_squared(p) < nearest.distance_squared(p) {
+                nearest = q;
+            }
+        }
+        nearest
+    }
+
+    /// Keep the complete horizontal footprint inside. Projecting the
+    /// requested endpoint preserves tangential motion along the edge.
+    pub fn constrain(&self, p: Vec2, margin: f32) -> Vec2 {
+        if self.path.is_empty() {
+            return p;
+        }
+        let q = self.closest(p);
+        let radius = (self.radius - margin).max(0.);
+        if p.distance_squared(q) <= radius * radius { p } else { q + (p - q).normalize_or_zero() * radius }
+    }
+}
 record!(Controller {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    area: Option<PlayArea> = None,
+    // Empty keeps the scene playable after reaching its goal.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    completion: String = String::new(),
+    // Show the direction to the closest unused scoring interaction.
+    #[serde(skip_serializing_if = "unchanged")]
+    guide_goals: bool = false,
     #[serde(skip_serializing_if = "Option::is_none")]
     menu: Option<MainMenu> = None,
     // Focus response in reciprocal seconds. Zero keeps the chosen lens fixed.
@@ -1747,6 +1791,20 @@ impl Scene {
         ensure!(self.format == FORMAT, "Unsupported scene format {}", self.format);
         ensure!(self.entities.len() <= MAX_ENTITIES, "Scene entity limit exceeded");
         ensure!((0.0..=120.).contains(&self.player.autofocus), "Invalid autofocus response");
+        if let Some(area) = &self.player.area {
+            ensure!(
+                !area.path.is_empty()
+                    && area.path.iter().all(|q| q.is_finite())
+                    && area.radius.is_finite()
+                    && area.radius > self.player.radius.max(0.06),
+                "The play area needs a path and room for the player"
+            );
+            let start = Vec2::new(self.spawn.position.x, self.spawn.position.z);
+            ensure!(
+                area.constrain(start, self.player.radius).distance(start) < 0.001,
+                "The player start is outside the play area"
+            );
+        }
         for c in [&self.camera, &self.spawn] {
             ensure!(c.valid(), "Invalid camera");
         }
@@ -1908,6 +1966,7 @@ impl Scene {
                     "Clearing IDs on {} must be unique, positive and sorted",
                     e.name
                 );
+                ensure!((0.0..=1.).contains(&s.taper), "Invalid distance taper on {}", e.name);
                 ensure!(
                     s.density.is_finite()
                         && s.density >= 0.

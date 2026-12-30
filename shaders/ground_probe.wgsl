@@ -13,7 +13,7 @@ fn ground_triangle(p:vec2f,a:vec2f,b:vec2f,c:vec2f)->vec3f{
     return vec3f(1.-bc.x-bc.y,bc);
 }
 fn ground_signal(cell:vec2f,o:Object)->vec4f{
-    let result=ground_at(cell,o,false);
+    let result=ground_at(cell,o,false,false);
     return vec4f(result.world.y,result.surface,result.macro_height,result.compact);
 }
 // Match the draw queue's tile test, then its optional 4 or 2 cell patch.

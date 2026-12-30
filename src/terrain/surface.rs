@@ -1,4 +1,4 @@
-//! Deterministic decoration on rigid meshes. Build an area distribution once per mesh
+//! Deterministic decoration on rigid meshes and terrain-conforming trunks. Build an area distribution once per mesh
 //! variant. A stand of a thousand rocks shares that work, even for dense scanned assets.
 use super::{Field, Placement, Rng, hash, noise, path_distance};
 use crate::{assets::Model, scene::*};
@@ -31,6 +31,7 @@ struct Part<'a> {
     mesh: &'a crate::geometry::Geometry,
     matrix: Mat4,
     normal: Mat3,
+    bark: bool,
 }
 #[derive(Default)]
 struct Distribution<'a> {
@@ -54,7 +55,12 @@ impl<'a> Distribution<'a> {
             }
             let mesh = &part.geometry;
             let index = dist.parts.len();
-            dist.parts.push(Part { mesh, matrix, normal: linear.inverse().transpose() });
+            dist.parts.push(Part {
+                mesh,
+                matrix,
+                normal: linear.inverse().transpose(),
+                bark: m.bark.is_some(),
+            });
             for (i, tri) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
                 let point = |j: usize| mesh.vertices[tri[j] as usize].p();
                 let a = point(0);
@@ -67,7 +73,7 @@ impl<'a> Distribution<'a> {
         }
         dist
     }
-    fn pick(&self, rng: &mut Rng, matrix: Mat4) -> (Vec3, Vec3) {
+    fn pick(&self, rng: &mut Rng, matrix: Mat4, terrain: Option<&Field>) -> (Vec3, Vec3) {
         let distance = rng.unit() as f64 * self.area;
         let face = &self.faces[self.faces.partition_point(|f| f.end <= distance)];
         let part = &self.parts[face.part];
@@ -83,10 +89,38 @@ impl<'a> Distribution<'a> {
         let p = a.p() + u * (b.p() - a.p()) + v * (c.p() - a.p());
         let n = (1. - u - v) * Vec3::from(a.normal) + u * Vec3::from(b.normal) + v * Vec3::from(c.normal);
         let n = if n.length_squared() < 1e-10 { (b.p() - a.p()).cross(c.p() - a.p()) } else { n };
-        (
-            matrix.transform_point3(part.matrix.transform_point3(p)),
-            matrix.transform_vector3(part.normal * n).normalize_or_zero(),
-        )
+        let n = matrix.transform_vector3(part.normal * n).normalize_or_zero();
+        if part.bark
+            && let Some(field) = terrain
+        {
+            let model = matrix * part.matrix;
+            let base = model.w_axis.truncate();
+            let reach = (4.85 * model.y_axis.truncate().length()).max(0.5);
+            let floor = field.height(base.xz());
+            // Keep the site on the rasterized triangle. Interpolating before the
+            // warp would put a shelf in the air over a convex root on a bank.
+            let bend = |q: Vec3| {
+                let mut p = model.transform_point3(q);
+                if p.y < base.y + reach {
+                    let falloff = 1. - super::smooth(0., reach, p.y - base.y);
+                    p.y += falloff * (field.height(p.xz()) - floor).min(reach * 0.54);
+                }
+                p
+            };
+            let [p0, p1, p2] = [a, b, c].map(|q| bend(q.p()));
+            let p = p0 + u * (p1 - p0) + v * (p2 - p0);
+            // Transport the smooth normal through the same change of face.
+            let face = |ab: Vec3, ac: Vec3| ab.cross(ac).normalize_or_zero();
+            let original = face(model.transform_vector3(b.p() - a.p()), model.transform_vector3(c.p() - a.p()));
+            let seated = face(p1 - p0, p2 - p0);
+            let n = if original.is_normalized() && seated.is_normalized() {
+                Quat::from_rotation_arc(original, seated) * n
+            } else {
+                n
+            };
+            return (p, n);
+        }
+        (matrix.transform_point3(part.matrix.transform_point3(p)), n)
     }
 }
 
@@ -123,6 +157,8 @@ pub fn scatter(rule: &Scatter, transform: Mat4, field: Option<&Field>, host: Hos
     if rule.biome != 0 && field.is_none_or(|f| f.mask(rule.biome).is_none()) {
         return result;
     }
+    let contact = host.stand.map_or(host.mesh.contact, |(scatter, _)| scatter.contact);
+    let rooted = field.filter(|_| matches!(contact, Contact::Rooted | Contact::Embed));
     let mut tables = HashMap::new();
     let mut supports = Vec::new();
     if let Some((parents, stand)) = host.stand {
@@ -191,7 +227,7 @@ pub fn scatter(rule: &Scatter, transform: Mat4, field: Option<&Field>, host: Hos
             }
             result.tested += 1;
             let mut rng = Rng(hash(seed ^ key.wrapping_mul(0x71c78153)));
-            let (p, n) = table.pick(&mut rng, support.matrix);
+            let (p, n) = table.pick(&mut rng, support.matrix, rooted);
             if n.length_squared() < 0.9
                 || n.y < min_up - 1e-6
                 || n.y > max_up + 1e-6

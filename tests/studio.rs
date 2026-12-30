@@ -815,6 +815,67 @@ fn title_canopy_hands_off_both_scenes_without_advancing_the_survey() -> Result<(
 }
 
 #[test]
+#[ignore = "requires the sample and a Vulkan, DX12, or Metal device"]
+fn finish_each_trip_and_continue_from_the_results_screen() -> Result<()> {
+    use dreamlight::replay::{Playback, Tape};
+    let root = std::path::Path::new("projects/Stillwater");
+    let path = root.join("Canopy.dream");
+    let world = Scene::load(&path)?;
+    let mut editor = Editor::new(path, world.clone(), true);
+    editor.show_menu(0)?;
+    let mut app = Offscreen::new(editor, [1360, 820])?;
+    let enter = |pressed, repeat| Event::Key {
+        key: Key::Enter,
+        physical_key: Some(Key::Enter),
+        pressed,
+        repeat,
+        modifiers: Modifiers::NONE,
+    };
+    app.run(4)?;
+    for (slot, route, checks, label) in
+        [(0, "Canopy", 12, "Departure"), (1, "Sedge", 9, "Survey"), (2, "Sedge", 9, "Night")]
+    {
+        app.tick(vec![enter(true, false)], DT)?;
+        let g = app.studio.editor.game.as_mut().unwrap();
+        assert_eq!((g.scene.name.as_str(), g.ticks), (route, 0));
+        if slot != 0 {
+            assert_eq!(g.scene.get(961).unwrap().active, slot == 2);
+        }
+        let mut play = Playback::new(Tape::load(&root.join(format!("{route}.dlplay")))?, &g.scene)?;
+        while !play.done() {
+            play.advance(g, DT)?;
+        }
+        assert_eq!(play.checks, checks);
+        assert!(g.won && g.playing_sequence.is_none());
+        while !g.results_ready() && g.ticks < play.total + 120 {
+            g.advance(DT, Default::default());
+        }
+        assert!(g.results_ready());
+        // Repetition from skipping or holding the confirm key cannot
+        // dismiss the result. Only a new press may start the next trip.
+        app.tick(vec![enter(true, true)], DT)?;
+        app.tick(vec![enter(false, false)], DT)?;
+        app.run(26)?;
+        let e = &app.studio.editor;
+        assert!(e.game.as_ref().unwrap().results_ready());
+        assert!(!e.grab && !e.paused && e.scene == world);
+        if let Some(folder) = std::env::var_os("DREAMLIGHT_MENU_CAPTURES") {
+            app.save(&std::path::PathBuf::from(folder).join(format!("{label}Complete.png")))?;
+        }
+    }
+    key(&mut app, Key::Enter, false)?;
+    let e = &app.studio.editor;
+    let g = e.game.as_ref().unwrap();
+    assert!(e.grab && !g.won && g.score == 0 && g.scene.get(961).unwrap().active);
+    key(&mut app, Key::Escape, false)?;
+    click(&mut app, Pos2::new(217., 520.))?;
+    app.run(3)?;
+    assert_eq!(app.studio.editor.menu_index(), Some(2));
+    assert!(app.studio.editor.game.is_none());
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires a Vulkan, DX12, or Metal device"]
 fn edit_gravel_without_writing_a_recipe_until_generate() -> Result<()> {
     let tmp = tempfile::tempdir()?;

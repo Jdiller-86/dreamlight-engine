@@ -2,6 +2,7 @@
 mod crown;
 mod needles;
 mod plates;
+pub(crate) use plates::Relief;
 mod snag;
 mod stubs;
 mod sweep;
@@ -15,6 +16,10 @@ fn point(origin: Vec3, heading: f32, length: f32, height: f32) -> Vec3 {
 /// Generated families use independent seeds for the bark, the crown, and the
 /// lower branches. Adjusting the canopy leaves the trunk and collision size fixed.
 pub fn grow(spec: &Species, seed: u32) -> [Geometry; 3] {
+    grow_with_relief(spec, seed, None)
+}
+
+pub(crate) fn grow_with_relief(spec: &Species, seed: u32, relief: Option<&Relief>) -> [Geometry; 3] {
     let thin = spec.form != TreeForm::Redwood;
     let mut needles = Geometry::default();
     let mut wood = Geometry::default();
@@ -27,13 +32,28 @@ pub fn grow(spec: &Species, seed: u32) -> [Geometry; 3] {
             + lean * y * (0.5 + y / h)
     };
     let ribs = plates::Ribs::new(seed, radius, spec.rind, thin);
-    let sides = ribs.sides(thin);
-    let rings = if thin { 37 } else { 94 };
-    let roots = if thin { 5 } else { 10 };
+    let wound = plates::Wound::new(seed, radius, h, if thin { 0. } else { spec.rind });
+    let sides = if thin && relief.is_some() { 38 } else { ribs.sides() };
+    let detailed = !thin && relief.is_some();
+    let rings = if thin {
+        if relief.is_some() { 67 } else { 37 }
+    } else if detailed {
+        121
+    } else {
+        94
+    };
+    // Some stems have a few broad buttresses, others have a dense,
+    // twisting skirt. Give each toe a separate centerline and taper.
+    let roots = if thin { 5 } else { rng.range(6., 13.) as u32 };
+    let vigor = rng.range(0.67, 1.08) * (10. / roots as f32).sqrt();
+    let twist = rng.range(-0.31, 0.31);
+    let phase = rng.range(0., TAU);
     let mut toes = Vec::new();
     for i in 0..roots {
-        let a = (i as f32 + rng.range(-0.27, 0.27)) * TAU / roots as f32;
-        toes.push((a, rng.range(0.18, 0.89), rng.range(0.45, 0.98), rng.range(0.13, 0.25)));
+        let a = (i as f32 + rng.range(-0.34, 0.34)) * TAU / roots as f32 + phase;
+        let length = vigor * rng.range(0.17, 0.93);
+        let width = rng.range(0.086, 0.218);
+        toes.push((a, length, rng.range(0.36, 1.15), width, rng.range(-0.32, 0.32)));
     }
     let shape = |y: f32| {
         let t = (y / h).clamp(0., 1.);
@@ -49,12 +69,15 @@ pub fn grow(spec: &Species, seed: u32) -> [Geometry; 3] {
         let y = if j < below {
             let depth = (below - j) as f32 / below as f32;
             -depth.powf(1.58) * (radius * 2.82 + 0.19)
+        } else if detailed {
+            // Half the rings in the first fifth of the bole. Continue with
+            // the same derivative as the fine spacing gives way to the crown.
+            h * (0.37 * f + 2.52 * (f - 0.5).max(0.).powi(2))
         } else {
             f.powf(1.63) * h
         };
         let buried = (1. - smooth(-2.53, -0.4, y / radius)).clamp(0., 1.);
         let rise = shape(y);
-        let start = wood.vertices.len();
         for i in 0..=sides {
             let u = i as f32 / sides as f32;
             let section = ribs.sample(i, sides, y, rise);
@@ -66,25 +89,29 @@ pub fn grow(spec: &Species, seed: u32) -> [Geometry; 3] {
                 + (detail - 0.5) * 0.079
                 + (a * 3. + y * 0.11).sin() * 0.064;
             let mut flare = 0.;
-            for &(angle, scale, rate, width) in &toes {
-                let distance = (1. - (a - angle - (y * 0.08).sin() * 0.27).cos()).max(0.);
+            let turn = twist * (y * 0.43).sin();
+            for &(angle, scale, rate, width, bend) in &toes {
+                let curl = bend * (y * 0.89 + angle * 3.).sin() * 0.45;
+                let distance = (1. - (a - angle - turn - curl).cos()).max(0.);
                 let key = (-distance / (width * width)).exp();
                 flare += key * scale * (-rate * y.max(-0.44 * radius) / radius.max(0.52)).exp();
             }
             // A rounded toe keeps its silhouette at grade. The previous exponential
             // continued to widen into the air on the downhill side.
-            let buttress = 0.235 * (-0.84 * y.max(-0.22)).exp() + flare;
-            let depth =
-                1. + ridges * spec.furrows + spec.flare * buttress * (1. - 0.96 * buried) - 0.36 * buried;
+            let buttress = 0.216 * vigor * (-0.84 * y.max(-0.22)).exp() + flare;
+            let (injury, healing) = wound.shape((i % sides) as f32 * TAU / sides as f32, y);
+            let depth = 1. + injury + ridges * spec.furrows + spec.flare * buttress * (1. - 0.96 * buried)
+                - 0.36 * buried;
             let outward = Vec3::new(c, 0., s);
-            let p = at(y) + outward * (rise * depth + section.height);
+            let p = at(y) + outward * (rise * depth + section.height).max(rise * 0.26);
             let moss = (1. - smooth(-0.55, 2.55, y))
                 * smooth(0.35, 0.79, noise(Vec2::new(p.x + p.y * 0.23, p.z + p.y * 0.45), seed ^ 0x51));
             let shade = (0.93 + ridges + 0.21 * detail) * (1. - 0.44 * (1. - smooth(-0.45, 1.75, y)));
-            let color = Vec3::ONE.lerp(Vec3::new(0.78, 1.13, 0.56), moss * spec.moss) * shade * section.tint;
+            let color =
+                Vec3::ONE.lerp(Vec3::new(0.78, 1.13, 0.56), moss * spec.moss) * shade * section.tint * healing;
             let uv = Vec2::new(
                 u * bark_repeats + 0.007 * (y * 1.26 + 2. * s).sin() + 0.023 * (y * 0.31 + 3. * c).sin(),
-                (-y / (if thin { 1.19 } else { 1.71 }) + 0.25 * buttress * spec.flare * (1. - buried * 0.5))
+                (-y / (if thin { 1.19 } else { 1.71 }) + 0.13 * buttress * spec.flare * (1. - buried * 0.5))
                     + (a * 2. + y * 0.13).cos() * 0.082,
             );
             wood.vertices.push(Vertex::new(p, Vec3::ZERO, uv).color(color.extend(1.)));
@@ -94,9 +121,16 @@ pub fn grow(spec: &Species, seed: u32) -> [Geometry; 3] {
                 wood.indices.extend_from_slice(&[a, b, a + 1, b, b + 1, a + 1]);
             }
         }
-        if !thin {
-            let blend = (1. - smooth(0.4, 4.7, y / radius)) * 0.63;
-            plates::root_uv(&mut wood.vertices[start..], bark_repeats, blend);
+    }
+    let stride = (sides + 1) as usize;
+    if !thin {
+        plates::root_uv(&mut wood.vertices, stride, bark_repeats, radius);
+    }
+    if let Some(relief) = relief {
+        for row in wood.vertices.chunks_exact_mut(stride) {
+            let y = row[0].position[1];
+            let weight = (1. - smooth(5.3, 13., y)) * smooth(0.09, 0.65, shape(y));
+            relief.displace(row, at(y), weight * spec.rind);
         }
     }
     let trunk = wood.indices.len();
@@ -135,7 +169,8 @@ pub fn grow(spec: &Species, seed: u32) -> [Geometry; 3] {
     }
     let adapter =
         meshopt::VertexDataAdapter::new(bytemuck::cast_slice(&wood.vertices), size_of::<Vertex>(), 0).unwrap();
-    for (j, ratio) in [0.32, 0.075].into_iter().enumerate() {
+    let budgets = if detailed { [0.19, 0.038] } else { [0.32, 0.075] };
+    for (j, ratio) in budgets.into_iter().enumerate() {
         let indices = if j == 0 { &wood.indices[..] } else { &wood.indices[..trunk] };
         wood.lods[j] = meshopt::simplify(
             indices,

@@ -72,17 +72,22 @@ fn badge(p: &Painter, at: Pos2, anchor: Align2, label: &str, size: f32, color: C
     p.rect_filled(bounds.expand2(vec2(9., 5.)), 4., Color::from_black_alpha(168));
     p.galley(bounds.min, galley, color);
 }
-fn waypoint(p: &Painter, rect: Rect, cam: &Camera, target: Vec3, distance: f32) {
+fn waypoint(p: &Painter, rect: Rect, cam: &Camera, target: Vec3, distance: f32, edge_only: bool) {
     if rect.width() < 220. || rect.height() < 165. {
         return;
     }
     let direction = target - cam.position;
     let center = rect.center();
-    let inside = rect.shrink2(vec2(57., 81.));
+    let inside = rect.shrink2(vec2(57., 115_f32.min(rect.height() * 0.35)));
     let projected = (View { cam, rect }).project(target);
     let on_screen = projected.is_some_and(|pos| inside.contains(pos));
+    if edge_only && on_screen {
+        return;
+    }
+    // When a goal is behind the camera, indicate the shorter turn.
+    // A height difference alone should never point into the ground.
     let mut delta =
-        projected.map_or_else(|| vec2(direction.dot(cam.right()), -direction.dot(cam.up())), |v| v - center);
+        projected.map_or_else(|| if direction.dot(cam.right()) < 0. { -V::X } else { V::X }, |v| v - center);
     if delta.length_sq() < 0.01 {
         delta = V::X;
     }
@@ -1047,17 +1052,18 @@ impl Editor {
     }
     pub(super) fn play_view(&mut self, ui: &mut Ui, r: &mut Renderer, texture: eg::TextureId, dt: f32) {
         let pressed = |k| ui.input(|i| i.key_pressed(k));
+        let results = self.at_results();
         let settings = self.player_only && self.paused && self.front.settings;
-        if (pressed(Key::Escape) && !settings) || pressed(Key::F5) {
+        if !results && ((pressed(Key::Escape) && !settings) || pressed(Key::F5)) {
             if !self.player_only {
                 self.request(Command::Stop);
             } else {
                 self.pause(!self.paused);
             }
-        } else if pressed(Key::P) || pressed(Key::F6) {
+        } else if !results && (pressed(Key::P) || pressed(Key::F6)) {
             self.pause(!self.paused);
         }
-        if !self.player_only && pressed(Key::F10) {
+        if !results && !self.player_only && pressed(Key::F10) {
             self.pause(true);
             self.step_requested = true;
         }
@@ -1136,6 +1142,12 @@ impl Editor {
                 self.logs.pop_front();
             }
         }
+        let results = self.at_results();
+        if results && self.grab {
+            self.front.pause();
+            self.grab = false;
+            self.wait_for_click = false;
+        }
         let g = self.game.as_ref().unwrap();
         let (mut resume, mut quit, mut step) = (false, false, false);
         let ms = self.mean_ms();
@@ -1158,7 +1170,7 @@ impl Editor {
                         SUB,
                     );
                 }
-                if g.playing_sequence.is_none() && !self.paused {
+                if g.playing_sequence.is_none() && !self.paused && !g.finishing() {
                     let game = &g.scene.player;
                     if !game.objective.is_empty() {
                         let score = if game.goal > 0 {
@@ -1179,8 +1191,10 @@ impl Editor {
                             if g.won { MINT } else { TEXT },
                         );
                     }
-                    if let Some((point, range)) = g.waypoint() {
-                        waypoint(&p, rect, &g.camera, point, range);
+                    if g.interaction.is_none()
+                        && let Some((point, range)) = g.waypoint()
+                    {
+                        waypoint(&p, rect, &g.camera, point, range, g.guide.is_none());
                     }
                     if let Some(id) = g.pilot()
                         && let Some(e) = g.scene.get(id)
@@ -1288,7 +1302,7 @@ impl Editor {
                 response
             })
             .inner;
-        if self.paused && self.player_only {
+        if results || (self.paused && self.player_only) {
             self.pause_player(ui, r);
             return;
         }

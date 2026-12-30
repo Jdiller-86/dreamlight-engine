@@ -68,6 +68,46 @@ fn area_and_orientation_survive_anisotropic_transforms_and_slope_filters() -> Re
 }
 
 #[test]
+fn bark_decorations_follow_the_bent_triangle_on_a_bank() -> Result<()> {
+    let root = Path::new(".");
+    let mut model = assets::load(root, "cube")?;
+    let mut field = terrain::Field::load(&Terrain { size: 8., resolution: 32, ..Default::default() }, root)?;
+    // A curved bank distinguishes warping three corners from sampling the terrain
+    // at the interpolated site. The two top triangles share one sloping plane.
+    for z in 0..field.stride {
+        for x in 0..field.stride {
+            let p = field.point(x, z);
+            field.cells[z * field.stride + x].height = 0.5 * p.x + 0.4 * p.x * p.x;
+        }
+    }
+    let rule = Scatter { count: 100, slope: 40., offset: 0., ..foundation() };
+    let mesh = Mesh { contact: Contact::Rooted, ..Default::default() };
+    let run = |model: &assets::Model| {
+        surface::scatter(
+            &rule,
+            Mat4::IDENTITY,
+            Some(&field),
+            Host { mesh: &mesh, model, pose: Mat4::IDENTITY, stand: None },
+        )
+    };
+    for p in run(&model).points {
+        assert!((p.model.w_axis.y - 0.5).abs() < 1e-5);
+    }
+    model.parts[0].material.bark = Some(0.8);
+    let sites = run(&model).points;
+    assert_eq!(sites.len(), 100);
+    let t = 0.5 / 4.85;
+    let gain = 1. - t * t * (3. - 2. * t);
+    let normal = Vec3::new(-0.5 * gain, 1., 0.).normalize();
+    for p in sites {
+        let q = p.model.w_axis;
+        assert!((q.y - (0.5 + gain * (0.5 * q.x + 0.1))).abs() < 1e-5);
+        assert!(p.model.y_axis.truncate().abs_diff_eq(normal, 1e-5));
+    }
+    Ok(())
+}
+
+#[test]
 fn instance_density_omissions_and_parent_exceptions_survive_recooks() -> Result<()> {
     let model = assets::load(Path::new("."), "plane")?;
     let mesh = Mesh { source: "plane".into(), ..Default::default() };

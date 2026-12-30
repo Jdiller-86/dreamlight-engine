@@ -1,4 +1,6 @@
 //! Rebuild the old-growth forest and its playable survey route.
+#[path = "ridge/forest.rs"]
+mod forest;
 use anyhow::Result;
 use dreamlight::{geometry::BUILTINS, scene::*, terrain::Field};
 use glam::{Vec2, Vec3};
@@ -20,7 +22,7 @@ fn main() -> Result<()> {
     let path =
         PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "projects/Stillwater/Canopy.dream".into()));
     let terrain = Terrain {
-        shape: Landform::Ridge,
+        shape: Landform::Spur,
         seed: 195,
         size: 132.,
         resolution: 512,
@@ -226,31 +228,30 @@ fn main() -> Result<()> {
     plant(112, "redwood", -5.2, 4.5, 2, 0.71, 113., 2.);
     plant(113, "redwood", 8.5, 6., 1, 1.26, 34., -2.);
     plant(130, "snag", -3.4, -15.3, 0, 1.45, 94., -7.);
-    plant(131, "snag", 6.18, -14.52, 0, 0.79, 139., 4.6);
     plant(132, "snag", 5.82, -9.35, 3, 0.91, 246., 1.7);
     plant(133, "snag", 6.87, -10.57, 1, 0.83, 147., -1.5);
     plant(134, "snag", 5.96, -6.7, 0, 0.71, 238., 2.3);
-    plant(135, "snag", -2.586, -2.435, 1, 0.91, 254., -10.2);
+    plant(135, "snag", -3.04, -2.435, 1, 0.91, 254., -10.2);
     plant(136, "snag", -8., -4., 3, 1.2, 352., 13.);
     plant(137, "snag", 10.5, -27.6, 2, 1.07, 203., 1.);
     plant(138, "snag", -9.6, -22.91, 2, 1.41, 129., -11.);
     plant(150, "noble_fir", -5.21, -13.49, 0, 1.02, 236., -6.4);
-    plant(151, "noble_fir", -6.2, -7.75, 2, 1.12, 12., -11.);
+    plant(151, "noble_fir", -7.41, -6.39, 2, 1.12, 12., -11.);
     plant(152, "noble_fir", -3.57, -17.15, 2, 0.9, 176., -7.1);
-    plant(153, "noble_fir", -9., -18., 2, 1.23, 21., 0.);
+    plant(153, "noble_fir", -10.02, -19.82, 2, 1.23, 21., 0.);
     plant(154, "noble_fir", 1.28, -17.57, 0, 1.18, 76., -3.9);
     plant(155, "noble_fir", 3.62, -22.3, 1, 1.14, 61., 2.1);
-    plant(156, "noble_fir", 14.4, -9.65, 2, 0.92, 77., 4.);
+    plant(156, "noble_fir", 15.9, -8.83, 2, 0.92, 77., 4.);
     plant(157, "noble_fir", 15.34, -29.23, 0, 0.87, 8., 3.);
     plant(158, "noble_fir", 17.66, -44.83, 0, 1.39, 58., 1.);
     plant(159, "noble_fir", 13.3, -3.8, 0, 1.62, 246., -5.);
-    plant(160, "noble_fir", -3.35, 3.4, 1, 1.32, 105., -1.);
+    plant(160, "noble_fir", -2.66, 4., 1, 1.32, 105., -1.);
     plant(161, "noble_fir", 3.82, 1.23, 2, 1.12, 44., -9.);
-    plant(170, "hazel_tree", -3.8, -6.7, -1, 1.1, 348., -9.);
+    plant(170, "hazel_tree", -4.19, -6.7, -1, 1.1, 348., -9.);
     plant(171, "hazel_tree", -3.12, -12.8, -1, 0.96, 187., -2.);
-    plant(172, "hazel_tree", -8.3, -15., -1, 1.79, 196., 2.);
+    plant(172, "hazel_tree", -8.05, -13.84, -1, 1.79, 196., 2.);
     plant(173, "hazel_tree", 5.59, -8.29, -1, 0.69, 187., -5.);
-    plant(174, "hazel_tree", 6.72, -15., -1, 0.96, 144., 1.);
+    plant(174, "hazel_tree", 7.38, -13.57, -1, 0.96, 144., 1.);
     plant(175, "hazel_tree", -4., -3.8, -1, 1.21, 166., -13.8);
     plant(176, "hazel_tree", 0.08, -19.9, -1, 1.3, 83., -3.);
     plant(177, "hazel_tree", 11.2, -7.6, -1, 1.68, 62., -1.);
@@ -870,7 +871,7 @@ fn main() -> Result<()> {
                     r.range(1.06, 1.91) * 1.017
                 }
             }
-            "snag" => 0.145,
+            "snag" => 0.213,
             "conifer" => 0.48,
             k if k.contains("noble_fir") => 0.18,
             k if k.contains("hazel_tree") => 0.091,
@@ -888,7 +889,7 @@ fn main() -> Result<()> {
     cabin.body = Some(Body {
         motion: MotionType::Kinematic,
         offset: Vec3::Y * 2.18,
-        extents: Vec3::new(1.26, 1.19, 0.92),
+        extents: Vec3::new(1.435, 1.195, 1.042),
         ..Default::default()
     });
     cabin.sound = Some(Sound {
@@ -901,9 +902,9 @@ fn main() -> Result<()> {
     let dock = scene.get_mut(301).unwrap();
     dock.body =
         Some(Body { offset: Vec3::Y * 0.496, extents: Vec3::new(1.31, 0.31, 0.894), ..Default::default() });
-    let mut mast = Entity::new(304, "Anchor collider", Vec3::new(-1.88, 2.1, 0.));
+    let mut mast = Entity::new(304, "Anchor collider", Vec3::new(-1.946, 2.1, 0.));
     mast.parent = 301;
-    mast.body = Some(Body { extents: Vec3::new(0.16, 2.66, 0.61), ..Default::default() });
+    mast.body = Some(Body { extents: Vec3::new(0.238, 2.66, 0.693), ..Default::default() });
     scene.entities.push(mast);
     let mut ambience = Entity::new(401, "Crown wind", Vec3::ZERO);
     ambience.parent = 6;
@@ -937,6 +938,23 @@ fn main() -> Result<()> {
         scene.entities.push(pollen);
     }
     scene.player = Controller {
+        allow_flight: false,
+        area: Some(PlayArea {
+            radius: 2.80,
+            path: [
+                [0.45, 0.32],
+                [-0.56, -4.45],
+                [-0.88, -8.1],
+                [-0.57, -11.8],
+                [0.1, -14.45],
+                [1.28, -16.19],
+                [1.86, -16.98],
+            ]
+            .map(Vec2::from)
+            .to_vec(),
+        }),
+        completion: "Link restored".into(),
+        guide_goals: true,
         menu: Some(MainMenu {
             heading: "Canopy".into(),
             location: "Stillwater  /  Station 07".into(),
@@ -944,7 +962,7 @@ fn main() -> Result<()> {
                 MenuEntry {
                     title: "Walk the ridge".into(),
                     yaw: -5.,
-                    description: "Connect three relays to call the cable car.".into(),
+                    description: "Connect three relays to dispatch the cable car.".into(),
                     ..Default::default()
                 },
                 MenuEntry {
@@ -972,6 +990,13 @@ fn main() -> Result<()> {
         objective: "Bring the relays online".into(),
         ..Default::default()
     };
+    let receiver = dreamlight::assets::load(path.parent().unwrap(), "assets/instruments/field_receiver.glb")?;
+    let mount = dreamlight::supports::Mount {
+        tilt: 42.,
+        retract: 0.246,
+        extend: 0.204,
+        ..dreamlight::supports::Mount::detect(&receiver)?
+    };
     for (i, (x, z, angle, name)) in [
         (-2.32, -4.48, 27., "Connect lower relay"),
         (0.74, -10.12, -17., "Connect ridge relay"),
@@ -984,6 +1009,7 @@ fn main() -> Result<()> {
         let mut relay = Entity::new(id, name, at(x, z) - Vec3::Y * 0.036)
             .with_mesh("assets/instruments/field_receiver.glb");
         relay.parent = 5;
+        relay.mount = Some(mount.clone());
         relay.transform.rotation.y = angle;
         relay.transform.scale = Vec3::splat(0.76);
         relay.mesh.as_mut().unwrap().surface.weathering = 0.79;
@@ -1026,30 +1052,6 @@ fn main() -> Result<()> {
         });
     }
     scene.entities.push(goal);
-    for (id, x, z, yaw) in [(540, 2.57, -18.86, -22.), (541, 2.76, -19.64, 19.), (542, -3.72, -8.58, 34.)] {
-        let mut cargo = Entity::new(id, "Instrument case", at(x, z) - Vec3::Y * 0.033)
-            .with_mesh("assets/instruments/supply_case.glb");
-        cargo.parent = 5;
-        cargo.transform.rotation.y = yaw;
-        cargo.mesh.as_mut().unwrap().surface =
-            Surface { weathering: 0.95, tint: Vec3::new(0.94, 0.83, 0.69), ..Default::default() };
-        cargo.body =
-            Some(Body { extents: Vec3::new(0.43, 0.245, 0.29), offset: Vec3::Y * 0.245, ..Default::default() });
-        cargo.breakable = Some(Breakable {
-            health: 24.,
-            fragments: 17,
-            impulse: 3.26,
-            fracture: Fracture {
-                core: Core::Alloy,
-                tint: Vec3::new(0.235, 0.246, 0.253),
-                roughness: 0.41,
-                metal: 0.83,
-                ..Default::default()
-            },
-            ..Default::default()
-        });
-        scene.entities.push(cargo);
-    }
     let walk = Sequence {
         name: "Ridge walk".into(),
         duration: 17.5,
@@ -1806,7 +1808,13 @@ fn main() -> Result<()> {
     for id in [31, 32, 453] {
         scene.get_mut(id).unwrap().scatter.as_mut().unwrap().contact = Contact::Embed;
     }
-    let upper = Species { crown: 0.675, density: 0.78, branches: 51, ..Default::default() };
+    let upper = Species {
+        rind_map: "assets/materials/tree_bark_03".into(),
+        crown: 0.675,
+        density: 0.78,
+        branches: 51,
+        ..Default::default()
+    };
     let upper_key = dreamlight::project::save_species(path.parent().unwrap(), &upper)?;
     for id in [108, 109, 110, 111] {
         scene.get_mut(id).unwrap().mesh.as_mut().unwrap().source = upper_key.clone();
@@ -1837,7 +1845,7 @@ fn main() -> Result<()> {
     let finished =
         Field::build(land, path.parent().unwrap(), dreamlight::ecology::anchors(land, &scene, &scene.poses()))?;
     for e in &mut scene.entities {
-        if matches!(e.id,200..=298|500..=502|540..=542) {
+        if matches!(e.id,200..=298|500..=502) {
             let p = Vec2::new(e.transform.position.x, e.transform.position.z);
             e.transform.position.y += finished.height(p) - field.height(p);
         }
@@ -1878,6 +1886,17 @@ fn main() -> Result<()> {
             fade,
             gain: 1.,
         });
+    }
+    forest::plant(&mut scene, path.parent().unwrap())?;
+    // Reserve the footing under the trailhead sign without re-rolling
+    // the scree scattered over the rest of the slope.
+    let rocks = scene.get_mut(623).unwrap();
+    let rule = rocks.scatter.as_mut().unwrap();
+    for p in dreamlight::terrain::scatter(rule, rocks.transform.matrix(), Some(&finished)) {
+        let v = p.model.w_axis;
+        if Vec2::new(v.x, v.z).distance(Vec2::new(-0.39, 3.27)) < 0.86 {
+            rule.excluded.push(p.site);
+        }
     }
     // Wind carries fine needles further from the high redwood crowns.
     // The lower, broader hazel leaves cluster against the banks.
@@ -1927,14 +1946,7 @@ fn main() -> Result<()> {
     scene.environment.water_color = Vec3::new(0.094, 0.072, 0.038);
     scene.environment.wave_strength = 0.56;
     scene.terrain.as_mut().unwrap().biomes.extend([
-        Biome {
-            id: 22,
-            name: "Rainwater".into(),
-            relief: Relief::Pool,
-            rainfall: Rainfall { rain_mm: 9., ..Default::default() },
-            wetness: 0.067,
-            ..Default::default()
-        },
+        forest::shower(),
         Biome {
             id: 23,
             name: "Saturated soil".into(),
@@ -1957,6 +1969,7 @@ fn main() -> Result<()> {
     ]);
     surface_deposits(&mut scene);
     root_collars(&mut scene);
+    supplies(&mut scene);
     // Low vegetation responds to a passing person, independent of wind.
     for e in &mut scene.entities {
         let Some(mesh) = &mut e.mesh else { continue };
@@ -2090,6 +2103,57 @@ fn link_relays(scene: &mut Scene, root: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
+fn supplies(scene: &mut Scene) {
+    // Cut a small level patch for each rainproof case, including its
+    // corner guards. Leave the surrounding litter and slope intact.
+    for (i, (x, z, yaw, height)) in
+        [(2.37, -18.89, -12_f32, 3.19), (2.62, -19.78, 9., 3.19), (-2.43, -3.31, 18., 1.01)]
+            .into_iter()
+            .enumerate()
+    {
+        let id = 540 + i as Id;
+        let center = Vec2::new(x, z);
+        let (sin, cos) = yaw.to_radians().sin_cos();
+        let axis = Vec2::new(cos, -sin) * 0.25;
+        scene.terrain.as_mut().unwrap().biomes.push(Biome {
+            id: 30 + i as Id,
+            name: format!("Supply staging {}", i + 1),
+            domain: Domain::Corridor,
+            points: vec![center - axis, center + axis],
+            band: Vec2::new(0., 0.565),
+            feather: 0.32,
+            relief: Relief::Level,
+            height,
+            clear: 1.,
+            material: Some(1),
+            coverage: 0.53,
+            ..Default::default()
+        });
+        let mut cargo = Entity::new(id, "Instrument case", Vec3::new(x, height - 0.022, z))
+            .with_mesh("assets/instruments/supply_case.glb");
+        cargo.parent = 5;
+        cargo.transform.rotation.y = yaw;
+        cargo.mesh.as_mut().unwrap().surface =
+            Surface { weathering: 0.95, tint: Vec3::new(0.94, 0.83, 0.69), ..Default::default() };
+        cargo.body =
+            Some(Body { extents: Vec3::new(0.43, 0.245, 0.29), offset: Vec3::Y * 0.245, ..Default::default() });
+        cargo.breakable = Some(Breakable {
+            health: 24.,
+            fragments: 17,
+            impulse: 3.26,
+            fracture: Fracture {
+                core: Core::Alloy,
+                tint: Vec3::new(0.235, 0.246, 0.253),
+                roughness: 0.41,
+                metal: 0.83,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        scene.entities.push(cargo);
+    }
+}
+
 // Shape the soil around the actual intersection of the giants and the
 // existing hillside. Project only hand-placed hosts to break feedback.
 fn root_collars(scene: &mut Scene) {
@@ -2123,9 +2187,13 @@ fn root_collars(scene: &mut Scene) {
     m.surface.tint = Vec3::new(0.656, 0.638, 0.453);
     m.surface.ground_blend = 0.054;
     m.surface.uv_scale = Vec2::new(1.14, 1.376);
+    m.lod_bias = 0.675;
+    m.full_detail = 3.2;
     m.surface.normal = 1.64;
     let r = e.scatter.as_mut().unwrap();
     r.biome = 25;
+    r.taper = 0.22;
+    r.distance = 16.;
     r.seed = 4671;
     r.radius = 22.;
     r.scale = Vec2::new(0.682, 1.089);
@@ -2377,7 +2445,7 @@ fn dress_supports(scene: &mut Scene) {
     // One layer per group of generated rocks, windfalls and stumps.
     // Near individual trees also get lighter fronds between the rosettes.
     for (i, (parent, density, height, max_tilt)) in [
-        (100, 340., 2.7, 91.),
+        (100, 194., 2.7, 91.),
         (15, 75., 1.4, 80.),
         (16, 92., 1.1, 92.),
         (17, 83., 1.9, 64.),
@@ -2399,8 +2467,14 @@ fn dress_supports(scene: &mut Scene) {
         s.slope = max_tilt;
         s.spacing = if parent == 100 { 0.018 } else { 0.031 };
         s.scale = if tree { Vec2::new(0.46, 1.14) } else { Vec2::new(0.7, 1.56) };
-        s.offset = -0.002;
-        s.clumping = if tree { 0.84 } else { 0.76 };
+        s.offset = if parent == 100 { -0.005 } else { -0.002 };
+        s.clumping = if parent == 100 {
+            0.79
+        } else if tree {
+            0.84
+        } else {
+            0.76
+        };
         s.stain = Some(Stain {
             radius: 0.066,
             tint: Vec3::new(0.032, 0.041, 0.005),
@@ -2414,7 +2488,13 @@ fn dress_supports(scene: &mut Scene) {
             surface.slot = "Bark".into();
         }
         surface.height.y = height;
-        surface.patch = if tree { 0.26 } else { 0.37 };
+        surface.patch = if parent == 100 {
+            0.315
+        } else if tree {
+            0.26
+        } else {
+            0.37
+        };
         if parent != 100 {
             surface.bias = 0.44;
             surface.aspect = -131.;
@@ -2427,11 +2507,12 @@ fn dress_supports(scene: &mut Scene) {
             let s = fronds.scatter.as_mut().unwrap();
             s.variants = 12;
             s.stain = None;
-            s.density = 288.;
+            s.density = 139.;
             s.spacing = 0.017;
             s.scale = Vec2::new(0.67, 1.36);
-            s.offset = -0.004;
-            s.clumping = 0.815;
+            s.offset = -0.005;
+            s.clumping = 0.79;
+            s.on_mesh.as_mut().unwrap().patch = 0.26;
             scene.entities.push(fronds);
         }
         scene.entities.push(layer);
@@ -2442,9 +2523,11 @@ fn dress_supports(scene: &mut Scene) {
                 s.on_mesh.as_mut().unwrap().slot = "Bark".into();
             }
             s.seed = parent * 1854;
-            s.density = if parent == 100 { 3.27 } else { 1.38 };
-            s.clumping = 0.69;
-            s.scale = Vec2::new(0.72, 1.59);
+            s.density = if parent == 100 { 2.16 } else { 1.21 };
+            s.clumping = 0.855;
+            s.scale = Vec2::new(0.64, 1.18);
+            s.on_mesh.as_mut().unwrap().patch = 0.499;
+            s.offset = -0.005;
             s.stain = Some(Stain {
                 radius: 0.064,
                 tint: Vec3::new(0.037, 0.018, 0.009),

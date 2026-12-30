@@ -479,6 +479,7 @@ impl Editor {
         Ok(())
     }
     pub fn play(&mut self, r: &mut Renderer) -> Result<()> {
+        self.front.slot = 0;
         self.front.cover = None;
         self.bench.close(r);
         self.gallery.close(r);
@@ -513,6 +514,7 @@ impl Editor {
         self.sequencer.scrub = false;
         self.help = false;
         r.effects.clear();
+        r.reset_history();
         r.invalidate_shadows();
         self.log("Playing a copy of the scene");
     }

@@ -207,6 +207,48 @@ mod conifers {
     }
 
     #[test]
+    fn a_relief_scan_displaces_lower_bark_and_preserves_the_seam() -> anyhow::Result<()> {
+        use dreamlight::{assets, project};
+        use image::{GrayImage, Luma};
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let maps = root.join("rind");
+        std::fs::create_dir(&maps)?;
+        let tree =
+            Species { variants: 1, branches: 0, deadwood: 0., rind_map: "rind".into(), ..Default::default() };
+        let scan = GrayImage::from_pixel(128, 128, Luma([127]));
+        scan.save(maps.join("diff.png"))?;
+        scan.save(maps.join("height.png"))?;
+        let key = project::save_species(root, &tree)?;
+        let flat = assets::load(root, &key)?;
+        let stepped = GrayImage::from_fn(128, 128, |x, y| Luma([if x / 21 == y / 23 { 28 } else { 188 }]));
+        stepped.save(maps.join("height.png"))?;
+        let carved = assets::load(root, &key)?;
+        let a = &flat.parts[0].geometry;
+        let b = &carved.parts[0].geometry;
+        assert_eq!(a.indices, b.indices);
+        let mut displaced = 0;
+        for (u, v) in a.vertices.iter().zip(&b.vertices) {
+            assert_eq!(u.uv, v.uv);
+            assert_eq!(u.position[1], v.position[1]);
+            if u.position[1] >= 13. {
+                assert_eq!(u.position, v.position);
+            }
+            if (0.0..5.).contains(&u.position[1]) && v.p().distance(u.p()) > 0.002 {
+                displaced += 1;
+            }
+        }
+        assert!(displaced > 500);
+        let stride = b.vertices.iter().position(|v| v.position[1] != b.vertices[0].position[1]).unwrap();
+        for row in b.vertices.chunks(stride) {
+            assert_eq!(row[0].position, row[stride - 1].position);
+            assert_eq!(row[0].tangent, row[stride - 1].tangent);
+            assert!(row.windows(2).all(|p| p[0].uv[0] < p[1].uv[0]));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn changing_bark_preserves_the_canopy_and_attachment_sites() {
         let (mut tree, seed) = (Species::default(), 98332);
         let [before, arms, leaves] = grow(&tree, seed);

@@ -45,7 +45,9 @@ pub(super) fn sweep(mesh: &mut Geometry, knots: &[Knot], kind: Shoot, tint: Vec3
     if knots.len() < 2 {
         return;
     }
+    let snapped = broken && knots.last().unwrap().radius > 0.018;
     let sides = match kind {
+        Shoot::Limb if snapped => 12,
         Shoot::Limb => 6,
         Shoot::Carrier | Shoot::Branch => 4,
         Shoot::Twig => 3,
@@ -73,7 +75,16 @@ pub(super) fn sweep(mesh: &mut Geometry, knots: &[Knot], kind: Shoot, tint: Vec3
             let (sn, cs) = (u * TAU).sin_cos();
             let radial = right * cs + binormal * sn;
             let n = (radial + dir * taper).normalize_or(radial);
-            let p = knot.p + radial * knot.radius;
+            // Follow the split grain rather than ending every snapped limb
+            // on a plane. The cap below reuses this exact torn perimeter.
+            let end = snapped && i + 1 == knots.len();
+            let tear = if end {
+                let phase = offset.x * TAU;
+                (3. * sn + phase).sin() * 0.23 + (cs * 6.8 - sn * 3.77 + phase).cos() * 0.39
+            } else {
+                0.
+            };
+            let p = knot.p + (radial + dir * tear) * knot.radius;
             let uv = offset + Vec2::new(u * (knots[0].radius * 6.4).clamp(0.041, 1.), -height);
             mesh.vertices.push(Vertex::new(p, n, uv).color(color));
         }
@@ -96,7 +107,24 @@ pub(super) fn sweep(mesh: &mut Geometry, knots: &[Knot], kind: Shoot, tint: Vec3
             cross(&mut mesh.lods[1], previous[1], start, sides);
             previous[1] = start;
         }
-        if tip && broken {
+        if tip && snapped {
+            let cap = mesh.vertices.len() as u32;
+            let weathered = Vec3::new(1.38, 1.28, 1.13) * tint;
+            for j in 0..sides {
+                let p = mesh.vertices[(start + j) as usize].p();
+                let delta = p - knot.p;
+                let radial = Vec2::new(delta.dot(right), delta.dot(binormal));
+                let age = 0.73 + 0.44 * delta.dot(dir) / knot.radius;
+                mesh.vertices
+                    .push(Vertex::new(p, dir, offset + radial * 1.8).color((weathered * age).extend(color.w)));
+                let next = cap + (j + 1) % sides;
+                mesh.indices.extend([cap + sides, cap + j, next]);
+            }
+            mesh.vertices.push(
+                Vertex::new(knot.p - dir * knot.radius * 0.22, dir, offset)
+                    .color((weathered * 0.34).extend(color.w)),
+            );
+        } else if tip && broken {
             for j in 1..sides - 1 {
                 mesh.indices.extend_from_slice(&[start, start + j, start + j + 1]);
             }

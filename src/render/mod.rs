@@ -278,7 +278,11 @@ impl Renderer {
             uniform.air = [air.range, air.detail, 1. / air.scale.max(0.01), air.lights];
         }
         let phase = self.history.sample(scene, camera, options, &mut uniform);
-        queue.previous_plants = if uniform.temporal[3] > 0. { self.history.plants } else { queue.plants };
+        let motion = phase.is_some() && uniform.temporal[3] > 0.;
+        if motion {
+            queue.previous_eye = glam::Vec3::from_slice(&uniform.prev_eye);
+        }
+        queue.previous_plants = if motion { self.history.plants } else { queue.plants };
         self.inverse_view = glam::Mat4::from_cols_array_2d(&uniform.inv_vp);
         queue.buckets = std::mem::take(&mut self.batches);
         queue.solo_light = options.solo_light;

@@ -355,45 +355,54 @@ fn bracket(g: &mut Geometry, m: &Litter, r: &mut Rng, p: Vec3, heading: f32, len
     let down = direction(heading);
     let side = down.cross(Vec3::Y);
     let phase = r.range(0., TAU);
-    let width = len * m.width * r.range(0.76, 1.3);
-    let rust = color(r, Vec3::new(0.104, 0.038, 0.009), Vec3::new(0.255, 0.123, 0.045));
-    let cream = Vec3::new(0.60, 0.444, 0.236) * r.range(0.72, 1.);
+    let width = len * m.width * r.range(0.81, 1.54);
+    let thick = r.range(0.61, 1.37);
+    let tilt = r.range(-0.19, 0.18);
+    let lip = r.range(0.91, 0.973);
+    let rust = color(r, Vec3::new(0.062, 0.017, 0.006), Vec3::new(0.215, 0.089, 0.021));
+    let cream = Vec3::new(0.52, 0.366, 0.187) * r.range(0.69, 1.);
     let rows = [
-        (0.012, -0.048, rust * 0.24),
-        (0.46, -0.123, rust * 0.69),
-        (0.68, -0.1, rust * 1.33),
-        (0.887, -0.051, rust * 0.76),
-        (0.969, -0.026, cream),
-        (1., 0., cream * 0.86),
-        (0.951, 0.048, cream * 0.82),
-        (0.47, 0.117, cream * 0.54),
-        (0.01, 0.18, rust * 0.2),
+        (0.01, -0.305, rust * 0.25),
+        (0.27, -0.277, rust * 0.68),
+        (0.48, -0.202, rust * 0.89),
+        (0.72, -0.128, rust * 1.24),
+        (lip - 0.051, -0.084, rust * 1.14),
+        (lip, -0.072, cream * 0.74),
+        (0.99, -0.037, cream),
+        (1., 0., cream * 0.96),
+        (0.953, 0.067, cream * 0.79),
+        (0.77, 0.101, cream * 0.68),
+        (0.413, 0.171, cream * 0.43),
+        (0.01, 0.232, rust * 0.53),
     ];
     let start = g.vertices.len() as u32;
-    let steps = 15;
+    let steps = 26;
     for i in 0..=steps {
         let u = i as f32 / steps as f32;
-        let a = (u - 0.5) * 3.32;
+        let a = (u - 0.5) * 3.63;
         let (s, c) = a.sin_cos();
         let scallop =
-            1. + 0.047 * (a * 9. + phase).cos() + 0.057 * (a * 4. - phase).sin() + r.range(-0.029, 0.029);
-        let wave = (0.065 * (a * 3. + phase).sin() + 0.025 * (a * 11. + phase).sin()) * m.curl;
+            1. + 0.039 * (a * 9. + phase).cos() + 0.095 * (a * 3. - phase).sin() + r.range(-0.023, 0.023);
+        let wave = (0.061 * (a * 3. + phase).sin() + 0.023 * (a * 11. + phase).sin()) * m.curl + tilt * s;
         for (j, &(radius, y, col)) in rows.iter().enumerate() {
             let reach = radius * scallop;
-            let pos = p
+            // Siblings share a buried holdfast. Their rims may spread out
+            // without their bases drifting off either side of a narrow rib.
+            let pos = p * (0.21 + 0.79 * radius)
                 + side * (s * width * reach)
-                + Vec3::Y * (len * (c * reach - 0.115))
-                + down * (len * (y + wave * reach + 0.065 * s * s));
+                + Vec3::Y * (len * (c * reach - 0.181) - 0.28 * p.length() * (1. - radius))
+                + down * (len * (y * thick + wave * reach + 0.124 * s * s * radius));
             let out = Vec3::Y * c + side * s;
             let n = match j {
-                0..=2 => -down - out * 0.05,
-                3 => -down + out * 0.3,
-                4 => -down + out,
-                5 => out,
-                6 => down + out * 0.7,
-                _ => down + out * 0.21,
+                0..=3 => -down + out * 0.28,
+                4..=5 => -down + out * 0.49,
+                6 => -down + out,
+                7 => out,
+                8 => down + out * 0.94,
+                _ => down + out * 0.17,
             };
-            g.vertices.push(Vertex::new(pos, n.normalize(), Vec2::new(u, reach)).color(col.extend(1.)));
+            let cap = if j < 8 { u } else { -1. - u };
+            g.vertices.push(Vertex::new(pos, n.normalize(), Vec2::new(cap, radius)).color(col.extend(1.)));
             if i > 0 && j > 0 {
                 let b = start + i * rows.len() as u32 + j as u32;
                 let a = b - rows.len() as u32;
@@ -433,7 +442,8 @@ pub fn ground_cover(m: &Litter, variant: u32) -> Geometry {
         let u = (i as f32 + r.unit()) / count as f32;
         let distance = r.unit().powf(0.71) * m.radius;
         let offset = r.circle() * distance;
-        let point = Vec3::new(offset.x, 0., offset.y);
+        let point =
+            if m.kind == Debris::Brackets && i == 0 { Vec3::ZERO } else { Vec3::new(offset.x, 0., offset.y) };
         let angle = main + r.range(-PI, PI) * (1. - m.alignment);
         let len = m.length.x + (m.length.y - m.length.x) * (1. - u).powf(1.75);
         let start = g.indices.len();

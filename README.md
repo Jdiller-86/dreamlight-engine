@@ -4,16 +4,19 @@ Dreamlight is an open 3D engine for building and playing detailed outdoor scenes
 
 ![Canopy, rendered by Dreamlight. Three survey relays lead up a redwood trail to a cable car.](docs/canopy.png)
 
-[Download the Windows alpha](https://github.com/Jdiller-86/dreamlight-engine/releases/tag/v0.1.0-alpha.1) · [First project](docs/guide.md) · [Rendering notes](docs/rendering.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)
+[Download the published Windows Alpha 1](https://github.com/Jdiller-86/dreamlight-engine/releases/tag/v0.1.0-alpha.1) · [First project](docs/guide.md) · [Rendering notes](docs/rendering.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)
 
 ## Play Canopy
+
+These instructions describe the current source and Alpha 2 builds. The older Alpha 1 download predates the marked trail, route guidance and finish screens.
 
 Choose **Walk the ridge** to reconnect a cable car station or **Pilot Sedge** to drive a six-legged survey rig. **[Night shift](docs/guide.md#relight-a-scene)** takes the same survey into dusk. Use the mouse or the arrow keys and **Enter**. **Esc** pauses the game. Switch routes from **Start screen** or choose **Settings** to change graphics, volume and mouse controls.
 
 - For the standalone Windows build, extract the whole Canopy archive and start `Canopy.exe`. Keep the adjacent `Canopy.dlpak` with it.
 - For editing, extract the Studio archive to a writable folder, start `Dreamlight.exe` and press **F5**. **Esc** returns to the editor. Select **Player & camera → Start screen → Preview** to [edit and test the menu](docs/guide.md#build-a-start-screen).
 - On foot, follow the trail uphill. Aim at each blue relay lens and press **E** when prompted. Look behind you on soft ground to see your tracks.
-- Move with **WASD**, look with the mouse, sprint with **Shift** and jump with **Space**. Press **R** to respawn, **F** to fly or walk on the ridge, and **Enter** to skip the departure shot.
+- Move with **WASD**, look with the mouse, sprint with **Shift** and jump with **Space**. Press **R** to respawn. An arrow points to a missed relay when it leaves your view. **Enter** skips the departure shot.
+- The trailhead and guard cables mark the survey route. After the last objective, choose the next trip, play again or return to the start screen. Use the Studio camera to explore beyond the trail.
 
 ## Meet Sedge
 

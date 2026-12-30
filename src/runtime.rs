@@ -90,6 +90,7 @@ pub struct Game {
     pub ticks: u64,
     pub score: u32,
     pub won: bool,
+    completed_at: Option<f32>,
     pub message: String,
     pub interaction: Option<Id>,
     pub guide: Option<(Id, f32)>,
@@ -161,6 +162,7 @@ impl Game {
             ticks: 0,
             score: 0,
             won: false,
+            completed_at: None,
             message: String::new(),
             interaction: None,
             guide: None,
@@ -333,6 +335,11 @@ impl Game {
         let mut delta = motion.clamp_length_max(1.) * STEP * speed;
         if self.flying {
             self.camera.position += delta;
+            if let Some(area) = &cfg.area {
+                let p = area.constrain(self.camera.position.xz(), cfg.radius);
+                self.camera.position.x = p.x;
+                self.camera.position.z = p.y;
+            }
         } else {
             if input.jump && self.grounded {
                 self.vertical_speed = cfg.jump;
@@ -341,7 +348,20 @@ impl Game {
             self.vertical_speed = (self.vertical_speed - cfg.gravity * STEP).max(-46.);
             delta.y = self.vertical_speed * STEP;
             let fall_speed = if self.grounded { 0. } else { -self.vertical_speed };
+            // Constrain the intended step before collision. Otherwise
+            // stepping around a trunk and projecting back onto the path
+            // can push the capsule through the far side of the trunk.
+            if let Some(area) = &cfg.area {
+                let p = area.constrain((previous + delta).xz(), cfg.radius) - previous.xz();
+                delta.x = p.x;
+                delta.z = p.y;
+            }
             let (mut eye, grounded, touched) = self.physics.walk(cfg, previous, delta);
+            if let Some(area) = &cfg.area {
+                let p = area.constrain(eye.xz(), cfg.radius);
+                eye.x = p.x;
+                eye.z = p.y;
+            }
             self.grounded = grounded && self.vertical_speed <= 0.;
             if let Some(f) = &self.field
                 && f.contains(eye.xz())
@@ -398,7 +418,34 @@ impl Game {
     /// A waypoint follows the animated object. Its distance is measured
     /// from the player or linked machine, independent of camera zoom.
     pub fn waypoint(&self) -> Option<(Vec3, f32)> {
-        let (id, raise) = self.guide?;
+        let Some((id, raise)) = self.guide else {
+            if !self.scene.player.guide_goals || self.won || self.interaction.is_some() {
+                return None;
+            }
+            let poses = self.scene.poses();
+            let from = self.player_position();
+            let (target, range) = self
+                .scene
+                .entities
+                .iter()
+                .filter_map(|e| {
+                    let p = poses.get(&e.id)?;
+                    if !p.active
+                        || !p.visible
+                        || !e.rules.iter().enumerate().any(|(i, r)| {
+                            r.when == Trigger::Interact
+                                && r.action == Action::Score
+                                && self.trigger_logic.eligible(e.id, i, r)
+                        })
+                    {
+                        return None;
+                    }
+                    let q = e.body.as_ref().map_or(p.position(), |b| p.model.transform_point3(b.offset));
+                    Some((q, q.distance(from)))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))?;
+            return Some((target, range));
+        };
         let pose = *self.scene.poses().get(&id)?;
         if !pose.active {
             return None;
@@ -882,7 +929,37 @@ impl Game {
             }
         }
     }
+    pub fn finishing(&self) -> bool {
+        self.won && !self.scene.player.completion.is_empty()
+    }
+
+    /// Let the final contact settle. A running sequence owns the camera
+    /// until it finishes or is explicitly skipped.
+    pub fn results_ready(&self) -> bool {
+        self.completed_at.is_some_and(|t| self.time - t >= 1.35)
+    }
+
+    pub fn results_opacity(&self) -> f32 {
+        self.completed_at.map_or(0., |t| crate::terrain::smooth(1.35, 1.74, self.time - t))
+    }
+
     fn tick(&mut self, input: &Input) {
+        let finishing = self.finishing();
+        let end_input;
+        let input = if finishing {
+            end_input = Input {
+                keys: input
+                    .keys
+                    .iter()
+                    .filter(|k| self.playing_sequence.is_some() && k.eq_ignore_ascii_case("Enter"))
+                    .cloned()
+                    .collect(),
+                ..Default::default()
+            };
+            &end_input
+        } else {
+            input
+        };
         if input.respawn {
             self.respawn();
         }
@@ -895,7 +972,9 @@ impl Game {
         self.drive(input, self.playing_sequence.is_none());
         if self.playing_sequence.is_none() && self.pilot().is_none() {
             self.move_player(input);
-            self.autofocus();
+            if !finishing {
+                self.autofocus();
+            }
             if self.flying { self.passage.clear() } else { self.passage.advance(self.camera.position) }
         } else {
             self.passage.clear();
@@ -1024,7 +1103,9 @@ impl Game {
                 if self.playing_sequence.is_none() {
                     self.vertical_speed = 0.;
                     self.grounded = false;
-                    self.camera.lens = self.scene.spawn.lens.clone();
+                    if !self.finishing() {
+                        self.camera.lens = self.scene.spawn.lens.clone();
+                    }
                 }
             } else {
                 self.playing_sequence = None;
@@ -1049,6 +1130,11 @@ impl Game {
                     true
                 }
             });
+        }
+        if self.finishing() && self.playing_sequence.is_none() {
+            self.completed_at.get_or_insert(self.time);
+        } else {
+            self.completed_at = None;
         }
         self.sounds.truncate(256);
         self.bursts.truncate(256);

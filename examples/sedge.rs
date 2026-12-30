@@ -70,13 +70,7 @@ fn pickup(scene: &mut Scene, field: &Field, id: Id, point: Vec2, number: u32) {
         mesh.cast_shadows = false;
         mesh.surface.tint = hue;
         mesh.surface.emission = hue * 5.;
-        rail.light = Some(Light {
-            color: hue,
-            intensity: 0.69,
-            range: 1.85,
-            flicker: if i == 1 { 0.14 } else { 0. },
-            ..Default::default()
-        });
+        rail.light = Some(Light { color: hue, intensity: 0.69, range: 1.85, ..Default::default() });
         scene.entities.push(rail);
     }
 }
@@ -170,14 +164,14 @@ fn main() -> Result<()> {
     scene.prefabs.clear();
     scene.entities.retain(|e| !(500..=530).contains(&e.id));
     scene.get_mut(5).unwrap().name = "Field service".into();
-    for rock in [17, 623] {
-        scene.get_mut(rock).unwrap().body = Some(Body { shape: Collider::Hull, ..Default::default() });
-    }
     let terrain = scene.terrain.as_ref().unwrap();
     let field = Field::build(terrain, root, ecology::anchors(terrain, &scene, &scene.poses()))?;
     let model = assets::load(root, MODEL)?;
     let mut gait = Walker {
         speed: 1.25,
+        // The hill rises well above the road on the left. Keep the
+        // orbit above bracken even as the arm retracts against a trunk.
+        drive: dreamlight::walker::Drive { clearance: 1.97, probe: 0.27, ..Default::default() },
         stride: 1.,
         pressure: 1.46,
         settlement: 0.0075,
@@ -259,6 +253,12 @@ fn main() -> Result<()> {
         Rule { when: Trigger::Arrive, action: Action::SetVariable, text: "ready".into(), ..Default::default() },
         Rule { when: Trigger::Arrive, action: Action::PlaySound, text: "switch".into(), ..Default::default() },
         Rule { when: Trigger::Arrive, action: Action::Guide, value: 1.73, ..Default::default() },
+        Rule {
+            when: Trigger::Arrive,
+            action: Action::Objective,
+            text: "Link to Sedge".into(),
+            ..Default::default()
+        },
     ];
     let link = Rule {
         when: Trigger::Interact,
@@ -323,15 +323,19 @@ fn main() -> Result<()> {
         vec![Sequence { name: "Downhill".into(), duration: 10.23, tracks: vec![survey], ..Default::default() }];
     scene.camera.position = Vec3::new(-1.58, 2.42, -4.627);
     scene.camera.yaw = 26.;
-    scene.camera.pitch = -10.;
+    // Keep the car roof and suspended running gear above the rig in view
+    // through the full title pan, including the first frames of the orbit.
+    scene.camera.pitch = -6.;
     scene.camera.roll = 0.;
-    scene.camera.fov = 48.;
+    scene.camera.fov = 52.;
     scene.post.aperture = 0.;
     scene.post.vignette = 0.14;
     scene.spawn =
         Camera { position: Vec3::new(-0.04, 1.9, 0.), yaw: 0., pitch: 4., fov: 59., ..Default::default() };
-    scene.player.objective = "Meet Sedge at the foot of the trail".into();
+    scene.player.objective = "Wait here for Sedge".into();
     scene.player.goal = 3;
+    scene.player.guide_goals = false;
+    scene.player.completion = "Survey complete".into();
     scene.player.damage = 0.;
     scene.player.allow_flight = false;
     scene.player.reach = 3.7;

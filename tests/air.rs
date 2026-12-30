@@ -111,3 +111,52 @@ fn shaped_volumes_follow_hierarchy_clear_and_scatter_point_light() -> Result<()>
     assert!(center(&mut r, &s)?[0] > 110);
     Ok(())
 }
+
+#[test]
+#[ignore = "renders a full temporal cycle in the Canopy project on a GPU"]
+fn sunlight_stays_still_between_the_trees_after_departure() -> Result<()> {
+    let root = Path::new("projects/Stillwater");
+    let mut scene = Scene::load(&root.join("Canopy.dream"))?;
+    let shot = scene.sequences.iter().find(|s| s.name == "Departure").unwrap();
+    shot.apply(shot.duration, &mut scene.camera, &mut scene.entities);
+    scene.camera.lens = None;
+    scene.post.aperture = 0.;
+    scene.environment.wind = 0.;
+    let opts = Options { quality: Quality::High, time: shot.duration, ..Default::default() };
+    let mut r = Renderer::new(Gpu::headless()?, root, [1280, 684], opts.quality, &scene.environment.sky)?;
+    for _ in 0..20 {
+        r.render(&scene, &scene.camera, &opts)?;
+    }
+    // The mean over the entire beam barely changed even when individual
+    // cells flashed. Track peak-to-peak luminance in small patches instead.
+    let mut ranges = [(255_f32, 0_f32); 28 * 19];
+    for _ in 0..20 {
+        r.render(&scene, &scene.camera, &opts)?;
+        let image = r.capture()?;
+        for (i, (min, max)) in ranges.iter_mut().enumerate() {
+            let x = 273 + i as u32 % 28 * 6;
+            let y = 77 + i as u32 / 28 * 6;
+            let mut sum = 0.;
+            for row in y..y + 6 {
+                for col in x..x + 6 {
+                    let [r, g, b, _] = image.get_pixel(col, row).0;
+                    sum += 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
+                }
+            }
+            *min = min.min(sum / 36.);
+            *max = max.max(sum / 36.);
+        }
+    }
+    let mut brightness = ranges.map(|(a, b)| (a + b) * 0.5);
+    brightness.sort_by(f32::total_cmp);
+    let n = ranges.len();
+    assert!(brightness[9 * n / 10] - brightness[n / 10] > 15., "missing light / shadow contrast");
+    let mut swing = ranges.map(|(a, b)| b - a);
+    swing.sort_by(f32::total_cmp);
+    assert!(
+        swing[n / 2] < 2. && swing[9 * n / 10] < 6.,
+        "beam variation {:?}",
+        [swing[n / 2], swing[9 * n / 10]]
+    );
+    Ok(())
+}

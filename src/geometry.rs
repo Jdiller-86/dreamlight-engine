@@ -177,6 +177,7 @@ mod litter;
 pub use litter::ground_cover;
 mod redwood;
 pub use redwood::grow;
+pub(crate) use redwood::{Relief, grow_with_relief};
 pub const BUILTINS: &[&str] = &[
     "cube",
     "sphere",

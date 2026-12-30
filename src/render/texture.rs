@@ -9,6 +9,14 @@ use rayon::prelude::*;
 use std::{collections::HashMap, path::Path};
 use wgpu as w;
 
+/// Packed local contrast and tangent XY. Soil uses the last channel for
+/// roughness, while the bark pass needs displacement for close parallax.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Grain {
+    Soil,
+    Bark,
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Channel {
     Base,
@@ -163,7 +171,7 @@ impl ImageBank<'_> {
             format: if ch.srgb() { w::TextureFormat::Rgba8UnormSrgb } else { w::TextureFormat::Rgba8Unorm },
         })
     }
-    fn prepare_grain(&self, maps: &Maps) -> Result<Prepared> {
+    fn prepare_grain(&self, maps: &Maps, kind: Grain) -> Result<Prepared> {
         // The detail scan carries shape and local contrast. Its absolute
         // color and exposure belong to the paint layers underneath.
         let (color, (normal, surface)) = rayon::join(
@@ -171,7 +179,10 @@ impl ImageBank<'_> {
             || rayon::join(|| self.prepare(maps, Channel::Normal), || self.prepare(maps, Channel::Surface)),
         );
         let (color, normal, surface) = (color?, normal?, surface?);
-        let size = size_limit([color.width(), color.height()], self.max_edge.min(1024));
+        let size = size_limit(
+            [color.width(), color.height()],
+            self.max_edge.min(if kind == Grain::Bark { 2048 } else { 1024 }),
+        );
         let color = resize(color, size);
         let mut packed = resize(normal, size);
         let surface = resize(surface, size);
@@ -185,7 +196,7 @@ impl ImageBank<'_> {
         for ((pixel, p), arm) in packed.pixels_mut().zip(color.pixels()).zip(surface.pixels()) {
             let contrast = (luminance(p, arm) + 1.) / (avg + 1.);
             pixel[2] = (128. + 96. * (contrast - 1.)).round() as u8;
-            pixel[3] = arm[1];
+            pixel[3] = if kind == Grain::Bark { arm[3] } else { arm[1] };
         }
         Ok(Prepared {
             size,
@@ -194,10 +205,16 @@ impl ImageBank<'_> {
             chunks: vec![mip_chain(packed, false, false, None)],
         })
     }
-    pub fn grain(&self, gpu: &Gpu, key: &str, costs: &mut Vec<TextureCost>) -> Result<(w::TextureView, u64)> {
+    pub fn grain(
+        &self,
+        gpu: &Gpu,
+        key: &str,
+        kind: Grain,
+        costs: &mut Vec<TextureCost>,
+    ) -> Result<(w::TextureView, u64)> {
         let maps = Maps::from_path(self.root, key)?;
-        let data = self.prepare_grain(&maps)?;
-        costs.push(data.cost(key, "Grain"));
+        let data = self.prepare_grain(&maps, kind)?;
+        costs.push(data.cost(key, if kind == Grain::Bark { "Bark relief" } else { "Grain" }));
         Ok(data.upload(gpu))
     }
     pub fn upload(

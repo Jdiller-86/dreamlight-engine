@@ -85,7 +85,7 @@ Extract the full archive into a writable folder. Open Dreamlight.exe.
 Press F1 for the control list, F5 to play and Esc to return to Studio.
 Use File > Save as in an empty folder to start from a copy.
 Press B to inspect procedural layers and F8 to record a walk.
-Select Player & camera and choose Start screen > Preview to try both routes.
+Select Player & camera and choose Start screen > Preview to try all three routes.
 Open projects/Stillwater/Sedge.dream to inspect the walking rig in Motion.
 
 For a lighter quality preset, open PowerShell in this folder and run
@@ -93,12 +93,14 @@ For a lighter quality preset, open PowerShell in this folder and run
 
 The command-line tools are in dreamlight-cli.exe. Run with --help for options.
 The editor and player work offline. FFmpeg is optional for MP4 encoding.
-Read the included Guide.md or visit {REPO}/tree/v{VERSION}/docs
+Read the included Guide.md for the walkthrough and illustrated examples.
 """)
-    for figure in ("surface.png", "motion.png", "start.png"):
+    for figure in ("surface.png", "motion.png", "start.png", "footing.png", "lamps.png",
+                   "night.png", "pebbles.png", "profiler.png"):
         shutil.copyfile(ROOT / "docs" / figure, studio / figure)
     guide = (ROOT / "docs/guide.md").read_text(encoding="utf8")
-    text(studio / "Guide.md", guide.replace("](../", f"]({REPO}/blob/v{VERSION}/"))
+    guide = guide.replace("](../projects/", "](projects/")
+    text(studio / "Guide.md", guide.replace("](../", f"]({REPO}/blob/main/"))
     # Launch outside the bundle to catch accidental dependencies on the working directory.
     command(cli, "check", cwd=work)
     command(cli, "check", PROJECT / "Stillwater.dream", cwd=work)
@@ -119,6 +121,7 @@ Press F11 for fullscreen or F2 for frame timing.
 
 01   Walk the ridge
 Follow the trail uphill. Aim at each blue relay lens and press E.
+An arrow points toward a missed relay when it is outside your view.
 Connecting all three starts the cable car. Enter skips the departure shot.
 
 02   Pilot Sedge
@@ -130,7 +133,10 @@ Hold Shift to accelerate. Press R to return to the original link point.
 Follow the trail lights on the same Sedge survey at dusk.
 
 WASD   Move        Mouse   Look        Shift   Sprint      Space   Jump
-E      Connect     F       Fly/walk on the ridge           R       Reset
+E      Connect     R       Reset       Esc     Menu
+
+After the final objective, select the next route, play again or return to
+the start screen. Night shift is the last route.
 
 For a lighter quality preset, open PowerShell in this folder and run
     .\\Canopy.exe --quality Balanced
@@ -237,6 +243,8 @@ def exercise(folder):
                         route["checks_passed"] == checks and route["lighting_setup"] == lighting):
                     raise ValueError(f"Packed game failed the recorded {label} route")
                 print(f"Completed {ticks} {label} frames and all {checks} checks for {edition}")
+                print(f'{label} {route["quality"]} {route["resolution"]} on {route["device"]} '
+                      f'after {route["warmup"]} warmup frames, wall ms {route["wall_ms"]}', flush=True)
 
 
 def main():

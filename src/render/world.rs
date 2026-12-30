@@ -1,6 +1,6 @@
 use super::{
     gpu::Gpu,
-    texture::{ImageBank, MaterialViews},
+    texture::{Grain, ImageBank, MaterialViews},
 };
 use crate::{
     assets::{self, Maps, Material, Model},
@@ -208,6 +208,7 @@ struct Loaded {
 }
 struct SurfaceSource {
     parent: Id,
+    contact: Contact,
     source: String,
     part: i32,
     matrix: Mat4,
@@ -270,9 +271,48 @@ struct Footprint {
     origin: Vec3,
 }
 
+// Work in squared metres so the common, fully visible case only costs
+// a comparison. Every part of a plant shrinks about its planting point.
+// Keep the previous scale for motion vectors and the original placement
+// for editing, physics, culling bounds and future frames.
+struct DrawRange {
+    end: f32,
+    start: f32,
+}
+impl DrawRange {
+    fn new(s: &Scatter, scale: f32) -> Self {
+        let end = (s.distance * scale).powi(2);
+        Self { end, start: end * (1. - s.taper).powi(2) }
+    }
+    fn scales(&self, list: &DrawList, origin: Vec3, distance2: f32) -> Option<[f32; 2]> {
+        if self.start >= self.end {
+            return None;
+        }
+        let old = list.previous_eye.distance_squared(origin);
+        if distance2.max(old) <= self.start {
+            return None;
+        }
+        Some([distance2, old].map(|d| (1. - terrain::smooth(self.start, self.end, d)).max(0.001)))
+    }
+}
+
+impl Instance {
+    fn taper(&mut self, origin: Vec3, scales: [f32; 2]) {
+        for (matrix, scale) in [&mut self.model, &mut self.previous].into_iter().zip(scales) {
+            for basis in &mut matrix[..3] {
+                for x in &mut basis[..3] {
+                    *x *= scale;
+                }
+            }
+            let p = Vec3::from_slice(&matrix[3]);
+            matrix[3][..3].copy_from_slice(&origin.lerp(p, scale).to_array());
+        }
+    }
+}
+
 impl Stand {
     fn draw(&self, list: &mut DrawList, s: &Scatter, mesh: &Mesh) {
-        let max2 = (s.distance * list.range_scale).powi(2);
+        let range = DrawRange::new(s, list.range_scale);
         let bias2 = (list.lod_scale * mesh.lod_bias).powi(2);
         let shadows = mesh.cast_shadows && list.active_passes & !1 != 0;
         let start = list.dynamic.len();
@@ -281,7 +321,7 @@ impl Stand {
             let h = cell.bounds.half();
             let p = cell.bounds.center();
             let near = ((list.eye - p).abs() - h).max(Vec3::ZERO).length_squared();
-            if near > max2 {
+            if near > range.end {
                 list.stats.culled_cells += 1;
                 continue;
             }
@@ -293,20 +333,26 @@ impl Stand {
             }
             for index in cell.range.clone() {
                 let item = &self.bounds[index];
-                if list.eye.distance_squared(item.origin) > max2 {
+                let distance2 = list.eye.distance_squared(item.origin);
+                if distance2 >= range.end {
                     continue;
                 }
                 let size = item.half.length_squared() * bias2;
                 let mut id = self.first + index as u32;
                 let mut half = item.half;
-                if flex && list.may_bend(item.center, half) {
-                    // Keep the resident array immutable. Only active stems
-                    // need a per-frame copy. Reuse it for all four views.
+                let scale = range.scales(list, item.origin, distance2);
+                if scale.is_some() || (flex && list.may_bend(item.center, half)) {
                     let mut value = list.resident[id as usize];
-                    if list.bend(&mut value, half) {
+                    let bent = flex && list.bend(&mut value, half);
+                    if bent {
+                        half += Vec3::splat(0.42);
+                    }
+                    if let Some(scale) = scale {
+                        value.taper(item.origin, scale);
+                    }
+                    if bent || scale.is_some() {
                         id = (list.resident.len() + list.dynamic.len()) as u32;
                         list.dynamic.push(value);
-                        half += Vec3::splat(0.42);
                     }
                 }
                 list.place(
@@ -345,8 +391,8 @@ pub struct Resources {
     rigid: w::Buffer,
     groups: Vec<w::BindGroup>,
     textures: HashMap<Vec<Maps>, (usize, MaterialViews)>,
-    grains: HashMap<String, w::TextureView>,
-    substrates: HashMap<(usize, String), usize>,
+    grains: HashMap<(String, Grain), w::TextureView>,
+    substrates: HashMap<(usize, String, Grain), usize>,
     overrides: HashMap<String, usize>,
     stamps: HashMap<String, (usize, u32)>,
     surfaces: HashMap<String, Surface>,
@@ -451,24 +497,25 @@ impl Resources {
         self.textures.insert(maps, (id, views));
         Ok(id)
     }
-    fn substrate(&mut self, gpu: &Gpu, maps: Vec<Maps>, grain: &str) -> Result<usize> {
+    fn substrate(&mut self, gpu: &Gpu, maps: Vec<Maps>, grain: &str, kind: Grain) -> Result<usize> {
         let empty = HashMap::new();
         let base = self.material(gpu, maps.clone(), &empty)?;
         if grain.is_empty() {
             return Ok(base);
         }
-        let key = (base, grain.to_owned());
+        let key = (base, grain.to_owned(), kind);
         if let Some(&id) = self.substrates.get(&key) {
             return Ok(id);
         }
-        if !self.grains.contains_key(grain) {
+        let scan = (grain.to_owned(), kind);
+        if !self.grains.contains_key(&scan) {
             let bank = ImageBank { root: &self.root, embedded: &empty, max_edge: self.max_edge };
-            let (view, bytes) = bank.grain(gpu, grain, &mut self.texture_costs)?;
+            let (view, bytes) = bank.grain(gpu, grain, kind, &mut self.texture_costs)?;
             self.memory += bytes;
-            self.grains.insert(grain.to_owned(), view);
+            self.grains.insert(scan.clone(), view);
         }
         let id = self.groups.len();
-        let group = self.textures[&maps].1.group(gpu, &self.layout, &self.sampler, Some(&self.grains[grain]));
+        let group = self.textures[&maps].1.group(gpu, &self.layout, &self.sampler, Some(&self.grains[&scan]));
         self.groups.push(group);
         self.substrates.insert(key, id);
         Ok(id)
@@ -481,7 +528,7 @@ impl Resources {
         preview: Id,
     ) -> Result<()> {
         let maps = t.layers.iter().map(|path| Maps::from_path(&self.root, path)).collect::<Result<Vec<_>>>()?;
-        let material = self.substrate(gpu, maps, &t.detail.micro.material)?;
+        let material = self.substrate(gpu, maps, &t.detail.micro.material, Grain::Soil)?;
         if self.patches.material != material {
             self.stamps.clear();
         }
@@ -640,7 +687,7 @@ impl Resources {
                 let surf = self.surfaces.get(link).unwrap_or(local);
                 let mat = self.overrides.get(&surf.maps).copied().unwrap_or(mat);
                 let mut instance = Instance::new(e.id, &part.material, surf, 0);
-                instance.contact(s, placed.transform.w_axis.y);
+                instance.contact(s.contact, s.offset + placed.transform.w_axis.y);
                 let color = Vec4::from(instance.base);
                 let bounds = self.meshes[geo].bounds;
                 let wind = Vec3::splat(instance.detail[2].min(1.) * 0.16);
@@ -795,7 +842,12 @@ impl Resources {
             let mut parts = vec![];
             let mut shared = HashMap::new();
             for sub in &model.parts {
-                let mat = self.material(gpu, vec![sub.material.maps.clone()], &model.embedded)?;
+                let maps = vec![sub.material.maps.clone()];
+                let mat = if sub.material.rind_map.is_empty() {
+                    self.material(gpu, maps, &model.embedded)?
+                } else {
+                    self.substrate(gpu, maps, &sub.material.rind_map, Grain::Bark)?
+                };
                 let geo = *shared.entry(Arc::as_ptr(&sub.geometry)).or_insert_with(|| {
                     self.meshes.push(GpuMesh::upload_mesh(
                         gpu,
@@ -924,6 +976,7 @@ impl Resources {
                         source.parent == e.parent
                             && source.source == mesh.source
                             && source.part == mesh.part
+                            && source.contact == mesh.contact
                             && source.matrix == matrix
                             && source.stand == parent.scatter
                     })
@@ -947,6 +1000,7 @@ impl Resources {
                 let result = terrain::surface::scatter(rule, transform, self.field.as_deref(), host);
                 let surface = SurfaceSource {
                     parent: e.parent,
+                    contact: mesh.contact,
                     source: mesh.source.clone(),
                     part: mesh.part,
                     matrix,
@@ -1062,8 +1116,9 @@ impl Resources {
         if let (Some(f), Some(_)) = (&self.field, &scene.terrain) {
             let t = &f.spec;
             if t.detail.geometry {
-                if !walkers.is_empty() && scene.soil.footsteps {
-                    list.detail_focus = landscape::support_focus(scene, poses, walkers, list.eye, f.step);
+                if (!walkers.is_empty() || !self.mounts.is_empty()) && scene.soil.footsteps {
+                    list.detail_focus =
+                        landscape::support_focus(scene, poses, walkers, &self.mounts, list.eye, f.step);
                 }
                 self.patches.adaptive.queue(list, f, self.patches.material);
             } else {
@@ -1150,9 +1205,10 @@ impl Resources {
                 if let Some(s) = &e.scatter {
                     if let Some(placed) = self.placements.get(&e.id) {
                         if part.skin.is_none() {
-                            instance.contact(s, placed.transform.w_axis.y);
+                            instance.contact(s.contact, s.offset + placed.transform.w_axis.y);
                         }
                         let color = Vec4::from(instance.base);
+                        let range = DrawRange::new(s, list.range_scale);
                         for (point_index, point) in placed.points.iter().enumerate() {
                             instance.flags[1] = point_index as u32 + 2;
                             let variant = if s.variants > 1 { point.variant as i32 } else { m.part };
@@ -1162,7 +1218,8 @@ impl Resources {
                                 continue;
                             }
                             let center = point.model.w_axis.truncate();
-                            if list.eye.distance_squared(center) > (s.distance * list.range_scale).powi(2) {
+                            let distance2 = list.eye.distance_squared(center);
+                            if distance2 >= range.end {
                                 continue;
                             }
                             let matrix =
@@ -1173,6 +1230,9 @@ impl Resources {
                             } else {
                                 instance.model
                             };
+                            if let Some(scale) = range.scales(list, center, distance2) {
+                                instance.taper(center, scale);
+                            }
                             instance.base = (color * point.tint.extend(1.)).into();
                             list.add(
                                 geo,
@@ -1200,10 +1260,7 @@ impl Resources {
                     {
                         let origin = matrix.w_axis.truncate();
                         let offset = origin.y - field.height(glam::Vec2::new(origin.x, origin.z));
-                        instance.flags[3] |= (m.contact as u32) << 18;
-                        if matches!(m.contact, Contact::Drape | Contact::Embed) {
-                            instance.detail[3] = offset;
-                        }
+                        instance.contact(m.contact, offset);
                     }
                     let mut b = bounds.transform(matrix);
                     if part.skin.is_some() {
@@ -1316,10 +1373,20 @@ impl Instance {
             },
         }
     }
-    fn contact(&mut self, s: &Scatter, y: f32) {
-        self.flags[3] |= (s.contact as u32) << 18;
-        if matches!(s.contact, Contact::Drape | Contact::Embed) {
-            self.detail[3] = s.offset + y;
+    fn contact(&mut self, mode: Contact, offset: f32) {
+        // Rooted trees use the embedded ground sample on bark only. Keep
+        // branch and needle batches on the cheaper rigid path.
+        let mode = if mode == Contact::Rooted {
+            if self.flags[3] & 512 == 0 {
+                return;
+            }
+            Contact::Embed
+        } else {
+            mode
+        };
+        self.flags[3] |= (mode as u32) << 18;
+        if matches!(mode, Contact::Drape | Contact::Embed) {
+            self.detail[3] = offset;
         }
     }
     fn new(id: Id, mat: &Material, s: &Surface, skin: u32) -> Self {
@@ -1378,11 +1445,15 @@ impl Instance {
             };
         }
         let wear = (s.weathering.clamp(0., 1.) * 255.).round() as u32;
-        // Bark uses this byte for fissure depth. Flexible plant surfaces
-        // never use that material, so the instance stride stays unchanged.
+        // Rigid bark shares the flexibility byte. Seven bits encode moss cover
+        // and the low bit selects the secondary scan in the unused glow slot.
+        // A custom material overrides the complete set of texture bindings.
         let response = mat.bark.map_or_else(
             || ((s.flexibility.clamp(0., 1.) * 255.).round() as u32) << 10,
-            |a| 512 | (((a.clamp(0., 1.) * 255.) as u32) << 10),
+            |a| {
+                let relief = !mat.rind_map.is_empty() && !mapped;
+                512 | ((relief as u32) << 10) | (((a.clamp(0., 1.) * 127.).round() as u32) << 11)
+            },
         );
         let surface_class = match (mat.core, mat.debris) {
             (Some(core), _) => 12 + core as u32,
@@ -1462,6 +1533,7 @@ impl Buckets {
 pub struct DrawList {
     pub(super) plants: super::plants::Field,
     pub(super) previous_plants: super::plants::Field,
+    pub(super) previous_eye: Vec3,
     pub(super) buckets: [Buckets; VIEWS],
     // Distance, material, geometry, LOD and visible object index.
     transparent: Vec<(f32, usize, usize, usize, u32)>,
@@ -1508,6 +1580,7 @@ impl DrawList {
             zoom: 1.,
             plants: Default::default(),
             previous_plants: Default::default(),
+            previous_eye: eye,
             shadow_texel: [0.; 3],
             atlas: Default::default(),
             lamp_pixels: 0,

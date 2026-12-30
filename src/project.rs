@@ -183,7 +183,7 @@ pub fn import(root: &Path, source: &Path) -> Result<String> {
 
 pub fn save_species(root: &Path, tree: &Species) -> Result<String> {
     tree.validate()?;
-    for k in [&tree.bark, &tree.sprays] {
+    for k in [&tree.bark, &tree.sprays, &tree.rind_map] {
         if !k.is_empty() {
             Maps::from_path(root, k)?;
         }
@@ -521,6 +521,9 @@ impl Dependencies {
                 }
                 if matches!(model.as_str(), "redwood" | "snag") || ext(model) == "tree" {
                     let species = Species::load(&self.root, model)?;
+                    if !species.rind_map.is_empty() {
+                        self.material(&species.rind_map)?;
+                    }
                     for dir in (0..species.variants).map(|i| species.bark_key(i)).chain([species.spray_key()]) {
                         if self.root.join(dir).is_dir()
                             || !species.bark.is_empty() && dir == species.bark

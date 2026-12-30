@@ -115,6 +115,7 @@ fn species(ui: &mut Ui, tree: &mut Species, assets: &[String]) -> (bool, bool) {
             slider(ui, "Lean", &mut tree.lean, 0.0..=5.);
             let maps = material_folders(assets);
             file(ui, "Bark", &mut tree.bark, maps.iter().map(String::as_str), "Automatic");
+            file(ui, "Bark relief", &mut tree.rind_map, maps.iter().map(String::as_str), "None");
             file(ui, "Twig atlas", &mut tree.sprays, maps.iter().map(String::as_str), "Automatic");
         });
         ui.horizontal(|ui| {
@@ -517,6 +518,7 @@ fn scatter(ui: &mut Ui, s: &mut Scatter, mesh: bool) {
             match s.contact {
                 Contact::Drape => "Bend the mesh to the displaced ground.",
                 Contact::Embed => "Follow the slope beneath loose soil and gravel.",
+                Contact::Rooted => "Fit the buttress of a generated tree to the slope. Keep the crown upright.",
                 _ => "Rest the pivot on the displaced ground.",
             },
         );
@@ -535,6 +537,7 @@ fn scatter(ui: &mut Ui, s: &mut Scatter, mesh: bool) {
     }
     s.variants = s.variants.max(1);
     value(ui, "Cull distance", &mut s.distance, 1.0..=65536., 0.5);
+    slider(ui, "Distance taper", &mut s.taper, 0.0..=1.);
 }
 fn decal(ui: &mut Ui, d: &mut Decal, assets: &[String], parent: Id, view: &mut ViewMode) {
     vector(ui, "Stamp size", &mut d.size, 0.005);
@@ -1208,9 +1211,36 @@ impl Editor {
             ui.checkbox(&mut c.fly, "Start in flight");
             ui.checkbox(&mut c.allow_flight, "Allow flight toggle");
         });
+        section(ui, ic::MAP_PIN, "Play area", false, |ui| {
+            let spawn = self.scene.spawn.position.xz();
+            let mut enabled = c.area.is_some();
+            if ui.checkbox(&mut enabled, "Keep players on a path").changed() {
+                c.area = enabled.then(|| PlayArea { path: vec![spawn], radius: 3_f32.max(c.radius + 1.) });
+            }
+            let Some(area) = &mut c.area else { return };
+            value(ui, "Radius (m)", &mut area.radius, (c.radius + 0.01)..=10000., 0.05);
+            quiet(ui, "Each pair is a world X, Z position. The radius extends to both sides of the path.");
+            for (i, p) in area.path.iter_mut().enumerate() {
+                pair(ui, &format!("Point {}", i + 1), p, -1e5, 1e5);
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Add at view").clicked() {
+                    area.path.push(self.camera.position.xz());
+                }
+                if area.path.len() > 1 && ui.button("Remove last").clicked() {
+                    area.path.pop();
+                }
+            });
+            if area.constrain(spawn, c.radius).distance(spawn) >= 0.001 {
+                ui.colored_label(WARM, "The spawn is outside the play area.");
+            }
+        });
         section(ui, ic::TARGET, "Objective", true, |ui| {
             text(ui, "Prompt", &mut c.objective);
             uint(ui, "Goal", &mut c.goal, 100000);
+            ui.checkbox(&mut c.guide_goals, "Point to off-screen objectives");
+            text(ui, "Finish screen", &mut c.completion);
+            quiet(ui, "Leave the title empty to keep playing after the goal.");
         });
     }
     fn object_panel(&mut self, ui: &mut Ui, id: Id, r: &mut Renderer) {

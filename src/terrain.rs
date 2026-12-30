@@ -81,8 +81,42 @@ pub fn path_distance(t: &Terrain, p: Vec2) -> f32 {
     match t.shape {
         Landform::Ravine => (p.x - trail(p.y)).abs(),
         Landform::Ridge => (p.x - ridge_trail(p.y)).abs(),
+        Landform::Spur => spur_distance(p),
         _ => f32::INFINITY,
     }
+}
+// A forested spur has a finite walking shelf. Past its ends the soil
+// masks must round off with it instead of drawing a trail to the horizon.
+fn spur_distance(p: Vec2) -> f32 {
+    let z = p.y.clamp(-21.5, 5.8);
+    p.distance(Vec2::new(ridge_trail(z), z))
+}
+
+// Long, offset ribs of rock exposed through an older, folded hillside.
+// Keep the crown of the spur intact for the trail. In the catchments,
+// larger drainage features replace the repeated, metre-sized hummocks.
+fn spur(t: &Terrain, p: Vec2, shelf: f32, undulations: f32) -> f32 {
+    let shoulder = p.distance(p.clamp(Vec2::new(-7., -22.), Vec2::new(10., 3.)));
+    let outer = smooth(0.75, 16., shoulder);
+    if outer == 0. {
+        return shelf + undulations;
+    }
+    let seed = t.seed ^ 0x39bd;
+    let warp = fractal(p * 0.032, seed, 3);
+    let along = p.x * 0.93 + p.y * 0.37;
+    let across = p.y * 0.93 - p.x * 0.37;
+    let axis = Vec2::new(along + 4.2 * warp, across);
+    let fold = fractal(axis * Vec2::new(0.057, 0.023), seed ^ 759, 4);
+    let band = fractal(axis * Vec2::new(0.193, 0.052), seed ^ 45, 3);
+    let ledges = 0.48 * smooth(-0.12, 0.42, band) + 0.17 * band;
+    let bank = smooth(4.5, 21., p.y + 3.1 * warp);
+    let rim = (p.x.powi(4) + p.y.powi(4)).sqrt().sqrt() + 7. * warp;
+    let rise = smooth(24., 68., rim);
+    let fold_height = (0.12 + rise * 0.27) * fold;
+    let divide = rise * (0.77 + 0.22 * warp) + 0.24 * bank;
+    let hill = t.amplitude * (divide + fold_height) + rise * (p.x * 0.145 + p.y.max(0.) * 0.053);
+    let debris = fractal(p * 0.66, seed ^ 743, 3) * 0.22;
+    shelf + undulations * (1. - outer) + (hill + ledges + debris) * outer
 }
 fn generated_height(t: &Terrain, p: Vec2) -> f32 {
     let p = p * t.frequency;
@@ -95,13 +129,14 @@ fn generated_height(t: &Terrain, p: Vec2) -> f32 {
             let island = smooth(0., t.size * 0.4, p.length());
             a * (ridges * ridges * island + 0.16 * fractal(p * 0.033, t.seed, 4))
         }
-        Landform::Ridge => {
+        Landform::Ridge | Landform::Spur => {
             // A traversable shelf runs along a ridge with a steep trough on its eastern side.
             let d = -p.y;
             let across = p.x - ridge_trail(p.y);
-            let edge = smooth(0.65, 2.1, across.abs());
+            let path = if t.shape == Landform::Spur { spur_distance(p) } else { across.abs() };
+            let edge = smooth(0.65, 2.1, path);
             let bed = 0.145 * d.clamp(-12., 18.) + 0.046 * d.min(24.) - 0.108 * p.x;
-            let shelf = 0.18 * edge - 0.18 * (1. - smooth(0., 1.4, across.abs()));
+            let shelf = 0.18 * edge - 0.18 * (1. - smooth(0., 1.4, path));
             let bank = 0.83 * smooth(0.4, 5., -across) + 1.33 * smooth(1.9, 11., -across);
             let cut = 3.85 * smooth(2., 13., across) + 4.05 * smooth(18., 40., d);
             let ridge = smooth(20., 75., p.length());
@@ -110,7 +145,12 @@ fn generated_height(t: &Terrain, p: Vec2) -> f32 {
             let grit = fractal(p * 1.1, t.seed.wrapping_add(19), 4) * (0.105 + edge * 0.18);
             let roots =
                 0.12 * (0.5 + 0.5 * (p.y * 3.07 - p.x * 1.4 + 4. * noise(p * 0.71, t.seed)).sin()).powi(4);
-            bed + shelf + bank - cut + hills + rock + grit + roots
+            let base = bed + shelf + bank - cut;
+            if t.shape == Landform::Spur {
+                spur(t, p, base, hills + rock + grit + roots)
+            } else {
+                base + hills + rock + grit + roots
+            }
         }
         Landform::Ravine => {
             let side = (p.x - river(p.y)).abs();
@@ -297,7 +337,7 @@ impl Field {
         let slope = 1. - self.normal_at(x, z).y;
         let variation = noise(p.xz() * 0.68, t.seed) * 0.5 + noise(p.xz() * 0.18, t.seed) * 0.5;
         let stone = smooth(0.085, 0.38, slope + variation * 0.084);
-        if t.shape == Landform::Ridge {
+        if matches!(t.shape, Landform::Ridge | Landform::Spur) {
             let path = 1. - smooth(0.46, 1.64, path_distance(t, p.xz()) + variation * 0.75 - 0.23);
             let moss = smooth(0.32, 0.68, variation + 0.12 * noise(p.xz() * 4., t.seed));
             return Vec4::X.lerp(Vec4::Z, moss * 0.94).lerp(Vec4::Y, path).lerp(Vec4::W, stone);

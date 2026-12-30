@@ -19,21 +19,46 @@ struct Layers {
 @group(1) @binding(6) var repeat_field:sampler;
 @group(1) @binding(7) var result:texture_storage_3d<rgba16float,write>;
 
+// Projecting directions removes the camera translation. Reading the lens
+// scales along its own axes keeps the froxel lattice independent of TAA.
+fn fog_slope()->vec2f {
+    let right=vec3f(frame.view[0].x,frame.view[1].x,frame.view[2].x);
+    let up=vec3f(frame.view[0].y,frame.view[1].y,frame.view[2].y);
+    return 1./vec2f((frame.vp*vec4f(right,0.)).x,(frame.vp*vec4f(up,0.)).y);
+}
 fn fog_ray(uv:vec2f)->vec3f {
-    let q=reconstruct(uv+frame.temporal.xy,0.55)-frame.eye.xyz;
-    return q/max(0.00001,-(frame.view*vec4f(q,0.)).z);
+    let v=vec3f((uv*vec2f(2.,-2.)+vec2f(-1.,1.))*fog_slope(),-1.);
+    return (vec4f(v,0.)*frame.view).xyz;
 }
 fn clouds(p:vec3f)->f32 {
     let a=textureSampleLevel(noise_field,repeat_field,p/64.,0.).x;
     let b=textureSampleLevel(noise_field,repeat_field,(p.zyx*2.47+15.37)/64.,0.).x;
     return smoothstep(0.14,0.86,mix(a,b,0.29))*2.;
 }
-fn directional(p:vec3f,d:f32)->f32 {
-    if d>frame.splits.z{return 1.;}
+// Average visibility along the cell and across the projected footprint.
+// A single changing depth sample turned hard tree shadows on and off in
+// whole columns. Rotate the sampling pattern by slice, never by frame.
+fn directional(p:vec3f,dir:vec3f,half:f32,d:f32,foot:f32,slice:f32)->f32 {
+    if d>frame.splits.z || frame.sun.w<=0. || frame.water_color.w<=0. {return 1.;}
     let layer=select(select(2,1,d<frame.splits.y),0,d<frame.splits.x);
-    let q=(frame.cascades[layer]*vec4f(p,1.)).xyz*vec3f(0.5,-0.5,1.)+vec3f(0.5,0.5,0.);
+    let basis=frame.cascades[layer];
+    let proj=vec3f(0.5,-0.5,1.);
+    let q=(basis*vec4f(p,1.)).xyz*proj+vec3f(0.5,0.5,0.);
     if any(q<vec3f(0.))||any(q>vec3f(1.)){return 1.;}
-    return textureSampleCompareLevel(sun_maps,sun_test,q.xy,layer,q.z);
+    let axis=(basis*vec4f(dir*half,0.)).xyz*proj;
+    let radius=foot/(2.*frame.splits[layer]);
+    let phase=2.399963*slice;
+    var disk=vec2f(cos(phase),sin(phase))*radius;
+    let rotate=mat2x2f(-0.7373689,0.6754903,-0.6754903,-0.7373689);
+    let taps=select(5,select(8,12,frame.counts.y==3u),frame.counts.y>=2u);
+    var sum=0.;
+    for(var i=0;i<taps;i++){
+        let t=(f32(i)+0.5)/f32(taps);
+        let uvz=q+axis*(2.*t-1.);
+        sum+=textureSampleCompareLevel(sun_maps,sun_test,uvz.xy+disk*sqrt(fract((f32(i)+0.5)*0.7548777)),layer,uvz.z);
+        disk=rotate*disk;
+    }
+    return sum/f32(taps);
 }
 fn henyey(g:f32,mu:f32)->f32 {
     return (1.-g*g)/(4.*PI*pow(max(0.0025,1.+g*g-2.*g*mu),1.5));
@@ -68,10 +93,10 @@ fn lamp_air(lamp:Lamp,center:vec3f,dir:vec3f,half:f32,g:f32)->f32 {
     }
     return sum/f32(k);
 }
-fn illuminate(p:vec3f,dir:vec3f,dist:f32,center:vec3f,half:f32,uv:vec2f,z:vec2f)->vec3f {
+fn illuminate(center:vec3f,dir:vec3f,dist:f32,half:f32,uv:vec2f,z:vec2f,foot:f32,slice:f32)->vec3f {
     let ambient=frame.fog.rgb*(0.22+frame.sun_color.w*0.73);
     let g=frame.atmosphere.y;
-    let sun=directional(p,dist)*frame.sun.w*frame.water_color.w*henyey(g,dot(dir,frame.sun.xyz));
+    let sun=directional(center,dir,half,dist,foot,slice)*frame.sun.w*frame.water_color.w*henyey(g,dot(dir,frame.sun.xyz));
     var light=ambient+frame.sun_color.rgb*sun;
     if frame.air.w>0. {
         if frame.cluster.z==0u {
@@ -131,26 +156,22 @@ fn scatter_air(@builtin(global_invocation_id) cell:vec3u){
     let uv=center.xy/vec2f(dims.xy);
     let ray=fog_ray(uv);
     let origin=frame.eye.xyz;
-    let position=origin+ray*(frame.air.x*sq(center.z/f32(dims.z)));
-    let id=hash12(vec2f(cell.xy)+f32(cell.z)*0.487);
-    var jitter=vec3f(0.);
-    if frame.temporal.w>=0. {
-        jitter=fract(vec3f(id)+frame.temporal.z*vec3f(0.75487766,0.56984029,0.61803399))-0.5;
-    }
-    let sample_uv=(center.xy+jitter.xy*0.88)/vec2f(dims.xy);
-    let sample_ray=fog_ray(sample_uv);
-    let offset=sample_ray*(frame.air.x*sq((center.z+jitter.z)/f32(dims.z)));
-    let dist=length(offset);
-    let p=origin+offset;
-    let value=medium(p,dist);
+    let segment=frame.air.x/sq(f32(dims.z));
+    let bounds=segment*vec2f(sq(center.z-0.5),sq(center.z+0.5));
+    let z=0.5*(bounds.x+bounds.y);
+    let position=origin+ray*(segment*sq(center.z));
+    let middle=origin+ray*z;
+    let scale=length(ray);
+    let dist=scale*z;
+    let value=medium(middle,dist);
     if value.a<=0.000001 {
         textureStore(result,index,vec4f(0.));
         return;
     }
-    let segment=frame.air.x/sq(f32(dims.z));
-    let middle=origin+sample_ray*(segment*(sq(center.z)+0.25));
-    let bounds=segment*vec2f(sq(center.z-0.5),sq(center.z+0.5));
-    var light=vec4f(value.rgb*illuminate(p,safe_unit(offset),dist,middle,length(sample_ray)*segment*center.z,sample_uv+frame.temporal.xy,bounds),value.a);
+    let half=scale*segment*center.z;
+    let footprint=1.55*z*fog_slope().y/f32(dims.y);
+    let source=illuminate(middle,ray/scale,dist,half,uv+frame.temporal.xy,bounds,footprint,center.z);
+    var light=vec4f(value.rgb*source,value.a);
     if frame.temporal.w>0. && layers.controls.y>0. {
         // Previous clip.w is forward distance, independent of the FOV.
         let h=frame.prev_vp*vec4f(position,1.);
@@ -184,8 +205,18 @@ fn integrate_air(@builtin(global_invocation_id) id:vec3u){
     var T=1.;
     var sum=vec3f(0.);
     textureStore(result,vec3i(pixel,0),vec4f(sum,T));
+    let pitch=1./vec3f(dims);
+    let coord=(vec2f(pixel)+0.5)*pitch.xy;
+    // The four bilinear taps form a separable tent within one depth slice.
+    // Filter the volume here, before integration, so solid silhouettes stay sharp.
+    let delta=vec2f(0.52)*pitch.xy;
     for(var i=0;i<i32(dims.z);i++){
-        let cell=textureLoad(prior,vec3i(pixel,i),0);
+        let z=(f32(i)+0.5)*pitch.z;
+        let cell=0.25*(
+            textureSampleLevel(prior,trilinear,vec3f(coord+delta,z),0.)+
+            textureSampleLevel(prior,trilinear,vec3f(coord-delta,z),0.)+
+            textureSampleLevel(prior,trilinear,vec3f(coord+vec2f(-delta.x,delta.y),z),0.)+
+            textureSampleLevel(prior,trilinear,vec3f(coord+vec2f(delta.x,-delta.y),z),0.));
         let ds=(2.*f32(i)+1.)*step;
         let thickness=ds*cell.w;
         let tr=exp(-thickness);

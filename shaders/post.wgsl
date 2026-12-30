@@ -408,30 +408,31 @@ fn history_color(uv:vec2f)->vec3f{
         (history_texel(vec2f(center.x,lo.y))*a.y+history_texel(vec2f(center.x,hi.y))*d.y)*w.x;
     return value/(w.x+w.y-w.x*w.y);
 }
+// Reuse the variance taps for a separable Gaussian centered on the
+// unjittered pixel. Widen it during motion when fewer samples survive.
+fn resolve_weights(j:f32,bandwidth:f32)->vec3f{
+    let d=vec3f(-1.,0.,1.)-j;
+    let w=exp2(-bandwidth*d*d);
+    return w/dot(w,vec3f(1.));
+}
 @fragment fn temporal_fs(s:Screen)->@location(0) vec4f{
     let uv=s.uv;
-    let pixel_size=frame.resolution.zw;
     let center=vec2i(s.pixel.xy);
     let point=point_at(uv);
     let dist=min(distance(point,frame.eye.xyz),64000.);
-    let base=textureLoad(source,center,0).rgb;
-    let fresh=vec4f(base,dist);
-    if frame.temporal.w<0.5 {return fresh;}
+    let jitter=frame.temporal.xy*frame.resolution.xy;
     var v=textureLoad(velocity,center,0).xy;
-    if depth_at(uv)>=1.{
+    if depth_at(uv)>=1. {
         let prev=frame.prev_vp*vec4f(point-frame.eye.xyz+frame.prev_eye.xyz,1.);
-        v=uv-frame.temporal.xy-(prev.xy/prev.w*vec2f(0.5,-0.5)+0.5);
+        v=uv-frame.temporal.xy-(prev.xy/max(prev.w,0.0001)*vec2f(0.5,-0.5)+0.5);
     }
-    let reproj=uv-v;
-    if any(reproj<=vec2f(0.)) || any(reproj>=vec2f(1.)){return fresh;}
     let speed=length(v*frame.resolution.xy);
-    let moving=smoothstep(0.04,1.65,speed);
-    let old_depth=textureLoad(second,pixel(reproj),0).a;
-    let expected=distance(point,frame.prev_eye.xyz);
-    let disocclusion=smoothstep(0.04,0.18,abs(old_depth-expected)/max(1.,expected));
-    // Variance clipping prevents a bright edge trailing across a newly uncovered
-    // surface. Give stationary subpixel twigs enough latitude to converge.
-    var history=to_ycocg(history_color(reproj));
+    let moving=smoothstep(0.05,2.1,speed);
+    let turn=smoothstep(4.,52.,speed);
+    let bandwidth=mix(4.17,3.02,moving);
+    let wx=resolve_weights(jitter.x,bandwidth);
+    let wy=resolve_weights(jitter.y,bandwidth);
+    var color=vec3f(0.);
     var mu=vec3f(0.);
     var m2=vec3f(0.);
     var lo=vec3f(1.e6);
@@ -439,28 +440,47 @@ fn history_color(uv:vec2f)->vec3f{
     for(var y=-1;y<=1;y++){
         for(var x=-1;x<=1;x++){
             let n=clamp(center+vec2i(x,y),vec2i(0),vec2i(frame.resolution.xy)-1);
-            let tap=to_ycocg(textureLoad(source,n,0).rgb);
+            let sample_rgb=textureLoad(source,n,0).rgb;
+            let tap=to_ycocg(sample_rgb);
+            color+=wx[x+1]*wy[y+1]*sample_rgb;
             mu+=tap;
             m2+=tap*tap;
             lo=min(lo,tap);hi=max(hi,tap);
         }
     }
+    // Recover low-contrast surface texture on steady shots. Bright
+    // pinholes and backlit leaves retain the full reconstruction filter.
+    let center_rgb=textureLoad(source,center,0).rgb;
+    let recover=(1.-smoothstep(0.12,0.42,hi.x-lo.x))*(1.-moving);
+    let base=mix(color,center_rgb,0.65*recover);
+    let fresh=vec4f(base,dist);
+    if frame.temporal.w<0.5 {return fresh;}
+    let reproj=uv-v;
+    if any(reproj<=vec2f(0.)) || any(reproj>=vec2f(1.)){return fresh;}
+    let old_depth=textureLoad(second,pixel(reproj),0).a;
+    let expected=min(distance(point,frame.prev_eye.xyz),64000.);
+    let disocclusion=smoothstep(0.035,0.145,abs(old_depth-expected)/max(1.,expected));
+    var history=to_ycocg(history_color(reproj));
     mu/=9.;
     let sigma=sqrt(max(vec3f(0.),m2/9.-mu*mu));
-    let radius=sigma*mix(2.9,1.3,moving)+vec3f(0.008);
+    let radius=sigma*mix(2.9,1.55,moving)+vec3f(0.009);
     let box_min=max(lo-0.012,mu-radius);
     let box_max=min(hi+0.012,mu+radius);
     let mid=(box_min+box_max)*0.5;
     let delta=history-mid;
     let extent=abs(delta)/max((box_max-box_min)*0.5,vec3f(0.001));
     history=mid+delta/max(1.,max(extent.x,max(extent.y,extent.z)));
-    let blend=max(1./(frame.temporal.w+1.),0.0625+moving*(0.065+0.59*disocclusion));
+    // Depth alone flips at subpixel silhouettes. A rapid turn revealing
+    // new depth should replace history immediately, a still leaf should not.
+    let reveal=disocclusion*moving;
+    let stable=max(1./(frame.temporal.w+1.),0.0625+0.075*moving);
+    let blend=mix(stable,1.,max(0.39*turn,reveal*(0.23+0.77*turn)));
     let c=mix(from_ycocg(history),base,blend);
     return vec4f(clamp(c,vec3f(0.),vec3f(1.1)),dist);
 }
 fn aa(uv:vec2f)->vec3f {
     let center=fetch(uv);
-    if frame.lens.z<0.5 || frame.temporal.w>=0. {return center;}
+    if frame.lens.z<0.5 || frame.temporal.z>0. {return center;}
     let d=frame.resolution.zw;
     let nw=luma(fetch(uv-d));
     let ne=luma(fetch(uv+d*vec2f(1.,-1.)));

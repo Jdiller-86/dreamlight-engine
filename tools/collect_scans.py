@@ -95,7 +95,7 @@ specs = [(name, "material", r) for name, r in materials] + [
     ("fir_tree_01", "twig", "1k"), ("rocky_ridge_puresky", "sky", "2k")]
 specs += [(key, "relief", "2k") for key in ("forest_ground_04", "forest_leaves_04", "brown_mud_leaves_01",
                                       "forest_ground_06", "rocky_trail_02")]
-specs += [(key, "relief", "2k") for key in ("metasequoia_bark", "chinese_cedar_bark", "pine_bark")]
+specs += [(key, "relief", "2k") for key in ("metasequoia_bark", "chinese_cedar_bark", "pine_bark", "tree_bark_03")]
 specs += [(key, "mesh", "1k") for key in ("shrub_02", "shrub_03", "shrub_04", "shrub_sorrel_01",
           "nettle_plant", "grass_medium_01", "dry_branches_medium_01", "moss_01", "root_cluster_02", "fir_sapling", "celandine_01", "rock_moss_set_02")]
 specs += [(key, "relief", "2k") for key in ("brown_mud_dry", "red_dirt_mud_01", "weathered_brown_planks")]

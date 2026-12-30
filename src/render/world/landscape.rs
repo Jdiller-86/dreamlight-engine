@@ -48,6 +48,7 @@ pub(super) fn support_focus(
     scene: &Scene,
     poses: &HashMap<Id, Pose>,
     walkers: &HashMap<Id, Vec<Mat4>>,
+    mounts: &HashMap<Id, supports::Mounted>,
     eye: Vec3,
     step: f32,
 ) -> Vec4 {
@@ -75,6 +76,37 @@ pub(super) fn support_focus(
         let weight = ((distance - 4.6) / 3.9).clamp(0., 1.);
         let span = (0.017 / step).clamp(0.020, 0.50);
         focus = Vec4::new(point.x, point.z, range, span + (1. - span) * weight * weight * (3. - 2. * weight));
+    }
+    // Stationary shoes also compress the surface. The camera-only
+    // tessellation on Low can otherwise bridge a complete footprint.
+    // Reuse the same local lattice, giving moving pads priority.
+    if focus.z == 0. && !mounts.is_empty() {
+        let mut nearest = 3.;
+        for e in &scene.entities {
+            let Some(mount) = mounts.get(&e.id) else { continue };
+            let pose = poses[&e.id];
+            if !pose.active || !pose.visible {
+                continue;
+            }
+            let center = pose.position();
+            let d = center.distance(eye);
+            if d >= nearest {
+                continue;
+            }
+            let reach = mount
+                .fit
+                .feet
+                .iter()
+                .filter(|f| f.mark.is_some())
+                .map(|f| f.center.xz().distance(center.xz()) + f.radius)
+                .fold(0., f32::max);
+            if reach > 0. {
+                nearest = d;
+                let span = (0.013 / step).clamp(0.020, 0.50);
+                let blend = crate::terrain::smooth(1.95, 3., d);
+                focus = Vec4::new(center.x, center.z, reach.min(2.65), span + (1. - span) * blend);
+            }
+        }
     }
     focus
 }

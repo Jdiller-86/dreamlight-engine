@@ -18,13 +18,22 @@ impl Stem {
     fn sample(&self, wood: &Geometry, a: f32, y: f32) -> (Vec3, Vec2) {
         let u = a / TAU;
         let col = u.rem_euclid(1.) * self.sides as f32;
-        let row = self.below as f32
-            + (self.rings - self.below) as f32 * (y / self.height).clamp(0., 1.).powf(1. / 1.63);
-        let i = (col as u32).min(self.sides - 1);
-        let j = (row as u32).min(self.rings - 1);
-        let x = col - i as f32;
-        let v = row - j as f32;
+        // Match the actual spacing of the stem, including closely spaced
+        // scan-displaced rings. The first vertex on each row is the seam.
         let stride = (self.sides + 1) as usize;
+        let height = |j: u32| wood.vertices[j as usize * stride].position[1];
+        let (mut j, mut end) = (self.below, self.rings);
+        while end - j > 1 {
+            let mid = (j + end) / 2;
+            if height(mid) <= y {
+                j = mid;
+            } else {
+                end = mid;
+            }
+        }
+        let i = (col as u32).min(self.sides - 1);
+        let x = col - i as f32;
+        let v = ((y - height(j)) / (height(end) - height(j))).clamp(0., 1.);
         let s = i as usize + j as usize * stride;
         let b = s + stride;
         let corners = if x + v <= 1. {
@@ -56,17 +65,17 @@ impl Stem {
         if strength <= 0. {
             return;
         }
-        let count = 12;
+        let count = 18;
         let mut rng = Rng(seed ^ 0xa97497ce);
-        let aspect = rng.range(1.08, 1.56);
-        let skirt = rng.range(1.96, 2.94);
+        let aspect = rng.range(1.23, 1.86);
+        let skirt = rng.range(2.24, 3.58);
         let angle = rng.range(0., TAU);
         let base = wood.vertices.len() as u32;
         for (ring, (scale, lift, value)) in [
             (skirt, -0.21, 0.87),
             (skirt * 0.72, 0.21, 1.02),
-            (1.22, 0.42, 1.16),
-            (0.88, 0.18, 0.54),
+            (1.24, 0.59, 1.04),
+            (0.88, 0.21, 0.44),
             (0.48, -0.36, 0.46),
         ]
         .into_iter()
@@ -116,10 +125,10 @@ impl Stem {
             let (p, _) = self.sample(wood, angle, y);
             let delta = p - at(y);
             let axis = Vec3::new(delta.x, 0., delta.z).normalize_or(Vec3::X);
-            let w = if old { rng.range(0.048, 0.131) } else { rng.range(0.013, 0.044) }.min(r * 0.32);
+            let w = if old { rng.range(0.046, 0.147) } else { rng.range(0.013, 0.044) }.min(r * 0.32);
             let vigor = rng.unit();
             let length = if old {
-                0.035 + w * 0.54 + 2.64 * vigor.powf(3.6) * smooth(0.049, 0.23, y / self.height)
+                0.019 + w * 0.47 + 2.94 * vigor.powf(3.3) * smooth(0.044, 0.24, y / self.height)
             } else {
                 0.08 + vigor.powf(2.2) * 1.27
             };

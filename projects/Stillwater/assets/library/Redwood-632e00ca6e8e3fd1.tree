@@ -1,0 +1,38 @@
+{
+  "form": "Redwood",
+  "seed": 8577,
+  "variants": 7,
+  "height": [
+    34.0,
+    52.0
+  ],
+  "radius": [
+    1.06,
+    1.91
+  ],
+  "flare": 1.0,
+  "lean": 1.0,
+  "furrows": 1.0,
+  "rind": 1.0,
+  "collars": 1.0,
+  "taper": 0.65,
+  "branches": 65,
+  "crown": 0.39,
+  "width": 5.6,
+  "density": 0.9,
+  "deadwood": 1.0,
+  "droop": 0.36,
+  "crookedness": 0.88,
+  "ramification": 0.86,
+  "spray_size": 1.095,
+  "moss": 0.83,
+  "wind": 0.17,
+  "tint": [
+    0.86,
+    1.0,
+    0.76
+  ],
+  "bark": "",
+  "rind_map": "assets/materials/tree_bark_03",
+  "sprays": ""
+}

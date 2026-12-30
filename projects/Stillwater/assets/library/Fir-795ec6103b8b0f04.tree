@@ -1,0 +1,38 @@
+{
+  "form": "Fir",
+  "seed": 8577,
+  "variants": 3,
+  "height": [
+    11.7,
+    17.6
+  ],
+  "radius": [
+    0.138,
+    0.197
+  ],
+  "flare": 0.57,
+  "lean": 0.94,
+  "furrows": 1.0,
+  "rind": 1.0,
+  "collars": 1.0,
+  "taper": 0.79,
+  "branches": 81,
+  "crown": 0.27,
+  "width": 2.56,
+  "density": 0.945,
+  "deadwood": 0.62,
+  "droop": 0.22,
+  "crookedness": 0.88,
+  "ramification": 0.86,
+  "spray_size": 0.954,
+  "moss": 0.74,
+  "wind": 0.2,
+  "tint": [
+    0.82,
+    0.936,
+    0.72
+  ],
+  "bark": "",
+  "rind_map": "assets/materials/tree_bark_03",
+  "sprays": ""
+}

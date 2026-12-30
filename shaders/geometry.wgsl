@@ -171,7 +171,7 @@ fn surface_distance(point:vec2f,lod:vec4f)->f32{
     if focus.z<=0. {return d;}
     return min(d,lod.z*(focus.w+max(0.,distance(point,focus.xy)-focus.z)*0.41));
 }
-fn ground_at(cell:vec2f,o:Object,embedded:bool)->GroundVertex {
+fn ground_at(cell:vec2f,o:Object,embedded:bool,rooted:bool)->GroundVertex {
     let step=o.model[0].z;
     let size=o.model[0].w;
     let lod=o.model[1];
@@ -196,7 +196,9 @@ fn ground_at(cell:vec2f,o:Object,embedded:bool)->GroundVertex {
     let mask=dot(vec3f(a.overlay,b.overlay,c.overlay),vec3f(wa,wc));
     var displaced=0.;
     var form=0.;
-    if dist<lod.z {
+    // Rooted bark and its attached growth use the same terrain triangle
+    // in terrain::surface. Camera-relative smoothing would separate them.
+    if !rooted && dist<lod.z {
         let fade=1.-smoothstep(lod.z*0.61,lod.z,dist);
         if !embedded {form=soil_form(point,weights,o).x*fade;}
         if o.emission.x>0. {
@@ -258,11 +260,28 @@ fn ground_contact(p:vec3f,m:mat4x4f,o:Object)->Deformed{
     let surface=objects[frame.land.x];
     let grid=surface.model[0];
     let anchor=m[3].xyz;
+    let root=mode==3u && (o.flags.w&512u)!=0u;
+    let reach=max(0.5,4.85*length(m[1].xyz));
+    let height=p.y-anchor.y;
+    if root && height>=reach {return unchanged(p);}
     let cell=clamp(select(p.xz,anchor.xz,mode==1u)/grid.z+grid.w*0.5,vec2f(0.),vec2f(grid.w));
-    let g=ground_at(cell,surface,mode==3u);
+    let g=ground_at(cell,surface,mode==3u,root);
     if mode==1u {
         let flatten=select(0.,max(0.,p.y-anchor.y)*0.78*g.compact,o.detail.z>0.);
         return unchanged(p+vec3f(0.,g.surface+g.macro_height-flatten,0.));
+    }
+    if root {
+        // Seat each foot at the height of its own terrain triangle. A
+        // smooth vertical falloff keeps the bole and crown fixed. Bound
+        // upward displacement to avoid folding wood on a steep bank.
+        let t=clamp(height/reach,0.,1.);
+        let gain=1.-smoothstep(0.,1.,t);
+        let lift=g.world.y+o.detail.w-anchor.y;
+        let rise=min(lift,reach*0.54);
+        let slope=-g.normal.xz/max(0.2,g.normal.y);
+        let grad=select(slope*gain,vec2f(0.),lift>rise);
+        let dy=1.-6.*t*(1.-t)*rise/reach;
+        return Deformed(p+vec3f(0.,gain*rise,0.),vec3f(grad.x,dy,grad.y),vec3f(0.),0.);
     }
     let up=safe_unit(m[1].xyz);
     let above=dot(p-anchor,up)*(1.-g.compact*0.63);
@@ -296,7 +315,7 @@ fn landscape_vertex(v:Input,o:Object)->GroundVertex {
     let data=o.model[0];
     let lod=o.model[1];
     let cell=landscape_morph(data.xy+v.p.xz*lod.x,data.z,data.w,lod);
-    return ground_at(cell,o,false);
+    return ground_at(cell,o,false,false);
 }
 fn transform(v:Input,m:mat4x4f,bone:u32)->mat4x4f {
     var model=m;
@@ -352,10 +371,10 @@ fn vertex(v:Input,path:u32)->Raster {
     let point=position(v.p,model,o,frame.eye.w,v.color.w,path==2u,false);
     let p=point.world;
     var last=vec4f(0.,0.,0.,1.);
-    if frame.temporal.w>0. {
+    if frame.temporal.z>0. && frame.temporal.w>0. {
         // Static, resident scatter only needs camera reprojection.
         var old=p;
-        if o.flags.y<2u || o.detail.z>0. || o.flags.z!=0u || flexibility(o.flags.w)>0. {
+        if o.flags.y<2u || o.detail.z>0. || o.flags.z!=0u || flexibility(o.flags.w)>0. || any(o.model[0].xyz!=o.previous[0].xyz) {
             let prev=transform(v,o.previous,select(0u,u32(o.detail.w),o.flags.z!=0u));
             old=position(v.p,prev,o,frame.prev_eye.w,v.color.w,path==2u,true).world;
         }
@@ -574,23 +593,45 @@ fn coat_material(v:Raster,base:vec3f,r:f32,m:f32,ao:f32,width:f32,coeff:vec4f,ki
          ao*(1.-crust*0.18-0.12*concave*imperfections),height,vec3f(cut,crust,film));
 }
 
-fn bark(v:Raster,uv:vec2f,moss_amount:f32)->Surface {
+fn bark(v:Raster,uv:vec2f,moss_amount:f32,relief:bool)->Surface {
     let n=safe_unit(v.normal);
     let t=safe_unit(v.tangent.xyz-n*dot(n,v.tangent.xyz));
     let b=cross(n,t)*v.tangent.w;
     let eye=frame.eye.xyz-v.world;
-    let fade=1.-smoothstep(4.5,26.,length(eye));
+    let fade=1.-smoothstep(5.5,27.,length(eye));
     let dx=dpdx(uv);
     let dy=dpdy(uv);
+    // Two independent scans. Keep the coarse bark colour and fine fibres
+    // underneath a strip of deeper relief shared with the stem generator.
+    let ratio=vec2f(1.,0.67);
+    let detail=v.uv*ratio;
+    let gx=dpdx(detail);
+    let gy=dpdy(detail);
+    let toe=1.-smoothstep(5.3,13.,v.local.y);
+    let weight=select(0.,fade*(0.69+0.31*toe),relief);
+    var neutral=0.5;
+    if weight>0. {
+        // Recenter each trace on the low-pass, displaced stem surface.
+        let level=log2(max(1.,f32(textureDimensions(glow_map,0).x)/42.));
+        neutral=textureSampleLevel(glow_map,tex_sampler,detail,0,level).w;
+    }
     var st=uv;
     if fade>0.01 && frame.counts.y>0u {
         let ray=vec2f(dot(eye,t),dot(eye,b))/max(0.27*length(eye),dot(n,eye));
-        let reach=0.019*fade*ray;
+        let reach=mix(vec2f(0.019),vec2f(0.027,0.023),weight)*fade*ray;
         var last=0.81;
         var diff=1.;
         for(var i=0;i<=10;i++){
             let a=0.81-f32(i)*0.063;
-            let d=a-textureSampleGrad(surface_map,tex_sampler,uv+reach*(a-0.5),0,dx,dy).a;
+            let step_uv=reach*(a-0.5);
+            var height=0.5;
+            if relief {
+                let z=textureSampleGrad(glow_map,tex_sampler,detail+step_uv*ratio,0,gx,gy).w;
+                height=0.5+(z-neutral)*1.73;
+            }else{
+                height=textureSampleGrad(surface_map,tex_sampler,uv+step_uv,0,dx,dy).a;
+            }
+            let d=a-height;
             if d<=0. || i==10 {
                 st=uv+reach*(mix(last,a,clamp(diff/max(diff-d,0.0001),0.,1.))-0.5);
                 break;
@@ -600,32 +641,58 @@ fn bark(v:Raster,uv:vec2f,moss_amount:f32)->Surface {
         }
     }
     let props=textureSampleGrad(surface_map,tex_sampler,st,0,dx,dy);
+    let scan_uv=detail+(st-uv)*ratio;
+    var ridge=vec4f(0.5,0.5,0.5,neutral);
+    if weight>0. {
+        ridge=textureSampleGrad(glow_map,tex_sampler,scan_uv,0,gx,gy);
+    }
+    let trench=weight*smoothstep(0.013,0.14,neutral-ridge.a);
     let p=v.local;
     // The orientation of the surface varies through an entire revolution.
     // Sample in 3D to avoid a collapsed projection along tangent directions.
-    let shift=p+vec3f(p.y*0.134,-0.16*p.z,0.133*p.x);
+    let shift=p+vec3f(p.y*0.049,-0.16*p.z,0.064*p.x);
     let coarse=volume_noise(shift*vec3f(1.37,0.71,1.27));
-    let bark_ridge=noise(uv*vec2f(33.,4.));
+    let bark_ridge=noise(uv*vec2f(33.,4.)+coarse*0.81);
     let grain=volume_noise(shift*48.+0.5*coarse);
     let freckle=volume_noise(shift*12.+grain*0.7);
-    let lichen=fade*smoothstep(0.65,0.84,coarse*0.25+freckle*0.42+grain*0.29+0.067*bark_ridge)*moss_amount;
-    let damp=1.-smoothstep(-0.21,2.35,p.y-coarse*0.88);
-    let bed=coarse*0.39+freckle*0.36+grain*0.25+0.15*n.y+0.21*(0.5-props.a);
-    let moss=damp*smoothstep(0.52,0.68,bed)*moss_amount;
+    let lichen=fade*smoothstep(0.69,0.83,coarse*0.25+freckle*0.42+grain*0.29+0.067*bark_ridge)*moss_amount;
+    let damp=1.-smoothstep(-0.23,2.76,p.y-coarse*1.17);
+    let bed=coarse*0.45+freckle*0.31+grain*0.24+0.15*n.y+0.17*(0.5-props.a);
+    let moss=damp*smoothstep(0.486,0.659,bed+0.09*trench)*moss_amount;
     let base=textureSampleGrad(base_map,tex_sampler,st,0,dx,dy);
-    let grain_tint=0.73+0.25*coarse+0.21*bark_ridge;
+    let grain_tint=0.61+0.32*coarse+0.31*bark_ridge;
     let grooves=0.69+0.51*props.a+0.1*props.r;
-    let deposit=mix(vec3f(0.026,0.037,0.012),vec3f(0.133,0.163,0.039),grain)*grooves;
+    let deposit=mix(vec3f(0.011,0.017,0.003),vec3f(0.072,0.117,0.019),grain*grain)*grooves;
     var color=mix(base.rgb*grain_tint*grooves,deposit,moss*0.93);
-    color=mix(color,vec3f(0.27,0.32,0.22)*grooves,lichen*0.67);
+    color=mix(color,vec3f(0.177,0.206,0.126)*grooves,lichen*0.52);
     var tn=textureSampleGrad(normal_map,tex_sampler,st,0,dx,dy).xyz*2.-1.;
     // Finer, independently scaled bark fibers keep local relief where the
     // fluted base stretches the scan. Filter them out before they alias.
-    let scale=vec2f(5.,3.7);
+    if relief {
+        // OpenGL scan Y points up. Our stem V runs down from the crown.
+        tn.y=-tn.y;
+        if weight>0. {
+            let split=(ridge.xy*2.-1.)*vec2f(0.82,-0.54);
+            let tint=clamp(1.+(ridge.b-0.5)*2.19,0.31,1.56);
+            let cedar=mix(vec3f(0.99,0.883,0.842),vec3f(0.69,0.68,0.61),damp*0.68);
+            color*=mix(vec3f(1.),cedar*tint,weight*(1.-0.36*moss))*(1.-0.55*trench);
+            tn=safe_unit(tn+vec3f(split*weight,0.));
+        }
+    }
+    let scale=vec2f(4.,3.7);
     let fine=fade*(1.-smoothstep(0.004,0.019,max(length(dx),length(dy))));
     if fine>0. {
         let fb=st*scale+vec2f(0.374,0.794);
-        let fibers=textureSampleGrad(normal_map,tex_sampler,fb,0,dx*scale,dy*scale).xyz*2.-1.;
+        let fibers=(textureSampleGrad(normal_map,tex_sampler,fb,0,dx*scale,dy*scale).xyz*2.-1.)*vec3f(1.,select(1.,-1.,relief),1.);
+        // Fine secondary checks are short and broken. Keep a whole
+        // number of repeats around the circumference, even on branch stubs.
+        if weight>0. {
+            let scale2=vec2f(3.,2.49);
+            let check=textureSampleGrad(glow_map,tex_sampler,scan_uv*scale2+vec2f(0.87,0.583),0,gx*scale2,gy*scale2);
+            let amount=(0.16+0.35*freckle)*weight*fine;
+            tn+=vec3f((check.xy*2.-1.)*vec2f(1.,-0.61)*amount,0.);
+            color*=max(0.42,1.+(check.b-0.5)*amount*2.03);
+        }
         let fur=soil_gradient(st*vec2f(117.,9.)+bark_ridge*1.42);
         let dotting=soil_gradient(st*vec2f(184.,226.)+grain*0.35);
         let tuft=mix(vec2f(-fur.y,fur.z*0.22)*0.202,-dotting.yz*0.293,moss);
@@ -638,7 +705,7 @@ fn bark(v:Raster,uv:vec2f,moss_amount:f32)->Surface {
         tn=safe_unit(tn+vec3f(fibers.xy*(0.63+0.31*veneer)+tuft,0.)*fine);
         color*=mix(1.,detail,0.61*veneer)*(1.+(fur.x*0.25+dotting.x*0.37)*fine);
     }
-    return Surface(vec4f(color,base.a),tn,vec3f(props.r,mix(props.g,0.95,moss),props.b),vec3f(0.));
+    return Surface(vec4f(color,base.a),tn,vec3f(props.r*(1.-0.43*trench),mix(max(props.g,weight*0.79),0.95,moss),props.b),vec3f(0.));
 }
 // Project steep banks in metres along the two vertical planes. A slope
 // in texture space becomes a world-space surface gradient before blending,
@@ -979,11 +1046,18 @@ fn litter_material(v:Raster,layer:u32,s:Surface)->Surface{
         normal=vec2f(buds+fleck*0.41,chips-buds*0.47);
         m.arm.g=0.91;
     }else if layer==9u {
-        let growth=v.uv.y+pores*0.023+chips*0.013;
-        let bands=sin(growth*63.)*0.19+sin(growth*138.)*0.093;
-        cavity=mix(0.41,1.,smoothstep(-0.008,0.023,v.local.y));
-        reflectance*=1.+far*bands+chips*0.41+grain*0.29;
-        normal=vec2f(chips*0.44,bands*far+grain*0.45);
+        // Bands grow across the leathery upper cap. The pore layer on
+        // the underside is matte, with a fine stipple and no growth rings.
+        let cap=smoothstep(-0.91,0.,v.uv.x);
+        let growth=v.uv.y+pores*0.037+chips*0.021;
+        let bands=sin(growth*52.)*0.19+sin(growth*169.)*0.123;
+        let porescale=1.-smoothstep(0.00024,0.0017,size);
+        let pore=porescale*(volume_noise(v.local*1230.)-0.5);
+        let stripe=bands*far*cap;
+        cavity=mix(0.29,1.,smoothstep(-0.006,0.031,v.local.y));
+        reflectance*=1.+stripe+chips*0.49+grain*0.4+0.66*pore;
+        normal=vec2f(chips*0.32+pore*0.69,stripe+grain*0.43);
+        m.arm.g=mix(0.945,0.66,cap);
     }else if layer==2u {
         // Weathered bark peels lengthwise. The fractured end grain has
         // separate radial coordinates encoded below the bark UV range.
@@ -1160,7 +1234,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
             let cell=vec2u(round(uv));
             let h=land[cell.x+cell.y*(u32(grid.w)+1u)].height;
             if p.y-h<width+grid.z*1.25+0.16 {
-                let g=ground_at(uv,substrate,false);
+                let g=ground_at(uv,substrate,false,false);
                 let gap=(p.y-g.world.y)*max(0.23,g.normal.y);
                 // Break the boundary into fine deposits. The edge follows
                 // the same displaced surface, including compression and rims.
@@ -1206,7 +1280,7 @@ fn shade(v:Raster,front:bool,path:u32)->GBuffer {
         s=ground;
     } else {
         if (o.flags.w&512u)!=0u {
-            s=bark(v,v.uv*o.detail.xy,f32((o.flags.w>>10u)&255u)/255.);
+            s=bark(v,v.uv*o.detail.xy,f32((o.flags.w>>11u)&127u)/127.,(o.flags.w&1024u)!=0u);
         }else{s=sampled(v.uv*o.detail.xy,0);}
         let debris=(o.flags.w>>20u)&15u;
         if debris==7u && (o.flags.w&(1u<<24u))!=0u {

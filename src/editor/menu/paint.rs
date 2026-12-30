@@ -42,7 +42,9 @@ fn label(p: &Painter, at: Pos2, value: &str, font: FontId, color: Ink, width: f3
     if line.elided {
         let w = p.layout_no_wrap(value.to_owned(), font.clone(), color).size().x
             + spacing * value.chars().count() as f32;
-        let scale = (width / (w + 1.)).clamp(0.74, 1.);
+        // Leave room for glyphs that round up at the new DPI. A long
+        // completion title still needs to fit in the same column as the choices.
+        let scale = (width * 0.965 / (w + 1.)).clamp(0.48, 1.);
         line = layout(FontId::new(font.size * scale, font.family), spacing * scale);
     }
     p.galley(at - vec2(0., line.size().y * 0.5), line, color);
@@ -103,7 +105,13 @@ impl Layout {
                 1.65 * s,
             );
         }
-        let size = if large { 115. } else { 68. };
+        let size = if large {
+            115.
+        } else if title.chars().count() > 12 {
+            51.
+        } else {
+            68.
+        };
         label(
             p,
             pos2(self.left - 4. * s, y),
@@ -111,7 +119,7 @@ impl Layout {
             display(size * s),
             PAPER,
             self.width * 1.15,
-            -3.5 * s,
+            -0.046 * size * s,
         );
     }
     fn footer(&self, p: &Painter, options: bool) {
@@ -227,14 +235,34 @@ impl Editor {
     }
     fn pause_list(&self, l: &Layout, p: &Painter, items: &mut Vec<Action>) {
         let s = l.s;
-        let name = self.game.as_ref().map_or(&self.scene.name, |g| &g.scene.name);
-        l.masthead(p, "Paused", name, l.mid - 191. * s, false);
-        let mut rows =
-            vec![("Resume", Intent::Resume), ("Restart", Intent::Restart), ("Settings", Intent::Settings)];
-        if self.scene.player.menu.is_some() {
+        let game = self.game.as_ref().unwrap();
+        let menu = self.scene.player.menu.as_ref();
+        let entry = menu.and_then(|m| m.entries.get(self.front.slot));
+        let name = entry.map_or(&game.scene.name, |e| &e.title);
+        let mut rows = Vec::new();
+        if self.at_results() {
+            let title = &game.scene.player.completion;
+            l.masthead(p, title, name, l.mid - 191. * s, false);
+            if let Some(next) = menu.and_then(|m| m.entries.get(self.front.slot + 1)) {
+                rows.push((next.title.as_str(), Intent::Launch(self.front.slot + 1)));
+            }
+            rows.push(("Play again", Intent::Restart));
+        } else {
+            l.masthead(p, "Paused", name, l.mid - 191. * s, false);
+            rows.extend([
+                ("Resume", Intent::Resume),
+                ("Restart", Intent::Restart),
+                ("Settings", Intent::Settings),
+            ]);
+        }
+        if menu.is_some() {
             rows.push(("Start screen", Intent::Back));
         }
-        rows.push(("Quit game", Intent::Quit));
+        rows.push(if self.player_only {
+            ("Quit game", Intent::Quit)
+        } else {
+            ("Return to Studio", Intent::Studio)
+        });
         for (i, (text, intent)) in rows.into_iter().enumerate() {
             let r = l.row(l.mid + (-87. + 66. * i as f32) * s, 66.);
             let active = i == self.front.cursor;
@@ -362,9 +390,13 @@ impl Editor {
     }
     pub(super) fn front_panel(&mut self, ui: &mut Ui, home: bool) -> Intent {
         let l = Layout::new(self.viewport);
-        let p = ui
+        let mut p = ui
             .ctx()
             .layer_painter(eg::LayerId::new(eg::Order::Background, eg::Id::unique("live start screen")));
+        let results = self.at_results();
+        if results && !self.paused {
+            p.set_opacity(self.game.as_ref().unwrap().results_opacity());
+        }
         shade(&p, l.bounds, ((l.left - l.bounds.left()) + l.width) * 1.67, 1.);
         let mut items = Vec::new();
         if self.front.settings {
@@ -383,7 +415,10 @@ impl Editor {
             if self.front.settings {
                 return Intent::Back;
             }
-            if home && !self.player_only {
+            if results && self.player_only && self.scene.player.menu.is_some() {
+                return Intent::Back;
+            }
+            if (home || results) && !self.player_only {
                 return Intent::Studio;
             }
         }
@@ -418,14 +453,20 @@ impl Editor {
         }
         f.cursor = f.cursor.min(n - 1);
         let item = &items[f.cursor];
-        if let Intent::Launch(i) = item.intent
+        if home
+            && let Intent::Launch(i) = item.intent
             && i != f.slot
         {
             f.slot = i;
             f.changed = f.clock;
         }
         let click = clicked && hovered == Some(f.cursor);
-        let enter = key(Key::Enter) || key(Key::Space);
+        // A held skip key must not immediately launch the next trip.
+        let enter = ui.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(e, eg::Event::Key { key: Key::Enter | Key::Space, pressed: true, repeat: false, .. })
+            })
+        });
         if item.adjust {
             let left = key(Key::ArrowLeft) || key(Key::A);
             if click || enter || left || key(Key::ArrowRight) || key(Key::D) {

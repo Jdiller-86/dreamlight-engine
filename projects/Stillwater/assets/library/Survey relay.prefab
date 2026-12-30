@@ -86,6 +86,30 @@
     "emitter": null,
     "sound": null,
     "animation": null,
+    "mount": {
+      "jacks": [
+        {
+          "sleeve": "Sleeve.1",
+          "slide": "Slide.1",
+          "shoe": "Shoe.1"
+        },
+        {
+          "sleeve": "Sleeve.2",
+          "slide": "Slide.2",
+          "shoe": "Shoe.2"
+        },
+        {
+          "sleeve": "Sleeve.3",
+          "slide": "Slide.3",
+          "shoe": "Shoe.3"
+        }
+      ],
+      "radius": 0.108,
+      "retract": 0.246,
+      "extend": 0.204,
+      "tilt": 42.0,
+      "settlement": 0.008
+    },
     "agent": null,
     "rules": [
       {

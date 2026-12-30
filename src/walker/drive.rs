@@ -80,6 +80,7 @@ struct Swing {
 }
 #[derive(Clone, Debug)]
 pub struct Motor {
+    pub(crate) area: Option<crate::scene::PlayArea>,
     pub point: Vec2,
     pub scale: f32,
     yaw: f32,
@@ -96,6 +97,7 @@ impl Motor {
         let m = start.model;
         let scale = m.x_axis.truncate().length().max(0.0001);
         Self {
+            area: None,
             point: m.w_axis.xz(),
             yaw: angle(-m.z_axis.xz()),
             scale,
@@ -154,7 +156,9 @@ impl Motor {
         self.speed += (desired - self.speed).clamp(-cfg.acceleration * dt * 1.45, cfg.acceleration * dt);
         let p = self.point;
         let (y, _) = ground.support(p, w.balance * scale, true);
+        let margin = radius.max(cfg.radius * scale);
         let delta = forward * self.speed * dt;
+        let delta = self.area.as_ref().map_or(delta, |area| area.constrain(p + delta, margin) - p);
         let mut offset = if delta.length_squared() > 1e-12 {
             sweep(at(p, y + scale * (w.height + cfg.center)), delta).clamp_length_max(delta.length())
         } else {
@@ -162,7 +166,6 @@ impl Motor {
         };
         if let Some(f) = field {
             let end = p + offset;
-            let margin = radius.max(cfg.radius * scale);
             let outside = end.abs().max_element() + margin > f.spec.size * 0.5;
             let up = f.normal(end);
             // Accept downhill travel off a slope and slide across the
@@ -174,11 +177,17 @@ impl Motor {
                 offset -= normal * offset.dot(normal).min(0.);
             }
         }
+        // Check after both the obstacle sweep and the slope slide. Either
+        // can redirect an otherwise legal movement across the trail edge.
+        if let Some(area) = &self.area {
+            let end = p + offset;
+            offset += area.constrain(end, margin) - end;
+        }
         self.point += offset;
         let travel = offset.length();
         let advance = travel + turn.abs() * radius;
         let moving = advance > 1e-6 * scale;
-        if travel < 0.20 * delta.length() {
+        if travel < 0.20 * self.speed * dt {
             self.speed = travel / dt;
         }
         let rate = (advance / (dt * stride)).min(5.);

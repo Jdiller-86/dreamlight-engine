@@ -15,13 +15,14 @@ pub(super) fn spray(leaf: &mut Geometry, r: &mut Rng, stem: Knot, along: Vec3, s
     };
     let dir = along.normalize_or(Vec3::Z);
     let wide = dir.cross(Vec3::Y).normalize_or(Vec3::X);
-    let twist = r.range(-0.95, 0.95);
+    let twist = r.range(-1.12, 1.12);
     let side = wide * twist.cos() + dir.cross(wide) * twist.sin();
     let up = side.cross(dir).normalize_or(Vec3::Y);
     let span = size * (right - left) / (base.y - tip.y) * r.range(0.85, 1.04);
     let kink = r.range(-0.14, 0.15);
     let arch = r.range(0.015, 0.126);
-    let fall = r.range(0.034, 0.28);
+    let fall = r.range(0.034, 0.29);
+    let roll = kink * 3.1;
     let start = leaf.vertices.len() as u32;
     for j in 0..3 {
         let t = j as f32 * 0.5;
@@ -43,9 +44,10 @@ pub(super) fn spray(leaf: &mut Geometry, r: &mut Rng, stem: Knot, along: Vec3, s
             };
             let uv = Vec2::new([l, mid.x, h][i], mid.y);
             let delta = (uv.x - mid.x) / (right - left);
-            let edge = side * delta - up * (delta.abs() * 0.31);
+            let edge = side * delta - up * (delta.abs() * 0.31 + delta * t * roll);
             let position = axis + edge * span;
-            let n = (up + Vec3::Y * 0.66 + side * (d * 0.48) + dir * (0.26 * t)).normalize_or(Vec3::Y);
+            let n =
+                (up + Vec3::Y * 0.66 + side * (d * 0.48 + roll * t) + dir * (0.26 * t)).normalize_or(Vec3::Y);
             let tint = color * (0.65 + 0.4 * t + 0.045 * d);
             leaf.vertices.push(Vertex::new(position, n, uv).color(tint.extend(wind(freedom))));
         }
